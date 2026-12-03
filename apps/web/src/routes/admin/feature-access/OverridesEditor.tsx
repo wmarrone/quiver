@@ -273,6 +273,8 @@ export function OverridesEditor() {
               holdersQuery.isError ? 'error' : holdersQuery.isPending ? 'loading' : 'ready'
             }
             isRegularNetwork={isRegularNetwork}
+            orgType={selectedOrg?.type}
+            isPracticeGroup={selectedOrg?.isPracticeGroup === true}
             getFeatureAccess={(featureKey, role) =>
               matrix.features[featureKey]?.[role as OverrideRoleColumn] ?? 'disabled'
             }

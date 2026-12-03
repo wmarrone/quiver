@@ -1,12 +1,14 @@
 import request from 'supertest'
 import { IsNull } from 'typeorm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { ORG_TYPE_BY_KEY } from '@quiver/types'
+import { ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
 import { AuditLog } from '../../entities/AuditLog'
 import { Equipment } from '../../entities/Equipment'
 import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
+import { OrgRelationship } from '../../entities/OrgRelationship'
 import { UserFeatureAssignment } from '../../entities/UserFeatureAssignment'
+import { pruneFeatureAssignmentsForNetwork } from '../../services/featureAccess/pruneFeatureAssignments'
 import { backfillFinancialPersonAssignments } from '../../migrations/1745645100149-FinancialPersonAssignmentBackfill'
 import {
   createOrgWithMaterializedGrants,
@@ -122,7 +124,7 @@ describeOrSkip('QVR-281 per-person financial and VCP keys', () => {
     current = { userId: f.staff.id }
     expect((await request(app).get('/api/vcp/planner/actuals')).status).toBe(403)
     expect((await request(app).get('/api/financial/portfolio/month-to-date')).status).toBe(200)
-    expect((await request(app).get('/api/vcp/kpi-history')).status).not.toBe(403)
+    expect((await request(app).get('/api/vcp/kpi-history')).status).toBe(200)
   })
 
   it('AC3 and AC6: a practice manager loses the practice keys without losing facilities, and the portfolio key does not apply', async () => {
@@ -177,20 +179,22 @@ describeOrSkip('QVR-281 per-person financial and VCP keys', () => {
       { orgId: f.net.id, roleKey: 'org_admin', featureKey: 'financial.dashboard.practice' },
       { enabled: true },
     )
-    const wrong = await request(app)
+    const deadPracticeKeyOnNetwork = await request(app)
       .post(`/api/users/${f.admin2.slug}/memberships/${f.net.slug}/feature-assignments`)
       .send({
         featureKey: 'financial.dashboard.practice',
         practices: 'all',
         reasonCode: 'role_responsibility',
       })
-    expect(wrong.status).toBe(201)
-    current = { userId: f.admin2.id }
-    const access = await request(app).get('/api/me/feature-access')
-    expect(access.body.decisions['financial.dashboard.practice']).toMatchObject({
-      granted: false,
-      reason: 'org-type-not-applicable',
+    expect(deadPracticeKeyOnNetwork.status).toBe(400)
+    const deadRows = await AppDataSource.getRepository(UserFeatureAssignment).count({
+      where: {
+        userId: f.admin2.id,
+        orgId: f.net.id,
+        featureKey: 'financial.dashboard.practice',
+      },
     })
+    expect(deadRows).toBe(0)
   })
 
   it('AC4 and AC7: a practice-group manager can lose portfolio and VCP, and a lowered ceiling still denies', async () => {
@@ -319,9 +323,9 @@ describeOrSkip('QVR-281 per-person financial and VCP keys', () => {
     expect((await request(app).get('/api/financial/portfolio/month-to-date')).status).toBe(200)
     expect((await request(app).get('/api/vcp/planner/actuals')).status).toBe(403)
     current = { userId: investorUser.id }
-    expect((await request(app).get('/api/vcp/planner/actuals')).status).not.toBe(403)
+    expect((await request(app).get('/api/vcp/planner/actuals')).status).toBe(400)
     current = { userId: platformUser.id }
-    expect((await request(app).post('/api/archimedes/simulate').send({})).status).not.toBe(403)
+    expect((await request(app).post('/api/archimedes/simulate').send({})).status).toBe(400)
     current = { userId: practiceUser.id }
     expect((await request(app).get('/api/financial/practice/month-to-date')).status).toBe(200)
 
@@ -412,5 +416,235 @@ describeOrSkip('QVR-281 per-person financial and VCP keys', () => {
         reasonCode: 'role_responsibility',
       })
     expect(facilities.status).toBe(400)
+  })
+
+  it('limits planner actuals and KPI history to the selected practices', async () => {
+    const f = await seedNetworkFixture()
+    await AppDataSource.getRepository(OrgFeatureGrant).update(
+      { orgId: f.net.id, roleKey: 'org_user', featureKey: 'vcp.planner' },
+      { enabled: true },
+    )
+    let current: SessionState | undefined = { userId: f.admin1.id }
+    const app = makeTestApp(() => current)
+    const created = await request(app)
+      .post(`/api/users/${f.staff.slug}/memberships/${f.net.slug}/feature-assignments`)
+      .send({
+        featureKey: 'vcp.planner',
+        practices: [f.practiceA.slug],
+        reasonCode: 'role_responsibility',
+      })
+    expect(created.status).toBe(201)
+    await AppDataSource.getRepository(OrgFeatureGrant).update(
+      { orgId: f.net.id, roleKey: 'org_user', featureKey: 'vcp.calculator' },
+      { enabled: false },
+    )
+    await AppDataSource.getRepository(OrgFeatureGrant).update(
+      { orgId: f.net.id, roleKey: 'org_user', featureKey: 'financial.dashboard.portfolio' },
+      { enabled: false },
+    )
+
+    current = { userId: f.staff.id }
+    const outside = await request(app).get(
+      `/api/vcp/planner/actuals?horizon=T12&locationId=${f.locC.id}`,
+    )
+    expect(outside.status).toBe(404)
+    const tree = await request(app).get('/api/vcp/kpi-history/tree')
+    expect(tree.status).toBe(200)
+    const nodeIds = (tree.body.nodes as Array<{ id: string }>).map((node) => node.id)
+    expect(nodeIds).not.toContain(`practice:${f.practiceC.slug}`)
+    const history = await request(app).get(
+      `/api/vcp/kpi-history?nodes=${encodeURIComponent(`practice:${f.practiceC.slug}`)}`,
+    )
+    expect(history.status).toBe(404)
+    const switched = await request(app)
+      .get('/api/vcp/kpi-history/tree')
+      .set('X-Org-Context', f.practiceC.slug)
+    expect(switched.status).toBe(403)
+  })
+
+  it('forbids a self patch and an acting-as grant of a financial key', async () => {
+    const f = await seedNetworkFixture()
+    let current: SessionState | undefined = { userId: f.admin1.id }
+    const app = makeTestApp(() => current)
+    const created = await request(app)
+      .post(`/api/users/${f.admin2.slug}/memberships/${f.net.slug}/feature-assignments`)
+      .send({
+        featureKey: 'vcp.calculator',
+        practices: 'all',
+        reasonCode: 'role_responsibility',
+      })
+    expect(created.status).toBe(201)
+    current = { userId: f.admin2.id }
+    const selfPatch = await request(app)
+      .patch(`/api/feature-assignments/${created.body.slug}`)
+      .send({ practices: [f.practiceA.slug] })
+    expect(selfPatch.status).toBe(403)
+
+    current = { userId: f.operator.id, session: { actingAsUserId: f.admin1.id } }
+    const acting = await request(app)
+      .post(`/api/users/${f.admin1.slug}/memberships/${f.net.slug}/feature-assignments`)
+      .send({
+        featureKey: 'vcp.planner',
+        practices: 'all',
+        reasonCode: 'role_responsibility',
+      })
+    expect(acting.status).toBe(403)
+  })
+
+  it('gives a member added after ship none of the four keys until someone else assigns one', async () => {
+    const f = await seedNetworkFixture()
+    const added = await saveTestUser(f.net, {
+      isAdmin: false,
+      isProvider: false,
+      prefix: 'later',
+    })
+    await saveTestMembership(added.id, f.net.id, { isAdmin: false, isProvider: false })
+    const current: SessionState | undefined = { userId: added.id }
+    const app = makeTestApp(() => current)
+    const access = await request(app).get('/api/me/feature-access')
+    expect(access.status).toBe(200)
+    for (const key of ['financial.dashboard.portfolio', 'vcp.calculator', 'vcp.planner'] as const) {
+      expect(access.body.decisions[key]).toMatchObject({
+        granted: false,
+        reason: 'not-assigned',
+      })
+    }
+    expect((await request(app).get('/api/financial/portfolio/month-to-date')).status).toBe(403)
+  })
+
+  it('lets a practice-group PCC read portfolio only after an assignment', async () => {
+    const f = await seedNetworkFixture()
+    const pg = await createOrgWithMaterializedGrants(`QVR281 PCC ${f.tag}`, NETWORK_TYPE, true)
+    const pcc = await saveTestUser(pg, { isAdmin: false, isProvider: false, prefix: 'pcc' })
+    await saveTestMembership(pcc.id, pg.id, { isAdmin: false, isProvider: false })
+    let current: SessionState | undefined = { userId: pcc.id }
+    const app = makeTestApp(() => current)
+    expect((await request(app).get('/api/financial/portfolio/month-to-date')).status).toBe(403)
+    current = { userId: f.operator.id }
+    const created = await request(app)
+      .post(`/api/users/${pcc.slug}/memberships/${pg.slug}/feature-assignments`)
+      .send({
+        featureKey: 'financial.dashboard.portfolio',
+        practices: 'all',
+        reasonCode: 'role_responsibility',
+      })
+    expect(created.status).toBe(201)
+    current = { userId: pcc.id }
+    expect((await request(app).get('/api/financial/portfolio/month-to-date')).status).toBe(200)
+  })
+
+  it('revokes rows a hat change cannot keep and prunes a practice group subset', async () => {
+    const f = await seedNetworkFixture()
+    let current: SessionState | undefined = { userId: f.admin1.id }
+    const app = makeTestApp(() => current)
+    for (const body of [
+      { featureKey: 'vcp.planner', practices: [f.practiceA.slug] },
+      { featureKey: 'vcp.calculator', practices: 'all' },
+      { featureKey: 'financial.dashboard.portfolio', practices: 'all' },
+      { featureKey: 'operational.facilities.manage', practices: 'all' },
+    ]) {
+      const created = await request(app)
+        .post(`/api/users/${f.admin2.slug}/memberships/${f.net.slug}/feature-assignments`)
+        .send({ ...body, reasonCode: 'role_responsibility' })
+      expect(created.status).toBe(201)
+    }
+    current = { userId: f.operator.id }
+    const changed = await request(app)
+      .patch(`/api/orgs/${f.net.slug}`)
+      .send({ type: AUD_PRACTICE_TYPE })
+    expect(changed.status).toBe(200)
+    const rows = await AppDataSource.getRepository(UserFeatureAssignment).find({
+      where: { userId: f.admin2.id, orgId: f.net.id },
+    })
+    const active = rows.filter((row) => row.revokedAt == null).map((row) => row.featureKey)
+    expect(active).toEqual(['vcp.calculator'])
+
+    const group = await createOrgWithMaterializedGrants(`QVR281 prune ${f.tag}`, NETWORK_TYPE, true)
+    const practice = await createOrgWithMaterializedGrants(
+      `QVR281 child ${f.tag}`,
+      AUD_PRACTICE_TYPE,
+      false,
+    )
+    const edge = await AppDataSource.getRepository(OrgRelationship).save(
+      AppDataSource.getRepository(OrgRelationship).create({
+        sourceOrgId: group.id,
+        targetOrgId: practice.id,
+        context: RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code,
+        isHipaaBa: false,
+        deactivatedAt: null,
+      }),
+    )
+    const manager = await saveTestUser(group, { isAdmin: true, isProvider: false, prefix: 'pgm2' })
+    await saveTestMembership(manager.id, group.id, { isAdmin: true, isProvider: false })
+    const peer = await saveTestUser(group, { isAdmin: false, isProvider: false, prefix: 'pgp2' })
+    await saveTestMembership(peer.id, group.id, { isAdmin: false, isProvider: false })
+    current = { userId: manager.id }
+    const subset = await request(app)
+      .post(`/api/users/${peer.slug}/memberships/${group.slug}/feature-assignments`)
+      .send({
+        featureKey: 'vcp.calculator',
+        practices: [practice.slug],
+        reasonCode: 'role_responsibility',
+      })
+    expect(subset.status).toBe(201)
+    edge.deactivatedAt = new Date()
+    await AppDataSource.getRepository(OrgRelationship).save(edge)
+    const pruned = await pruneFeatureAssignmentsForNetwork(
+      AppDataSource,
+      group.id,
+      'relationship_removed',
+    )
+    expect(pruned.autoRevokedAssignments).toBe(1)
+  })
+
+  it('AC10: a person row does not change a stakeholder relationship', async () => {
+    const f = await seedNetworkFixture()
+    const investor = await createOrgWithMaterializedGrants(
+      `QVR281 investor ${f.tag}`,
+      INVESTOR_TYPE,
+      false,
+    )
+    const investorAdmin = await saveTestUser(investor, {
+      isAdmin: true,
+      isProvider: false,
+      prefix: 'iva',
+    })
+    await saveTestMembership(investorAdmin.id, investor.id, { isAdmin: true, isProvider: false })
+    const investorUser = await saveTestUser(investor, {
+      isAdmin: false,
+      isProvider: false,
+      prefix: 'ivu',
+    })
+    await saveTestMembership(investorUser.id, investor.id, { isAdmin: false, isProvider: false })
+    const edge = await AppDataSource.getRepository(OrgRelationship).save(
+      AppDataSource.getRepository(OrgRelationship).create({
+        sourceOrgId: investor.id,
+        targetOrgId: f.net.id,
+        context: RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code,
+        isHipaaBa: false,
+        deactivatedAt: null,
+      }),
+    )
+    const before = await AppDataSource.getRepository(OrgRelationship).count()
+    const current: SessionState | undefined = { userId: f.operator.id }
+    const app = makeTestApp(() => current)
+    const created = await request(app)
+      .post(`/api/users/${investorUser.slug}/memberships/${investor.slug}/feature-assignments`)
+      .send({
+        featureKey: 'vcp.calculator',
+        practices: 'all',
+        reasonCode: 'role_responsibility',
+      })
+    expect(created.status).toBe(201)
+    expect(await AppDataSource.getRepository(OrgRelationship).count()).toBe(before)
+    const stored = await AppDataSource.getRepository(OrgRelationship).findOneByOrFail({
+      id: edge.id,
+    })
+    expect(stored.deactivatedAt).toBeNull()
+    expect(stored.context).toBe(edge.context)
+    const onNetwork = await AppDataSource.getRepository(UserFeatureAssignment).count({
+      where: { userId: investorUser.id, orgId: f.net.id },
+    })
+    expect(onNetwork).toBe(0)
   })
 })

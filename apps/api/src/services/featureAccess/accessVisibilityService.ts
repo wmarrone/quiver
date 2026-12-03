@@ -4,7 +4,6 @@ import {
   formatMembershipRoleLabel,
   orgUsesAssignmentPracticePortfolio,
   orgUsesNonclinicalGrants,
-  requiresPersonAssignment,
   roleKeysForUser,
   type AccessVisibilityPlainReason,
   type FeatureDenyReason,
@@ -41,13 +40,12 @@ import {
 } from './accessHistoryService'
 import {
   buildPrincipalForMembership,
-  isRegularNetworkOrg,
   loadVisibleOrgForAccessAdmin,
   loadVisibleUserForAccessAdmin,
   visibleOrgIdsForAccessAdmin,
 } from './accessVisibilityScope'
 import { displayNameForUser } from './featureAssignmentHelpers'
-import { isNetworkAssignedCatalogFeature } from './networkAssignedCatalog'
+import { personAssignmentDecision } from './networkAssignedCatalog'
 import { loadActiveFeatureAssignments, resolveAssignedPractices } from './resolveAssignedPractices'
 import { resolveEffectiveFeatures } from './resolveEffectiveFeatures'
 
@@ -156,7 +154,6 @@ export async function getUserAccessReport(
       m.isAdmin,
       m.isProvider,
     )
-    const regularNetwork = isRegularNetworkOrg(org)
     const portfolio = orgUsesAssignmentPracticePortfolio(org.type)
     const hatPrincipal = buildPrincipalForMembership(user, org, m, {
       canAccessPhi: opts?.canAccessPhi ?? true,
@@ -207,9 +204,7 @@ export async function getUserAccessReport(
     const features: UserAccessFeatureEntry[] = []
     for (const def of FEATURES) {
       const key = def.key
-      const personAssigned =
-        requiresPersonAssignment(key, org.type, org.isPracticeGroup) ||
-        (regularNetwork && isNetworkAssignedCatalogFeature(key))
+      const personAssigned = personAssignmentDecision(key, org.type, org.isPracticeGroup).required
       const decision = resolved.decisions?.[key] ?? {
         granted: false,
         reason: 'not-granted' as const,
@@ -335,7 +330,6 @@ export async function getOrgFeatureHoldersReport(
     featureKey = opts.featureKey as FeatureKey
   }
 
-  const regularNetwork = isRegularNetworkOrg(org)
   const portfolio = orgUsesAssignmentPracticePortfolio(org.type)
   const networkPractices: OpsScopeOrg[] = portfolio
     ? ((await resolveOpsScope(dataSource, org.id))?.practices ?? [])
@@ -448,9 +442,7 @@ export async function getOrgFeatureHoldersReport(
       const decision = resolved.decisions?.[key]
       if (decision == null || !decision.granted) continue
 
-      const personAssigned =
-        requiresPersonAssignment(key, org.type, org.isPracticeGroup) ||
-        (regularNetwork && isNetworkAssignedCatalogFeature(key))
+      const personAssigned = personAssignmentDecision(key, org.type, org.isPracticeGroup).required
       if (personAssigned) {
         const entry = assignmentsByUserFeature.get(`${u.id}:${key}`)
         if (entry == null) continue
@@ -542,7 +534,7 @@ export async function getOrgFeatureHoldersReport(
       holders,
       ...(featureKey == null ? { members } : {}),
       countsByFeature,
-      ...(regularNetwork
+      ...(portfolio
         ? {
             networkPractices: networkPractices
               .map((p) => ({ slug: p.slug, name: p.name }))

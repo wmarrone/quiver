@@ -87,6 +87,7 @@ export const membershipFeatureAssignmentsResponseSchema = z.object({
   assignments: z.array(featureAssignmentResponseSchema),
   networkPractices: z.array(namedSlugRefSchema),
   eligibleFeatureKeys: z.array(featureKeySchema),
+  assignmentScope: z.enum(['practice-list', 'whole-organization']),
 })
 
 const featureDenyReasonSchema = z.enum([

@@ -65,6 +65,12 @@ export type MembershipFeatureAssignmentsResponse = {
   assignments: FeatureAssignmentResponse[]
   networkPractices: NamedSlugRef[]
   eligibleFeatureKeys: FeatureKey[]
+  /**
+   * `practice-list` on a Network or practice group, including when that org has no
+   * active practices. `whole-organization` on every other hat. The UI renders from
+   * this field and does not infer the shape from an empty practice list.
+   */
+  assignmentScope: 'practice-list' | 'whole-organization'
 }
 
 export type CreateFeatureAssignmentRequest = {

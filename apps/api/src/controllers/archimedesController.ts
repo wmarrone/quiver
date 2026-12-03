@@ -1,16 +1,12 @@
 import type { RequestHandler } from 'express'
-import { In, IsNull, type DataSource } from 'typeorm'
+import type { DataSource } from 'typeorm'
 import { z } from 'zod'
 import { ARCHIMEDES_LEVER_DEFINITIONS, type ArchimedesLeverKey } from '@quiver/types'
 
-import { Location } from '../entities/Location'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { isOperator } from '../services/authz/operatorAccess'
-import {
-  assertNonclinicalAccess,
-  inScopeLocationIds,
-} from '../services/authz/resolveNonclinicalScope'
-import { resolveAssignedPractices } from '../services/featureAccess/resolveAssignedPractices'
+import { assertNonclinicalAccess } from '../services/authz/resolveNonclinicalScope'
+import { resolveAssignedLocationIds } from '../services/featureAccess/resolveAssignedPractices'
 import type { Principal } from '../types/principal'
 import { DEFAULT_INPUTS, getArchimedesMeta } from '../services/archimedes/defaults'
 import { hydrateArchimedesFromPlannerActuals } from '../services/archimedes/hydrateFromPlannerActuals'
@@ -116,18 +112,7 @@ async function resolvePlannerLocationFilter(
   dataSource: DataSource,
   principal: Principal,
 ): Promise<number[] | null> {
-  const nonclinical = inScopeLocationIds(principal.nonclinicalScope)
-  const assigned = await resolveAssignedPractices(dataSource, principal, 'vcp.planner')
-  if (assigned.kind === 'unrestricted') return nonclinical
-  if (assigned.kind === 'none') return []
-  const locs = await dataSource.getRepository(Location).find({
-    where: { orgId: In(assigned.practiceOrgIds), deactivatedAt: IsNull() },
-    select: ['id'],
-  })
-  const assignedIds = locs.map((l) => l.id)
-  if (nonclinical == null) return assignedIds
-  const allowed = new Set(nonclinical)
-  return assignedIds.filter((id) => allowed.has(id))
+  return resolveAssignedLocationIds(dataSource, principal, 'vcp.planner')
 }
 
 export function createArchimedesController(dataSource: DataSource): {

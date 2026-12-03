@@ -1,19 +1,23 @@
 import {
-  NETWORK_ASSIGNED_FEATURE_KEYS,
-  isNetworkAssignedFeature,
+  personAssignmentFor,
+  personAssignmentMode,
   type FeatureKey,
+  type PersonAssignmentDecision,
 } from '@quiver/types'
 
 /**
- * Thin API seam over `@quiver/types` `networkAssigned` metadata.
- * Tests that verify future network-assigned keys (e.g. PHI or portfolio
- * financials) across the real route stack mock only this module while the
- * production catalog in `@quiver/types` stays untouched.
+ * API seam over the catalog rule in `@quiver/types`.
+ * A test that needs one extra key to behave as person-assigned mocks this module.
+ * Production calls `personAssignmentFor`.
  */
-export function isNetworkAssignedCatalogFeature(key: FeatureKey): boolean {
-  return isNetworkAssignedFeature(key)
+export function personAssignmentDecision(
+  featureKey: FeatureKey,
+  orgType: number,
+  isPracticeGroup: boolean,
+): PersonAssignmentDecision {
+  return personAssignmentFor(featureKey, orgType, isPracticeGroup)
 }
 
-export function getNetworkAssignedCatalogFeatureKeys(): readonly FeatureKey[] {
-  return NETWORK_ASSIGNED_FEATURE_KEYS
+export function isNetworkAssignedCatalogFeature(key: FeatureKey): boolean {
+  return personAssignmentMode(key) !== 'none'
 }

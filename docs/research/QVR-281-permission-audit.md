@@ -1,6 +1,6 @@
 # QVR-281 permission audit
 
-This page records how financial, VCP, and IWMS permissions work, and the per-person assignment Thomas approved. The approved change is in §4. Open questions in §5 are not decided.
+This page records how financial, VCP, and IWMS permissions work, and the per-person assignment Thomas approved. The approved change is in §4. Questions 5 to 8 in §5 are answered by the implementation. Questions 1 to 4 and 9 are not decided.
 
 Read against master `ee3f2cfc`. Every citation is a path and line on that commit. Linear QVR-281 is in Building, with labels `human:spec`, `human:dev`, and `human:plan`. There are no comments on the card. Related cards are QVR-176 (per-person assignment, released), QVR-261 (practice-group roles, released), QVR-152 (`operational.staff.manage`, in SME validation), and QVR-119 (stakeholder relationship grants, still in Specifying Requirements).
 
@@ -314,7 +314,7 @@ After the backfill, an admin revokes one person's portfolio row, or one VCP row,
 
 Location narrowing stays the nonclinical grant. This card does not add a location list to financial assignments.
 
-Who assigns, on the existing `org-admin.users.manage` route: Network Admin, practice Manager, and practice-group Manager. Provider, PCC, and Network User do not get that route. Operators still own Feature Access. They assign a person only when their own checklist grants `org-admin.users.manage`.
+Who assigns: any holder of `org-admin.users.manage`, and operators. That is not limited to the three named admin roles. A person still cannot assign a key to themselves. Whether assignment should become operator-only is question 7.
 
 ### Proposed acceptance criteria
 
@@ -353,12 +353,12 @@ No new key is proposed. These are the choices that would add or retarget one.
 
 4. **IWMS dollar amounts.** Equipment cost, current value, and contract amount are readable with no financial key. Should a later card add a key that nulls those fields, or do they stay on the IWMS keys?
 
-5. **Backfill or lockout.** The proposal backfills so current users keep the four keys, and an admin then revokes one person. The IWMS launch did not backfill. Is backfill the one to ship?
+5. **Backfill or lockout.** Answered by the implementation: the migration backfills active members whose role ceiling is on, so access does not drop on ship. Recording that choice on the card is still open. A person added after ship, a reactivated member, and the first admin of a new org have none of the four keys until someone else assigns them.
 
-6. **Practice scope.** On a practice, assignment is the whole practice. Location limits stay on the nonclinical grant. Do the financial keys need their own location list?
+6. **Practice scope.** Answered by the implementation: a practice assigns the whole organization. A Network or practice group uses a practice list. Location limits stay on the nonclinical grant. The financial keys do not have their own location list.
 
-7. **Who may assign.** The proposal keeps assignment on `org-admin.users.manage`, so a Network Admin or a practice Manager can withhold the four keys without an operator. Should that be operator-only?
+7. **Who may assign.** The implementation keeps assignment on `org-admin.users.manage`. Any holder of that key, and operators, can assign. A person cannot assign their own keys. Whether this should become operator-only is still open.
 
-8. **Practice-group dashboard.** Practice-group roles keep `financial.dashboard.portfolio`, not the practice dashboard. Confirm that withholding financials there is a per-person portfolio row, not a move onto the practice key.
+8. **Practice-group dashboard.** Answered by the implementation: a practice group keeps `financial.dashboard.portfolio` as a per-person row. The practice dashboard does not apply on that hat.
 
 9. **QVR-119.** Investor access stays the role, plus whatever that card grants on a relationship. If that allowlist later distinguishes revenue from payer mix, it is decided there, not by a new key here.

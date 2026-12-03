@@ -40,7 +40,7 @@ import {
 } from '../services/featureAccess/rekeyPracticeGroupGrants'
 import {
   emitPrunedFeatureAssignmentAudits,
-  revokeActiveFeatureAssignmentsForOrg,
+  reconcilePersonAssignmentsForOrgChange,
   type PrunedFeatureAssignmentAudit,
 } from '../services/featureAccess/pruneFeatureAssignments'
 import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
@@ -543,10 +543,8 @@ export function createOrgController(dataSource: DataSource): {
         disableRekey: null,
         assignmentAudits: [],
       }
-      const leavingRegularNetwork =
-        previousType === networkTypeCode &&
-        !previousIsPracticeGroup &&
-        (effectiveType !== networkTypeCode || nextIsPracticeGroup)
+      const hatChanged =
+        previousType !== effectiveType || previousIsPracticeGroup !== nextIsPracticeGroup
       try {
         await dataSource.transaction(async (manager) => {
           await manager.getRepository(Org).save(o)
@@ -575,12 +573,15 @@ export function createOrgController(dataSource: DataSource): {
           } else if (roleTransition === 'leave') {
             txState.disableRekey = await rekeyOrgOnPracticeGroupDisable(manager, o.id)
           }
-          if (leavingRegularNetwork) {
-            const revoked = await revokeActiveFeatureAssignmentsForOrg(
+          if (hatChanged) {
+            const revoked = await reconcilePersonAssignmentsForOrgChange(
               manager,
               o.id,
-              nextIsPracticeGroup ? 'entered_practice_group' : 'org_type_changed',
-              { onlyRegularNetworkKeys: true },
+              { type: previousType, isPracticeGroup: previousIsPracticeGroup },
+              { type: effectiveType, isPracticeGroup: nextIsPracticeGroup },
+              nextIsPracticeGroup && !previousIsPracticeGroup
+                ? 'entered_practice_group'
+                : 'org_type_changed',
             )
             txState.assignmentAudits = revoked.audits
           }

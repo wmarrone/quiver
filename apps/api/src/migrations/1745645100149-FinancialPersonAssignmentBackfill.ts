@@ -1,17 +1,25 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
-import {
-  ALL_ORGS_PERSON_ASSIGNED_FEATURE_KEYS,
-  PLATFORM_ORG_TYPE_CODE,
-  generateSlug,
-  isPracticeOrgTypeCode,
-  roleKeysForUser,
-  type FeatureKey,
-} from '@quiver/types'
+import { generateSlug } from '@quiver/types'
 
 export const FINANCIAL_PERSON_ASSIGNMENT_BACKFILL_ACTOR =
   '1745645100149-FinancialPersonAssignmentBackfill'
 
-const KEYS = ALL_ORGS_PERSON_ASSIGNED_FEATURE_KEYS
+/**
+ * Frozen at this migration. A later catalog or role-key change must not change
+ * what a replay of this file inserts.
+ */
+const KEYS = [
+  'financial.dashboard.practice',
+  'financial.dashboard.portfolio',
+  'vcp.calculator',
+  'vcp.planner',
+] as const
+
+const PLATFORM_ORG_TYPE = 0
+const NETWORK_ORG_TYPE = 1
+const AUD_PRACTICE_ORG_TYPE = 2
+const ENT_PRACTICE_ORG_TYPE = 3
+const INSERT_BATCH = 40
 
 type MembershipRow = {
   user_id: number | string
@@ -38,21 +46,67 @@ type PlatformOrgRow = {
   id: number | string
 }
 
+type PendingRow = {
+  userId: number
+  orgId: number
+  featureKey: (typeof KEYS)[number]
+  slug: string
+}
+
 function asBool(value: number | boolean): boolean {
   return value === true || value === 1
 }
 
-function keyApplies(orgType: number, featureKey: string): boolean {
-  if (featureKey === 'financial.dashboard.practice') return isPracticeOrgTypeCode(orgType)
-  if (featureKey === 'financial.dashboard.portfolio') {
-    return !isPracticeOrgTypeCode(orgType) && orgType !== PLATFORM_ORG_TYPE_CODE
+/** Copy of `roleKeysForUser` as of this migration. Practice groups use practice roles. */
+function frozenRoleKeys(
+  orgType: number,
+  isPracticeGroup: boolean,
+  isAdmin: boolean,
+  isProvider: boolean,
+): string[] {
+  if (orgType === PLATFORM_ORG_TYPE) {
+    return [isAdmin ? 'platform_admin' : 'platform_user']
   }
+  const practiceRoles =
+    orgType === AUD_PRACTICE_ORG_TYPE ||
+    orgType === ENT_PRACTICE_ORG_TYPE ||
+    (orgType === NETWORK_ORG_TYPE && isPracticeGroup)
+  if (practiceRoles) {
+    if (isAdmin && isProvider) return ['practice_manager', 'practice_provider']
+    if (isAdmin) return ['practice_manager']
+    if (isProvider) return ['practice_provider']
+    return ['practice_pcc']
+  }
+  return [isAdmin ? 'org_admin' : 'org_user']
+}
+
+function keyApplies(orgType: number, featureKey: string): boolean {
+  const practice = orgType === AUD_PRACTICE_ORG_TYPE || orgType === ENT_PRACTICE_ORG_TYPE
+  if (featureKey === 'financial.dashboard.practice') return practice
+  if (featureKey === 'financial.dashboard.portfolio')
+    return !practice && orgType !== PLATFORM_ORG_TYPE
   return true
+}
+
+async function uniqueSlug(queryRunner: QueryRunner, reserved: Set<string>): Promise<string> {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const slug = generateSlug()
+    if (reserved.has(slug)) continue
+    const taken = (await queryRunner.query(
+      'SELECT slug FROM `user_feature_assignment` WHERE slug = ? LIMIT 1',
+      [slug],
+    )) as Array<{ slug: string }>
+    if (taken.length > 0) continue
+    reserved.add(slug)
+    return slug
+  }
+  throw new Error('Could not allocate a unique feature-assignment slug')
 }
 
 /**
  * QVR-281: one all-practices assignment for every active member who can already
  * use a financial or VCP key, so the per-person check does not remove access.
+ * A revoked or edited row is left alone, including on a later run.
  * Counts only in the summary audit row. No user identifiers.
  */
 export async function backfillFinancialPersonAssignments(
@@ -83,8 +137,7 @@ export async function backfillFinancialPersonAssignments(
   const existing = (await queryRunner.query(
     `SELECT user_id, org_id, feature_key
        FROM \`user_feature_assignment\`
-      WHERE revoked_at IS NULL
-        AND feature_key IN (${KEYS.map(() => '?').join(', ')})`,
+      WHERE feature_key IN (${KEYS.map(() => '?').join(', ')})`,
     [...KEYS],
   )) as ExistingRow[]
 
@@ -92,13 +145,13 @@ export async function backfillFinancialPersonAssignments(
   const have = new Set(existing.map((r) => `${r.user_id}:${r.org_id}:${r.feature_key}`))
   const slugs = new Set<string>()
 
-  const pending: Array<{ userId: number; orgId: number; featureKey: FeatureKey; slug: string }> = []
+  const pending: PendingRow[] = []
   const touchedMemberships = new Set<string>()
 
   for (const m of memberships) {
     const orgType = Number(m.org_type)
     const isPracticeGroup = asBool(m.is_practice_group)
-    const roles = roleKeysForUser(
+    const roles = frozenRoleKeys(
       orgType,
       isPracticeGroup,
       asBool(m.is_admin),
@@ -110,14 +163,11 @@ export async function backfillFinancialPersonAssignments(
       if (!eligible) continue
       const pair = `${m.user_id}:${m.org_id}:${featureKey}`
       if (have.has(pair)) continue
-      let slug = generateSlug()
-      while (slugs.has(slug)) slug = generateSlug()
-      slugs.add(slug)
       pending.push({
         userId: Number(m.user_id),
         orgId: Number(m.org_id),
         featureKey,
-        slug,
+        slug: await uniqueSlug(queryRunner, slugs),
       })
       have.add(pair)
       touchedMemberships.add(`${m.user_id}:${m.org_id}`)
@@ -125,27 +175,31 @@ export async function backfillFinancialPersonAssignments(
     }
   }
 
-  for (const row of pending) {
+  for (let offset = 0; offset < pending.length; offset += INSERT_BATCH) {
+    const batch = pending.slice(offset, offset + INSERT_BATCH)
+    const placeholders = batch
+      .map(
+        () =>
+          "(?, ?, ?, ?, 1, 'role_responsibility', NULL, NULL, CURRENT_TIMESTAMP(3), 'system', NULL, NULL, NULL, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))",
+      )
+      .join(', ')
+    const params = batch.flatMap((row) => [row.slug, row.userId, row.orgId, row.featureKey])
     await queryRunner.query(
       `INSERT INTO \`user_feature_assignment\` (
          slug, user_id, org_id, feature_key, all_practices, reason_code, note,
          granted_by_user_id, granted_at, granted_via, revoked_at, revoked_by_user_id, revoked_via,
          created_at, updated_at
-       ) VALUES (
-         ?, ?, ?, ?, 1, 'role_responsibility', NULL,
-         NULL, CURRENT_TIMESTAMP(3), 'system', NULL, NULL, NULL,
-         CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3)
-       )`,
-      [row.slug, row.userId, row.orgId, row.featureKey],
+       ) VALUES ${placeholders}`,
+      params,
     )
   }
 
   const platformRows = (await queryRunner.query(
     `SELECT id FROM \`org\` WHERE type = ? AND deactivated_at IS NULL ORDER BY id ASC LIMIT 1`,
-    [PLATFORM_ORG_TYPE_CODE],
+    [PLATFORM_ORG_TYPE],
   )) as PlatformOrgRow[]
   const platformOrg = platformRows[0]
-  if (platformOrg != null) {
+  if (platformOrg != null && pending.length > 0) {
     const details = {
       systemActor: FINANCIAL_PERSON_ASSIGNMENT_BACKFILL_ACTOR,
       keys: [...KEYS],
@@ -178,14 +232,19 @@ export class FinancialPersonAssignmentBackfill1745645100149 implements Migration
 
   public async down(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(
-      `DELETE FROM \`user_feature_assignment\`
-        WHERE granted_via = 'system'
-          AND granted_by_user_id IS NULL
-          AND feature_key IN (${KEYS.map(() => '?').join(', ')})`,
+      `DELETE a FROM \`user_feature_assignment\` a
+        WHERE a.granted_via = 'system'
+          AND a.granted_by_user_id IS NULL
+          AND a.revoked_at IS NULL
+          AND a.all_practices = 1
+          AND a.note IS NULL
+          AND a.reason_code = 'role_responsibility'
+          AND a.feature_key IN (${KEYS.map(() => '?').join(', ')})
+          AND NOT EXISTS (
+            SELECT 1 FROM \`user_feature_assignment_practice\` p
+             WHERE p.assignment_id = a.id
+          )`,
       [...KEYS],
-    )
-    await queryRunner.query(
-      `DELETE FROM \`audit_log\` WHERE action = 'FINANCIAL_PERSON_ASSIGNMENT_BACKFILL'`,
     )
   }
 }

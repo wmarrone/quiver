@@ -186,6 +186,17 @@ describeDb('presenter mode while acting as (AC-81)', () => {
           [orgIds],
         )
         await AppDataSource.query(`DELETE FROM auth_domain WHERE org_id IN (?)`, [orgIds])
+        await AppDataSource.query(
+          `DELETE p FROM user_feature_assignment_practice p
+             INNER JOIN user_feature_assignment a ON a.id = p.assignment_id
+             INNER JOIN user u ON u.id = a.user_id
+             WHERE u.org_id IN (?)`,
+          [orgIds],
+        )
+        await AppDataSource.query(
+          `DELETE a FROM user_feature_assignment a INNER JOIN user u ON u.id = a.user_id WHERE u.org_id IN (?)`,
+          [orgIds],
+        )
         await AppDataSource.query(`DELETE FROM user WHERE org_id IN (?)`, [orgIds])
         await AppDataSource.query(`DELETE FROM org WHERE id IN (?)`, [orgIds])
       }

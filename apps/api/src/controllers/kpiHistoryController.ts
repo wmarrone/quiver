@@ -15,7 +15,10 @@ import {
   isGrantedInAccess,
   resolveEffectiveFeatures,
 } from '../services/featureAccess/resolveEffectiveFeatures'
-import { serveKpiHistory } from '../services/kpiHistory/kpiHistoryServe'
+import {
+  assignedFinancialPracticeOrgIds,
+  serveKpiHistory,
+} from '../services/kpiHistory/kpiHistoryServe'
 import { loadKpiHistoryMembership } from '../services/kpiHistory/kpiHistoryScopeService'
 
 export const KPI_HISTORY_NOT_FOUND_TITLE = 'Not found'
@@ -65,6 +68,11 @@ export function createKpiHistoryController(
         hasPortfolio: isGrantedInAccess(access, 'financial.dashboard.portfolio'),
         nonclinicalScope: principal.nonclinicalScope,
         operatorGrant: isOperator(principal),
+        assignedPracticeOrgIds: await assignedFinancialPracticeOrgIds(
+          dataSource,
+          principal,
+          access,
+        ),
       })
       res.json(
         kpiHistoryTreeResponse.parse({

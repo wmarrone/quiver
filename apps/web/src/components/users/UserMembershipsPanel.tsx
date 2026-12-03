@@ -1,6 +1,6 @@
 import { AddUserMembershipDialog } from '@/components/users/AddUserMembershipDialog'
 import { ChangeHomeOrgDialog } from '@/components/users/ChangeHomeOrgDialog'
-import { NetworkFeatureAssignmentsSection } from '@/components/users/NetworkFeatureAssignmentsSection'
+import { PersonFeatureAssignmentsSection } from '@/components/users/PersonFeatureAssignmentsSection'
 import { NonclinicalAccessFields } from '@/components/users/NonclinicalAccessFields'
 import {
   useCanAddUserMembership,
@@ -166,7 +166,7 @@ function MembershipRoleFlags({
         />
       ) : null}
       {!inactive ? (
-        <NetworkFeatureAssignmentsSection
+        <PersonFeatureAssignmentsSection
           userSlug={userSlug}
           orgSlug={membership.orgSlug}
           orgName={membership.orgName}

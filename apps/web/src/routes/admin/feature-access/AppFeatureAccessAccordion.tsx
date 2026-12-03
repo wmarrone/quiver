@@ -11,8 +11,7 @@ import {
 } from '@quiver/core-ui/components/ui/table'
 import {
   featuresInNavSection,
-  isNetworkAssignedFeature,
-  personAssignmentScope,
+  personAssignmentFor,
   navCategoriesForProductFamily,
   navSectionsForFeatureAccess,
   productFamiliesOrdered,
@@ -56,8 +55,11 @@ type AppFeatureAccessAccordionBaseProps = {
   holderCounts?: Readonly<Record<string, number>>
   /** Load state for holderCounts; shows `…` while loading and `—` on error instead of `0`. */
   holdersStatus?: 'loading' | 'error' | 'ready'
-  /** True when the selected org is a regular Network (shows per-person eligibility copy). */
+  /** True when the selected org is a regular Network. Used when orgType is omitted. */
   isRegularNetwork?: boolean
+  /** Home org type. With isPracticeGroup, the per-person caption comes from personAssignmentFor. */
+  orgType?: number
+  isPracticeGroup?: boolean
 }
 
 type FlatColumnsProps = AppFeatureAccessAccordionBaseProps & {
@@ -131,6 +133,8 @@ function FeatureAccessCategoryTable({
   holderCounts,
   holdersStatus = 'ready',
   isRegularNetwork = false,
+  orgType,
+  isPracticeGroup = false,
 }: {
   sections: readonly FeatureAccessSectionRow[]
   columns: FeatureAccessTableColumn[]
@@ -149,6 +153,8 @@ function FeatureAccessCategoryTable({
   holderCounts?: Readonly<Record<string, number>>
   holdersStatus?: 'loading' | 'error' | 'ready'
   isRegularNetwork?: boolean
+  orgType?: number
+  isPracticeGroup?: boolean
 }) {
   const showHolders = holdersOrgSlug != null && holdersOrgSlug.length > 0
   const sectionHeaderColSpan = 1 + columns.length + (showHolders ? 1 : 0)
@@ -256,8 +262,11 @@ function FeatureAccessCategoryTable({
                     <TableCell className="bg-background sticky left-0 z-10 text-sm">
                       <div>
                         <span>{f.label}</span>
-                        {personAssignmentScope(f.key) === 'all-orgs' ||
-                        (isRegularNetwork && isNetworkAssignedFeature(f.key)) ? (
+                        {personAssignmentFor(
+                          f.key,
+                          orgType ?? (isRegularNetwork ? 1 : 5),
+                          isPracticeGroup,
+                        ).required ? (
                           <p className="text-muted-foreground text-xs">
                             Eligible roles (per-person assignment)
                           </p>
@@ -328,6 +337,8 @@ export function AppFeatureAccessAccordion(props: AppFeatureAccessAccordionProps)
     holderCounts,
     holdersStatus,
     isRegularNetwork,
+    orgType,
+    isPracticeGroup,
   } = props
   const { columns, columnGroups, columnLabel } = resolveColumns(props)
   const showSectionActions = onClearNavSection != null || onEnableNavSection != null
@@ -370,6 +381,8 @@ export function AppFeatureAccessAccordion(props: AppFeatureAccessAccordionProps)
               holderCounts={holderCounts}
               holdersStatus={holdersStatus}
               isRegularNetwork={isRegularNetwork}
+              orgType={orgType}
+              isPracticeGroup={isPracticeGroup}
             />
           </div>
         )

@@ -2,7 +2,7 @@ import { UserMembershipsPanel } from '@/components/users/UserMembershipsPanel'
 import { testApiBase } from '@/__tests__/test-utils'
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -137,6 +137,7 @@ describe('UserMembershipsPanel home-org row', () => {
           assignments: [],
           networkPractices: [{ slug: 'p1', name: 'Practice 1' }],
           eligibleFeatureKeys: ['operational.facilities.manage'],
+          assignmentScope: 'practice-list',
         }),
       ),
       http.get(`${testApiBase}/api/users/usr/memberships/pgorg/feature-assignments`, () =>
@@ -147,6 +148,7 @@ describe('UserMembershipsPanel home-org row', () => {
           assignments: [],
           networkPractices: [{ slug: 'p1', name: 'Practice 1' }],
           eligibleFeatureKeys: ['financial.dashboard.portfolio'],
+          assignmentScope: 'practice-list',
         }),
       ),
     )
@@ -167,5 +169,65 @@ describe('UserMembershipsPanel home-org row', () => {
     expect(within(netRow).queryByLabelText('Provider')).not.toBeInTheDocument()
     expect(await within(netRow).findByText('Assigned features')).toBeInTheDocument()
     expect(await within(netRow).findByRole('button', { name: 'Assign feature' })).toBeEnabled()
+  })
+
+  it('hides assigned features on a platform row when nothing can be assigned', async () => {
+    server.use(
+      http.get(`${testApiBase}/api/users/usr/memberships`, () =>
+        HttpResponse.json({
+          memberships: [
+            membership(1, 'platform', 'Platform', { orgType: 0, isAdmin: true }),
+          ],
+        }),
+      ),
+      http.get(`${testApiBase}/api/users/usr/memberships/platform/feature-assignments`, () =>
+        HttpResponse.json({
+          userSlug: 'usr',
+          orgSlug: 'platform',
+          orgName: 'Platform',
+          assignments: [],
+          networkPractices: [],
+          eligibleFeatureKeys: [],
+          assignmentScope: 'whole-organization',
+        }),
+      ),
+    )
+
+    renderPanel()
+    const rows = await screen.findAllByRole('row')
+    const platformRow = rows.find((r) => r.textContent?.includes('Platform'))!
+    await waitFor(() => {
+      expect(screen.queryByText(/Loading assigned features/)).not.toBeInTheDocument()
+      expect(within(platformRow).queryByText('Assigned features')).not.toBeInTheDocument()
+    })
+  })
+
+  it('keeps practice-list copy on a network that has no practices', async () => {
+    server.use(
+      http.get(`${testApiBase}/api/users/usr/memberships`, () =>
+        HttpResponse.json({
+          memberships: [
+            membership(20, 'empty-net', 'Empty Network', { orgType: 1, isAdmin: true }),
+          ],
+        }),
+      ),
+      http.get(`${testApiBase}/api/users/usr/memberships/empty-net/feature-assignments`, () =>
+        HttpResponse.json({
+          userSlug: 'usr',
+          orgSlug: 'empty-net',
+          orgName: 'Empty Network',
+          assignments: [],
+          networkPractices: [],
+          eligibleFeatureKeys: ['financial.dashboard.portfolio'],
+          assignmentScope: 'practice-list',
+        }),
+      ),
+    )
+
+    renderPanel()
+    expect(
+      await screen.findByText('Per-person grants scoped to practices in Empty Network.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Per-person grants on Empty Network.')).not.toBeInTheDocument()
   })
 })

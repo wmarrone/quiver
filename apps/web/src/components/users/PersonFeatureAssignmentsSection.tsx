@@ -82,7 +82,7 @@ function errorDetail(err: unknown, fallback: string): string {
   return fallback
 }
 
-export function NetworkFeatureAssignmentsSection({
+export function PersonFeatureAssignmentsSection({
   userSlug,
   orgSlug,
   orgName,
@@ -117,11 +117,16 @@ export function NetworkFeatureAssignmentsSection({
   const eligibleFeatureKeys = data?.eligibleFeatureKeys ?? []
   const assignedKeys = new Set(assignments.map((a) => a.featureKey))
   const assignableKeys = eligibleFeatureKeys.filter((k) => !assignedKeys.has(k))
-  const wholeOrg = networkPractices.length === 0
+  const practiceList = data?.assignmentScope === 'practice-list'
+  const wholeOrg = !practiceList
+
+  if (query.isSuccess && eligibleFeatureKeys.length === 0 && assignments.length === 0) {
+    return null
+  }
 
   function openAssign() {
     setFeatureKey(assignableKeys[0] ?? '')
-    setAllPractices(networkPractices.length === 0)
+    setAllPractices(!practiceList)
     setSelectedSlugs([])
     setReasonCode('role_responsibility')
     setNote('')

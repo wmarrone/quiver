@@ -1,4 +1,5 @@
-import { ORG_TYPE_BY_KEY } from './orgTypes.js'
+import { ORG_TYPE_BY_KEY, PLATFORM_ORG_TYPE_CODE } from './orgTypes.js'
+import { isPracticeOrgTypeCode } from './userRoles.js'
 
 /**
  * Customer-facing feature keys and presentation-only feature sets (admin UI grouping).
@@ -190,19 +191,24 @@ export type FeatureDefinition = {
    */
   readonly platformStandalone?: boolean
   /**
-   * When true, the key uses a per-person `user_feature_assignment` under the role ceiling.
-   * Only business-family keys may carry this, and never `org-admin.*` keys.
-   * `personAssignment` says which home orgs require the row. Omitted means regular Networks only.
+   * Whether a person row is required, and on which hats.
+   * Omitted or `none`: the role ceiling is enough.
+   * `regular-network`: a row is required only on a regular Network (IWMS).
+   * `all-orgs`: a row is required on every hat where the key applies (financial and VCP).
+   * Only business-family keys may carry a mode other than `none`, and never `org-admin.*`.
    */
-  readonly networkAssigned?: boolean
-  readonly personAssignment?: PersonAssignmentScope
+  readonly personAssignment?: PersonAssignmentMode
 }
 
 /**
+ * `none`: the role ceiling is enough.
  * `regular-network`: a row is required only on a regular Network (IWMS).
- * `all-orgs`: a row is required on every home org type (financial and VCP keys).
+ * `all-orgs`: a row is required on every hat where the key applies.
  */
-export type PersonAssignmentScope = 'regular-network' | 'all-orgs'
+export type PersonAssignmentMode = 'none' | 'regular-network' | 'all-orgs'
+
+/** @deprecated Use `PersonAssignmentMode`. `none` is the omitted catalog value. */
+export type PersonAssignmentScope = Exclude<PersonAssignmentMode, 'none'>
 
 export const FEATURES: readonly FeatureDefinition[] = [
   {
@@ -235,7 +241,6 @@ export const FEATURES: readonly FeatureDefinition[] = [
     description: 'Value Creation Plan calculator dashboard.',
     navSection: 'vcp',
     platformStandalone: true,
-    networkAssigned: true,
     personAssignment: 'all-orgs',
   },
   {
@@ -244,7 +249,6 @@ export const FEATURES: readonly FeatureDefinition[] = [
     description:
       'Create a Value Creation Plan from hydrated clinic actuals (Plans → From clinic actuals).',
     navSection: 'vcp',
-    networkAssigned: true,
     personAssignment: 'all-orgs',
   },
   {
@@ -266,7 +270,6 @@ export const FEATURES: readonly FeatureDefinition[] = [
     description:
       'Practice month-to-date invoiced, delivered, and collected by location. Also unlocks Operational → Triage worklists when the session may see PHI.',
     navSection: 'dashboard',
-    networkAssigned: true,
     personAssignment: 'all-orgs',
   },
   {
@@ -275,7 +278,6 @@ export const FEATURES: readonly FeatureDefinition[] = [
     description:
       'Portfolio month-to-date invoiced, delivered, and collected rollup. Also unlocks Operational → Triage worklists when the session may see PHI.',
     navSection: 'dashboard',
-    networkAssigned: true,
     personAssignment: 'all-orgs',
   },
   {
@@ -283,7 +285,7 @@ export const FEATURES: readonly FeatureDefinition[] = [
     label: 'Facilities management',
     description: 'Track and manage ownership, lease, and maintenance for practice locations.',
     navSection: 'facilities',
-    networkAssigned: true,
+    personAssignment: 'regular-network',
   },
   {
     key: 'operational.equipment.manage',
@@ -291,14 +293,14 @@ export const FEATURES: readonly FeatureDefinition[] = [
     description:
       'Track audiology and related equipment, including financial history, calibration, and certification.',
     navSection: 'equipment',
-    networkAssigned: true,
+    personAssignment: 'regular-network',
   },
   {
     key: 'operational.staff.manage',
     label: 'Staff & licensure',
     description: 'Manage provider state licenses, renewals, and NPIs.',
     navSection: 'staff',
-    networkAssigned: true,
+    personAssignment: 'regular-network',
   },
   {
     key: 'guest-workflow-access',
@@ -323,52 +325,91 @@ export function isPlatformStandaloneFeature(featureKey: FeatureKey): boolean {
   return PLATFORM_STANDALONE_FEATURE_KEYS.includes(featureKey)
 }
 
-/**
- * Features that require a per-person `user_feature_assignment` (with practice scope)
- * on regular Network memberships (`org_type = 1`, `is_practice_group = false`).
- */
+/** Keys whose catalog mode is not `none`. */
 export const NETWORK_ASSIGNED_FEATURE_KEYS: readonly FeatureKey[] = FEATURES.filter(
-  (f) => f.networkAssigned === true,
+  (f) => personAssignmentMode(f.key) !== 'none',
 ).map((f) => f.key)
 
-export function isNetworkAssignedFeature(featureKey: FeatureKey): boolean {
-  return NETWORK_ASSIGNED_FEATURE_KEYS.includes(featureKey)
+export function personAssignmentMode(featureKey: FeatureKey): PersonAssignmentMode {
+  const mode = FEATURES.find((f) => f.key === featureKey)?.personAssignment
+  return mode == null || mode === 'none' ? 'none' : mode
 }
 
-/** Keys that require a per-person row on every home org type. */
+/** @deprecated Use `personAssignmentMode(key) !== 'none'`. */
+export function isNetworkAssignedFeature(featureKey: FeatureKey): boolean {
+  return personAssignmentMode(featureKey) !== 'none'
+}
+
+/** Keys whose catalog mode is `all-orgs`. Applicability still depends on the hat. */
 export const ALL_ORGS_PERSON_ASSIGNED_FEATURE_KEYS: readonly FeatureKey[] = FEATURES.filter(
-  (f) => f.personAssignment === 'all-orgs',
+  (f) => personAssignmentMode(f.key) === 'all-orgs',
 ).map((f) => f.key)
 
+/** @deprecated Use `personAssignmentMode`. Returns null when the mode is `none`. */
 export function personAssignmentScope(featureKey: FeatureKey): PersonAssignmentScope | null {
-  const def = FEATURES.find((f) => f.key === featureKey)
-  if (def?.networkAssigned !== true) return null
-  return def.personAssignment ?? 'regular-network'
+  const mode = personAssignmentMode(featureKey)
+  return mode === 'none' ? null : mode
+}
+
+export type PersonAssignmentShape = 'practice-list' | 'whole-organization'
+
+/**
+ * One answer for a key on a hat: whether the key applies, whether an active
+ * person row is required, and whether that row is a practice list or the whole organization.
+ * Practice-list scope is only a Network or practice group. Other hats are the whole organization.
+ */
+export type PersonAssignmentDecision = {
+  applies: boolean
+  required: boolean
+  scope: PersonAssignmentShape
+}
+
+function featureAppliesOnOrg(featureKey: FeatureKey, orgType: number): boolean {
+  if (featureKey === 'financial.dashboard.practice') return isPracticeOrgTypeCode(orgType)
+  if (featureKey === 'financial.dashboard.portfolio') {
+    return !isPracticeOrgTypeCode(orgType) && orgType !== PLATFORM_ORG_TYPE_CODE
+  }
+  return true
+}
+
+export function personAssignmentFor(
+  featureKey: FeatureKey,
+  orgType: number,
+  isPracticeGroup: boolean,
+): PersonAssignmentDecision {
+  const mode = personAssignmentMode(featureKey)
+  const applies = featureAppliesOnOrg(featureKey, orgType)
+  const network = ORG_TYPE_BY_KEY.get('network')!.code
+  const regularNetwork = orgType === network && isPracticeGroup !== true
+  const rowOnHat = mode === 'all-orgs' || (mode === 'regular-network' && regularNetwork)
+  const required = applies && rowOnHat
+  const scope: PersonAssignmentShape =
+    rowOnHat && orgType === network ? 'practice-list' : 'whole-organization'
+  return { applies, required, scope }
 }
 
 /**
- * True when this home org must hold an active `user_feature_assignment` for the key.
- * IWMS stays regular-Network only. The four financial and VCP keys apply on every org type.
+ * True when this home org must hold an active `user_feature_assignment` before the key is granted.
+ * A key that does not apply on the hat does not require a row.
  */
 export function requiresPersonAssignment(
   featureKey: FeatureKey,
   orgType: number,
   isPracticeGroup: boolean,
 ): boolean {
-  const scope = personAssignmentScope(featureKey)
-  if (scope == null) return false
-  if (scope === 'all-orgs') return true
-  const network = ORG_TYPE_BY_KEY.get('network')!.code
-  return orgType === network && isPracticeGroup !== true
+  return personAssignmentFor(featureKey, orgType, isPracticeGroup).required
 }
 
-/** Regular Networks and practice groups pick child practices. Other hats assign the whole org. */
+/**
+ * True when a person row on this hat is a list of child practices.
+ * Equivalent to `personAssignmentFor` for a key that uses that shape, and true for every Network org type.
+ */
 export function orgUsesAssignmentPracticePortfolio(orgType: number): boolean {
   return orgType === ORG_TYPE_BY_KEY.get('network')!.code
 }
 
 /**
- * True iff a catalog key is permitted to carry `networkAssigned: true`:
+ * True iff a catalog key may use a person-assignment mode other than `none`:
  * business-family only, and never `org-admin.*`.
  */
 export function isNetworkAssignedAllowedKey(featureKey: FeatureKey): boolean {

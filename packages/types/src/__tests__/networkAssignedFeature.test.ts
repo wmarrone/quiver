@@ -2,33 +2,32 @@ import { describe, expect, it } from 'vitest'
 import {
   ENFORCING_DENY_REASONS,
   FEATURES,
-  NETWORK_ASSIGNED_FEATURE_KEYS,
+  FEATURE_KEYS,
+  ORG_TYPE_BY_KEY,
   isNetworkAssignedAllowedKey,
-  isNetworkAssignedFeature,
-  orgUsesAssignmentPracticePortfolio,
-  personAssignmentScope,
+  personAssignmentFor,
+  personAssignmentMode,
   productFamilyForFeature,
-  requiresPersonAssignment,
 } from '../index.js'
 import {
   createFeatureAssignmentRequestSchema,
   patchFeatureAssignmentRequestSchema,
 } from '../schemas/featureAssignments.js'
 
-describe('networkAssigned catalog guard (QVR-176 R1 & AC4)', () => {
-  it('never marks a clinical key or an org-admin.* key as networkAssigned', () => {
+const NETWORK = ORG_TYPE_BY_KEY.get('network')!.code
+const AUDIOLOGY = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+const ENT = ORG_TYPE_BY_KEY.get('ent_practice')!.code
+const SUPPORT = ORG_TYPE_BY_KEY.get('support_service')!.code
+const INVESTOR = ORG_TYPE_BY_KEY.get('investor')!.code
+const PLATFORM = ORG_TYPE_BY_KEY.get('platform')!.code
+
+describe('person assignment catalog', () => {
+  it('never marks a clinical key or an org-admin.* key as person-assigned', () => {
     for (const def of FEATURES) {
-      if (def.networkAssigned === true) {
-        expect(
-          productFamilyForFeature(def.key),
-          `${def.key} is clinical and must not carry networkAssigned`,
-        ).toBe('business')
-        expect(
-          def.key.startsWith('org-admin.'),
-          `${def.key} is org-admin.* and must not carry networkAssigned`,
-        ).toBe(false)
+      if (personAssignmentMode(def.key) !== 'none') {
+        expect(productFamilyForFeature(def.key), def.key).toBe('business')
+        expect(def.key.startsWith('org-admin.'), def.key).toBe(false)
         expect(isNetworkAssignedAllowedKey(def.key)).toBe(true)
-        expect(isNetworkAssignedFeature(def.key)).toBe(true)
       }
     }
   })
@@ -48,35 +47,47 @@ describe('networkAssigned catalog guard (QVR-176 R1 & AC4)', () => {
   it('includes not-assigned and practice-not-assigned in ENFORCING_DENY_REASONS', () => {
     expect(ENFORCING_DENY_REASONS).toContain('not-assigned')
     expect(ENFORCING_DENY_REASONS).toContain('practice-not-assigned')
-    expect(NETWORK_ASSIGNED_FEATURE_KEYS).toContain('operational.facilities.manage')
-    expect(NETWORK_ASSIGNED_FEATURE_KEYS).toContain('operational.equipment.manage')
-    expect(NETWORK_ASSIGNED_FEATURE_KEYS).toContain('operational.staff.manage')
-    expect(isNetworkAssignedFeature('operational.facilities.manage')).toBe(true)
-    expect(isNetworkAssignedFeature('operational.equipment.manage')).toBe(true)
-    expect(isNetworkAssignedFeature('operational.staff.manage')).toBe(true)
-    expect(isNetworkAssignedFeature('org-admin.users.manage')).toBe(false)
-    for (const key of [
-      'financial.dashboard.practice',
-      'financial.dashboard.portfolio',
-      'vcp.calculator',
-      'vcp.planner',
-    ] as const) {
-      expect(isNetworkAssignedFeature(key)).toBe(true)
-      expect(personAssignmentScope(key)).toBe('all-orgs')
-      expect(requiresPersonAssignment(key, 2, false)).toBe(true)
-      expect(requiresPersonAssignment(key, 0, false)).toBe(true)
-      expect(requiresPersonAssignment(key, 5, false)).toBe(true)
-      expect(requiresPersonAssignment(key, 7, false)).toBe(true)
-      expect(requiresPersonAssignment(key, 1, true)).toBe(true)
+  })
+
+  it('pins person-row shape for every key and org type', () => {
+    const hats = [
+      { name: 'platform', type: PLATFORM, group: false },
+      { name: 'network', type: NETWORK, group: false },
+      { name: 'practice-group', type: NETWORK, group: true },
+      { name: 'audiology', type: AUDIOLOGY, group: false },
+      { name: 'ent', type: ENT, group: false },
+      { name: 'support', type: SUPPORT, group: false },
+      { name: 'investor', type: INVESTOR, group: false },
+    ]
+    for (const key of FEATURE_KEYS) {
+      for (const hat of hats) {
+        const decision = personAssignmentFor(key, hat.type, hat.group)
+        const mode = personAssignmentMode(key)
+        const practice =
+          key === 'financial.dashboard.practice' && (hat.type === AUDIOLOGY || hat.type === ENT)
+        const portfolio =
+          key === 'financial.dashboard.portfolio' &&
+          hat.type !== AUDIOLOGY &&
+          hat.type !== ENT &&
+          hat.type !== PLATFORM
+        const applies =
+          key === 'financial.dashboard.practice'
+            ? practice
+            : key === 'financial.dashboard.portfolio'
+              ? portfolio
+              : true
+        const rowOnHat =
+          mode === 'all-orgs' || (mode === 'regular-network' && hat.type === NETWORK && !hat.group)
+        expect(decision.applies, `${key} ${hat.name} applies`).toBe(applies)
+        expect(decision.required, `${key} ${hat.name} required`).toBe(applies && rowOnHat)
+        expect(decision.scope, `${key} ${hat.name} scope`).toBe(
+          rowOnHat && hat.type === NETWORK ? 'practice-list' : 'whole-organization',
+        )
+      }
     }
-    expect(personAssignmentScope('operational.facilities.manage')).toBe('regular-network')
-    expect(requiresPersonAssignment('operational.facilities.manage', 1, false)).toBe(true)
-    expect(requiresPersonAssignment('operational.facilities.manage', 1, true)).toBe(false)
-    expect(requiresPersonAssignment('operational.facilities.manage', 2, false)).toBe(false)
-    expect(requiresPersonAssignment('operational.equipment.manage', 5, false)).toBe(false)
-    expect(orgUsesAssignmentPracticePortfolio(1)).toBe(true)
-    expect(orgUsesAssignmentPracticePortfolio(2)).toBe(false)
-    expect(orgUsesAssignmentPracticePortfolio(0)).toBe(false)
+    expect(personAssignmentMode('operational.facilities.manage')).toBe('regular-network')
+    expect(personAssignmentMode('vcp.calculator')).toBe('all-orgs')
+    expect(personAssignmentMode('org-admin.users.manage')).toBe('none')
   })
 })
 

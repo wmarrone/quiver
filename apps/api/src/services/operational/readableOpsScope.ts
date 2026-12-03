@@ -3,6 +3,7 @@ import { isPracticeOrgTypeCode, type FeatureKey } from '@quiver/types'
 import type { Principal } from '../../types/principal'
 import { resolveMergedOrgAdmission } from '../authz/mergedOrgAdmission'
 import { isOperator } from '../authz/operatorAccess'
+import { FeatureAccessResolver } from '../featureAccess/FeatureAccessResolver'
 import { resolveAssignedPracticesForAny } from '../featureAccess/resolveAssignedPractices'
 import { resolveOpsScope, type OpsScopeResolution } from './resolveOpsScope'
 
@@ -62,7 +63,13 @@ export async function readableOpsScope(
   let operationalScopeOrgCount = isPracticeOrgTypeCode(scope.self.type) ? 1 : practices.length
 
   if (opts?.featureKeys != null && opts.featureKeys.length > 0) {
-    const assigned = await resolveAssignedPracticesForAny(db, principal, opts.featureKeys)
+    const resolver = new FeatureAccessResolver(db, principal)
+    const assigned = await resolveAssignedPracticesForAny(
+      db,
+      principal,
+      opts.featureKeys,
+      (key) => resolver.isRoleEligible(key),
+    )
     if (assigned.kind === 'none') {
       practices = []
       scopeOrgIds = []

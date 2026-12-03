@@ -93,6 +93,8 @@ const networkAssignedCatalogMockTest =
   'apps/api/src/__tests__/featureAssignments/networkAssignedCatalogMock.integration.test.ts'
 const financialPersonAssignmentTest =
   'apps/api/src/__tests__/featureAssignments/financialPersonAssignment.integration.test.ts'
+const financialPersonAssignmentBackfillTest =
+  'apps/api/src/__tests__/featureAssignments/financialPersonAssignmentBackfill.integration.test.ts'
 
 const cdrVisitWindowSupportMigrationTest =
   'apps/api/src/__tests__/migrations/cdrVisitWindowSupport.integration.test.ts'
@@ -213,6 +215,7 @@ export default defineConfig({
           networkAccessVisibilityTest,
           networkAssignedCatalogMockTest,
           financialPersonAssignmentTest,
+          financialPersonAssignmentBackfillTest,
           cdrVisitWindowSupportMigrationTest,
         ]
       : [
@@ -242,6 +245,7 @@ export default defineConfig({
           networkAccessVisibilityTest,
           networkAssignedCatalogMockTest,
           financialPersonAssignmentTest,
+          financialPersonAssignmentBackfillTest,
           cdrVisitWindowSupportMigrationTest,
         ],
     testTimeout: 120_000,

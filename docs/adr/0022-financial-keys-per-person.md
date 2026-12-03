@@ -19,9 +19,12 @@
 
 ## Consequences
 
-- Withholding financials from one person means revoking each of the four keys that person holds. Calculator and planner still open historical revenue and private-pay versus TPA figures.
-- Turning a role ceiling off still denies everyone in that role, including someone with an assignment row.
-- A regular Network that becomes a practice group keeps financial and VCP assignment rows and drops IWMS assignment rows, because IWMS becomes role-based on that hat.
+- Withholding financials from one person means revoking each of the four keys that person holds. That withholds dashboards, KPI history, and VCP. Equipment values, contract amounts, and clinical review amounts still show. Calculator and planner still open historical revenue and private-pay versus TPA figures. Saved plans contain clinic actuals and stay readable under either VCP key.
+- Revoking the practice dashboard or the portfolio dashboard also removes Operational Triage worklists.
+- A person added after ship, a reactivated member, and the first admin of a new org have none of the four keys until someone else assigns them. Nobody can assign their own.
+- Any holder of `org-admin.users.manage`, and operators, can assign. Whether that should be operator-only is still open.
+- Turning a role ceiling off still denies everyone in that role, including someone with an assignment row. The plain reason is "role not eligible".
+- Changing organization type revokes a person row the new hat cannot keep. A selected-practice row does not silently become the whole organization. A practice group still prunes selected practices when a child practice leaves.
 
 ## Alternatives considered
 
