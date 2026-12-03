@@ -400,7 +400,8 @@ describe('AdminPlatformSettingsRoute', () => {
     renderPage()
     const toggle = await screen.findByRole('checkbox', { name: 'Patient intake view' })
     expect(toggle).not.toBeChecked()
-    expect(screen.getByText('DB only')).toBeInTheDocument()
+    // Several DB-only settings render this badge, so assert it is present rather than unique.
+    expect(screen.getAllByText('DB only').length).toBeGreaterThanOrEqual(1)
     await user.click(toggle)
     await user.click(screen.getByRole('button', { name: 'Save settings' }))
     await waitFor(() => expect(putBody).not.toBeNull())

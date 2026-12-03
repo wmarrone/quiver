@@ -824,6 +824,7 @@ describe('PlatformSettingsService', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        patientIntakeViewEnabled: false,
       },
     }
 

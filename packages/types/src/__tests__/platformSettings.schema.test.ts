@@ -437,6 +437,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
         careVisitWorkspace: false,
+        patientIntakeViewEnabled: false,
       },
       sources: {
         'suno.apiBaseUrl': 'default',
@@ -468,6 +469,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'platform.assistant_mcp_ip_per_minute': 'default',
         'platform.documents_reaper_enabled': 'default',
         'platform.care_visit_workspace': 'default',
+        'platform.patient_intake_view_enabled': 'default',
       },
       rejectedSources: {},
     })
