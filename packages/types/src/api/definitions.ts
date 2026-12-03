@@ -148,7 +148,7 @@ export const definitionListItemSchema = z
     surfaces: z.array(z.enum(DEFINITION_SURFACES)),
     helpTitle: z.string().nullable().optional(),
     helpText: z.string().nullable().optional(),
-    sources: z.array(definitionSourceBindingSchema).default([]),
+    sources: z.array(definitionSourceBindingSchema).optional(),
     kpi: kpiDefinitionMetaSchema.optional(),
   })
   .strict()

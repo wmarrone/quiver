@@ -4,7 +4,11 @@ import {
   focusMembershipsById,
   type DefinitionGraph,
 } from '@quiver/definitions'
-import type { DefinitionListItem, DefinitionsListResponse } from '@quiver/types'
+import type {
+  DefinitionListItem,
+  DefinitionSourceBinding,
+  DefinitionsListResponse,
+} from '@quiver/types'
 
 export const DEFINITIONS_CSV_COLUMNS = [
   'id',
@@ -49,7 +53,7 @@ export function definitionsCsvFilename(definitionVersion: number): string {
   return `quiver-metric-definitions-v${definitionVersion}.csv`
 }
 
-function formatSourceBindingForCsv(binding: DefinitionListItem['sources'][number]): string {
+function formatSourceBindingForCsv(binding: DefinitionSourceBinding): string {
   const originLabel =
     binding.origin === 'suno' ? 'Suno' : binding.origin === 'noah' ? 'NOAH' : 'Quiver config'
   const detailParts: string[] = []

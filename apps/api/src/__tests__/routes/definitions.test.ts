@@ -35,6 +35,7 @@ const ITEM_KEYS = [
   'surfaces',
   'helpTitle',
   'helpText',
+  'sources',
 ]
 
 function appWithFeatures(features: string[], audit = vi.fn().mockResolvedValue(undefined)) {

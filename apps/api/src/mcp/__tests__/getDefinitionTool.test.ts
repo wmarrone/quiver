@@ -129,7 +129,6 @@ describe('executeGetDefinition', () => {
     if (outcome.kind !== 'ok') return
     expect(outcome.body).toEqual({
       ...closeRate,
-      sources: [],
       resolvedInputs: [{ id: 'datapoint.new-patient', kind: 'datapoint', label: 'New patient' }],
       upstreamSources: [],
     })
