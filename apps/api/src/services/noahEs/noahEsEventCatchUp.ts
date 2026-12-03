@@ -7,6 +7,7 @@ import type { PlatformSettingsService } from '../platformSettings/PlatformSettin
 import { allowlistedHttpsUrl } from './allowlist'
 import { createProductionNoahEsStack, noahEsFieldCipher } from './noahEsProduction'
 import {
+  createNoahEsSystemGrantAudit,
   deleteExpiredNoahEsEchoes,
   interruptStaleNoahEsEventRuns,
   reclaimStaleNoahEsEvents,
@@ -70,17 +71,25 @@ export async function runNoahEsCatchUpForOrg(input: {
       runCollapse: (orgSlug, orgId, lease) => stack.harvest.runCollapse(orgSlug, orgId, lease),
     },
     connections: {
-      readGrantForHarvest: (orgSlug) => stack.connection.readGrantForHarvest(orgSlug),
+      readGrantForHarvest: (orgSlug, trigger) =>
+        stack.connection.readGrantForHarvest(
+          orgSlug,
+          createNoahEsSystemGrantAudit(input.dataSource, trigger ?? 'event_drain'),
+          { trigger: trigger ?? 'event_drain' },
+        ),
+      readSavedGrant: (orgSlug) => stack.connection.readSavedGrant(orgSlug),
     },
   })
 }
 
-async function enqueueDueDrains(dataSource: DataSource, now: Date): Promise<void> {
+export async function enqueueDueDrains(dataSource: DataSource, now: Date): Promise<void> {
   const rows = (await dataSource.query(
     `SELECT DISTINCT c.org_id AS orgId
       FROM noah_es_event e
       INNER JOIN noah_es_connection c ON c.id = e.connection_id
-      WHERE e.status = 'pending' AND e.available_at <= ?`,
+      WHERE e.status = 'pending'
+        AND e.available_at <= ?
+        AND c.operator_status IN ('connected_full', 'connected_partial')`,
     [now],
   )) as Array<{ orgId: number }>
   const repo = dataSource.getRepository(ScheduledWorkItem)

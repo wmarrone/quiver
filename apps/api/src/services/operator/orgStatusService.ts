@@ -298,6 +298,7 @@ export async function getOperatorOrgStatus(
         ? [
             {
               orgSlug: org.slug,
+              operatorStatus: noahConn.operatorStatus,
               lastFailureCode: noahConn.lastFailureCode,
               readProbeListStatus: noahProbe?.list ?? null,
               readProbeDetailStatus: noahProbe?.detail ?? null,

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import type {
   NoahEsConnectionResponse,
   NoahEsGrantSummary,
+  NoahEsOperatorStatus,
   NoahEsReadProbe,
   NoahEsSource,
   NoahEsTokenState,
@@ -183,6 +184,8 @@ export type NoahEsAuditEvent = {
   list?: NoahEsReadProbe['list']
   /** Chart-read result. Present only on `noah_es.connection.read_probe`. */
   detail?: NoahEsReadProbe['detail']
+  /** Automatic trigger name on system-initiated `noah_es.grant.refresh` rows. */
+  trigger?: string
 }
 
 export type NoahEsAuditFn = (event: NoahEsAuditEvent) => Promise<void>
@@ -653,6 +656,13 @@ export class NoahEsConnectionService {
       connection.readProbeJson = null
       await this.deps.store.saveConnection(connection)
     }
+    if (!connected) {
+      await this.deps.store.ignorePendingEvents?.(
+        connection.id,
+        'practice_not_connected',
+        this.now(),
+      )
+    }
     await syncNoahEsEventSubscription({
       connection,
       apiBaseUrl: apiUrl.toString().replace(/\/$/, ''),
@@ -695,17 +705,55 @@ export class NoahEsConnectionService {
   }
 
   /**
+   * Current saved grant without calling HIMSA. Used by the event drain to check
+   * connected status and granted data types at fetch/write time.
+   */
+  async readSavedGrant(orgSlug: string): Promise<{
+    connected: boolean
+    operatorStatus: NoahEsOperatorStatus
+    grantedDataTypeCodes: number[]
+  }> {
+    const org = await this.deps.store.findOrgBySlug(orgSlug)
+    if (org == null || !isPracticeOrgTypeCode(org.type)) {
+      return {
+        connected: false,
+        operatorStatus: emptyNoahEsOperatorStatus(),
+        grantedDataTypeCodes: [],
+      }
+    }
+    const connection = await this.deps.store.findConnectionByOrgId(org.id)
+    if (connection == null) {
+      return {
+        connected: false,
+        operatorStatus: emptyNoahEsOperatorStatus(),
+        grantedDataTypeCodes: [],
+      }
+    }
+    const connected =
+      connection.operatorStatus === 'connected_full' ||
+      connection.operatorStatus === 'connected_partial'
+    const items = connected ? await this.snapshotItems(connection) : []
+    return {
+      connected,
+      operatorStatus: connection.operatorStatus,
+      grantedDataTypeCodes: grantedDataTypeCodes(items),
+    }
+  }
+
+  /**
    * Re-read the grant without the patient-list connection check.
    * A credentials rejection stays `NoahEsClientCredentialsRejected`.
    */
   async readGrantForHarvest(
     orgSlug: string,
     audit: NoahEsAuditFn = noopAudit,
+    options?: { trigger?: string },
   ): Promise<{
     orgId: number
     apiBaseUrl: string
     tenantId: string
     connected: boolean
+    operatorStatus: NoahEsOperatorStatus
     grantedDataTypeCodes: number[]
   }> {
     const org = await this.requirePractice(orgSlug)
@@ -731,6 +779,13 @@ export class NoahEsConnectionService {
       connection.readProbeJson = null
       await this.deps.store.saveConnection(connection)
     }
+    if (!connected) {
+      await this.deps.store.ignorePendingEvents?.(
+        connection.id,
+        'practice_not_connected',
+        this.now(),
+      )
+    }
     if (connection.operatorStatus !== priorStatus) {
       const latest = request ?? (await this.deps.store.findLatestRequest(connection.id))
       await audit({
@@ -741,6 +796,7 @@ export class NoahEsConnectionService {
         actorOrgId: org.id,
         requestSlug: latest?.slug ?? connection.slug,
         outcome: connection.operatorStatus,
+        ...(options?.trigger != null ? { trigger: options.trigger } : {}),
       })
     }
     const items = await this.snapshotItems(connection)
@@ -749,6 +805,7 @@ export class NoahEsConnectionService {
       apiBaseUrl: apiUrl.toString().replace(/\/$/, ''),
       tenantId: connection.tenantId,
       connected,
+      operatorStatus: connection.operatorStatus,
       grantedDataTypeCodes: grantedDataTypeCodes(items),
     }
   }

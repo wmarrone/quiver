@@ -140,8 +140,20 @@ function harness(events: NoahEsEvent[], options?: { patient?: CdrPatient | null 
     transaction: async (fn) => fn(dataSource),
     manager: { query: async () => [] },
   }
-  const fetchEventResource = vi.fn(async () => ({ kind: 'ok' as const, body: { actionId: 'a1' } }))
-  const readGrantForHarvest = vi.fn(async () => undefined)
+  const fetchEventResource = vi.fn(async () => ({
+    kind: 'ok' as const,
+    body: { actionId: 'a1', dataTypeCode: 1 },
+  }))
+  const readGrantForHarvest = vi.fn(async () => ({
+    connected: true,
+    operatorStatus: 'connected_full' as const,
+    grantedDataTypeCodes: [1],
+  }))
+  const readSavedGrant = vi.fn(async () => ({
+    connected: true,
+    operatorStatus: 'connected_full' as const,
+    grantedDataTypeCodes: [1],
+  }))
   const openPatient = vi.fn(async () => {
     throw new Error('patient probe')
   })
@@ -149,13 +161,14 @@ function harness(events: NoahEsEvent[], options?: { patient?: CdrPatient | null 
   const runCollapse = vi.fn(async () => 'succeeded' as const)
   const api = { fetchEventResource } as NoahEsEventReadClient
   const harvest = { persistPatient, runCollapse } as NoahEsEventHarvestPort
-  const connections = { readGrantForHarvest, openPatient }
+  const connections = { readGrantForHarvest, readSavedGrant, openPatient }
   return {
     dataSource,
     updates,
     sql,
     fetchEventResource,
     readGrantForHarvest,
+    readSavedGrant,
     openPatient,
     persistPatient,
     runCollapse,
@@ -245,7 +258,7 @@ describe('NOAH ES event drain', () => {
       event({ eventType: 'AppPermissionsUpdated', href: null, resourceId: null }),
     ])
     await pass.run()
-    expect(pass.readGrantForHarvest).toHaveBeenCalledWith('practice')
+    expect(pass.readGrantForHarvest).toHaveBeenCalledWith('practice', 'permissions_notice')
     expect(pass.openPatient).not.toHaveBeenCalled()
     expect(pass.fetchEventResource).not.toHaveBeenCalled()
     expect(appendAuditEvent).toHaveBeenCalledWith(
@@ -377,7 +390,18 @@ describe('NOAH ES event drain', () => {
       },
     )
     const connections = new Proxy(
-      { readGrantForHarvest: vi.fn(async () => undefined) },
+      {
+        readGrantForHarvest: vi.fn(async () => ({
+          connected: true,
+          operatorStatus: 'connected_full' as const,
+          grantedDataTypeCodes: [1],
+        })),
+        readSavedGrant: vi.fn(async () => ({
+          connected: true,
+          operatorStatus: 'connected_full' as const,
+          grantedDataTypeCodes: [1],
+        })),
+      },
       {
         get: (target, prop, receiver) =>
           prop in target ? Reflect.get(target, prop, receiver) : deny,
@@ -519,7 +543,10 @@ describe('NOAH ES event drain', () => {
       settings: { ...settings, collapseThreshold: 1 },
       api: { fetchEventResource: pass.fetchEventResource },
       harvest: { persistPatient: pass.persistPatient, runCollapse: pass.runCollapse } as never,
-      connections: { readGrantForHarvest: pass.readGrantForHarvest } as never,
+      connections: {
+        readGrantForHarvest: pass.readGrantForHarvest,
+        readSavedGrant: pass.readSavedGrant,
+      } as never,
     })
     const marked = pass.sql.find((call) => call.text.includes("status = 'collapsed'"))
     expect(marked?.text).toContain("status = 'pending'")
@@ -553,7 +580,7 @@ describe('NOAH ES event drain', () => {
   it('retries an action for an unknown patient when the chart fetch is retryable', async () => {
     const pass = harness([event()], { patient: null })
     pass.fetchEventResource
-      .mockResolvedValueOnce({ kind: 'ok', body: { actionId: 'a1' } } as never)
+      .mockResolvedValueOnce({ kind: 'ok', body: { actionId: 'a1', dataTypeCode: 1 } } as never)
       .mockResolvedValueOnce({ kind: 'retryable', retryAfterMs: 2_000 } as never)
     await pass.run()
     expect(pass.updates).toContainEqual(
@@ -568,7 +595,7 @@ describe('NOAH ES event drain', () => {
     const guid = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
     const pass = harness([event()], { patient: null })
     pass.fetchEventResource
-      .mockResolvedValueOnce({ kind: 'ok', body: { actionId: 'a1' } } as never)
+      .mockResolvedValueOnce({ kind: 'ok', body: { actionId: 'a1', dataTypeCode: 1 } } as never)
       .mockResolvedValueOnce({
         kind: 'ok',
         body: { patientId: guid, lastName: 'Lovelace' },
@@ -587,7 +614,7 @@ describe('NOAH ES event drain', () => {
     const guid = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
     const pass = harness([event()], { patient: null })
     pass.fetchEventResource
-      .mockResolvedValueOnce({ kind: 'ok', body: { actionId: 'a1' } } as never)
+      .mockResolvedValueOnce({ kind: 'ok', body: { actionId: 'a1', dataTypeCode: 1 } } as never)
       .mockResolvedValueOnce({ kind: 'ok', body: { patientId: guid } } as never)
     pass.persistPatient.mockResolvedValue({ kind: 'refused' } as never)
     await pass.run()
