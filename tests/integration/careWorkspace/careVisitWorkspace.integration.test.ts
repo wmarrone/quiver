@@ -34,10 +34,17 @@ interface ResultsPayload {
   note?: string
 }
 
-function makeSimpleSchema<T>(check: (v: Record<string, unknown>) => v is T & Record<string, unknown>) {
+function makeSimpleSchema<T>(
+  check: (v: Record<string, unknown>) => v is T & Record<string, unknown>,
+) {
   return {
     safeParse(input: unknown) {
-      if (input != null && typeof input === 'object' && !Array.isArray(input) && check(input as Record<string, unknown>)) {
+      if (
+        input != null &&
+        typeof input === 'object' &&
+        !Array.isArray(input) &&
+        check(input as Record<string, unknown>)
+      ) {
         return { success: true as const, data: input as T }
       }
       return { success: false as const, error: new Error('invalid payload') }
@@ -48,12 +55,16 @@ function makeSimpleSchema<T>(check: (v: Record<string, unknown>) => v is T & Rec
 const isDoneObj = (v: Record<string, unknown>): v is { done: boolean } & Record<string, unknown> =>
   typeof v.done === 'boolean'
 
-const isIntakePayload = (v: Record<string, unknown>): v is IntakePayload & Record<string, unknown> =>
+const isIntakePayload = (
+  v: Record<string, unknown>,
+): v is IntakePayload & Record<string, unknown> =>
   typeof v.done === 'boolean' &&
   (v.hold === undefined || typeof v.hold === 'boolean') &&
   (v.cleared === undefined || typeof v.cleared === 'boolean')
 
-const isResultsPayload = (v: Record<string, unknown>): v is ResultsPayload & Record<string, unknown> =>
+const isResultsPayload = (
+  v: Record<string, unknown>,
+): v is ResultsPayload & Record<string, unknown> =>
   isIntakePayload(v) && (v.note === undefined || typeof v.note === 'string')
 
 const testSchemas = {
@@ -194,10 +205,13 @@ describeDb('care visit workspace against MySQL (QVR-268)', () => {
     })
 
     // Transactional audit rollback: throw inside beforeCommit must leave zero row in DB.
-    const svc = createCareVisitWorkspaceService(createTypeormCareVisitWorkspaceStore(AppDataSource), {
-      sectionSchemas: testSchemas,
-      statusExtractors: testExtractors,
-    })
+    const svc = createCareVisitWorkspaceService(
+      createTypeormCareVisitWorkspaceStore(AppDataSource),
+      {
+        sectionSchemas: testSchemas,
+        statusExtractors: testExtractors,
+      },
+    )
     await expect(
       svc.patchSection(
         {
@@ -368,10 +382,13 @@ describeDb('care visit workspace against MySQL (QVR-268)', () => {
       scheduledAt: new Date('2026-11-01T10:00:00.000Z'),
     })
 
-    const svc = createCareVisitWorkspaceService(createTypeormCareVisitWorkspaceStore(AppDataSource), {
-      sectionSchemas: testSchemas,
-      statusExtractors: testExtractors,
-    })
+    const svc = createCareVisitWorkspaceService(
+      createTypeormCareVisitWorkspaceStore(AppDataSource),
+      {
+        sectionSchemas: testSchemas,
+        statusExtractors: testExtractors,
+      },
+    )
 
     // Seed v1 with evaluation content + referral hold.
     await svc.patchSection(
@@ -411,7 +428,13 @@ describeDb('care visit workspace against MySQL (QVR-268)', () => {
     await AppDataSource.query(
       `INSERT INTO care_visit_workspace (slug, org_id, cdr_visit_id, results_outcome, results_outcome_version, updated_by_user_id)
        VALUES (?, ?, ?, ?, 1, ?)`,
-      [generateSlug(), orgA.id, v4DeactivatedEval.id, JSON.stringify({ done: true, cleared: true }), userA.id],
+      [
+        generateSlug(),
+        orgA.id,
+        v4DeactivatedEval.id,
+        JSON.stringify({ done: true, cleared: true }),
+        userA.id,
+      ],
     )
 
     // Fitting visit sees v1 as prior evaluation, v1's hold, AND priorReferralHoldUnknown=true from v3!
@@ -464,10 +487,22 @@ describeDb('care visit workspace against MySQL (QVR-268)', () => {
 
     // Cross-org, mismatched patient/visit, and deactivated patient all return not_found (AC6b).
     expect(
-      (await svc.getWorkspace({ orgId: orgB.id, patientSlug: patientA.slug, visitSlug: v5Fitting.slug })).kind,
+      (
+        await svc.getWorkspace({
+          orgId: orgB.id,
+          patientSlug: patientA.slug,
+          visitSlug: v5Fitting.slug,
+        })
+      ).kind,
     ).toBe('not_found')
     expect(
-      (await svc.getWorkspace({ orgId: orgA.id, patientSlug: patientOther.slug, visitSlug: v5Fitting.slug })).kind,
+      (
+        await svc.getWorkspace({
+          orgId: orgA.id,
+          patientSlug: patientOther.slug,
+          visitSlug: v5Fitting.slug,
+        })
+      ).kind,
     ).toBe('not_found')
     expect(
       (
@@ -532,10 +567,9 @@ describeDb('care visit workspace against MySQL (QVR-268)', () => {
       // Tx 1 locks platform.care_visit_workspace FOR UPDATE and prepares to flip it to true.
       await tx1.connect()
       await tx1.startTransaction()
-      await tx1.query(
-        'SELECT setting_key FROM platform_setting WHERE setting_key = ? FOR UPDATE',
-        ['platform.care_visit_workspace'],
-      )
+      await tx1.query('SELECT setting_key FROM platform_setting WHERE setting_key = ? FOR UPDATE', [
+        'platform.care_visit_workspace',
+      ])
 
       // Tx 2 calls replaceAll omitting platform.careVisitWorkspace while Tx 1 holds the lock.
       let tx2Settled = false
@@ -558,10 +592,10 @@ describeDb('care visit workspace against MySQL (QVR-268)', () => {
       expect(tx2Settled).toBe(false)
 
       // Tx 1 writes true and commits; Tx 2 then completes without clobbering the concurrent write.
-      await tx1.query(
-        'UPDATE platform_setting SET value_json = ? WHERE setting_key = ?',
-        [JSON.stringify(true), 'platform.care_visit_workspace'],
-      )
+      await tx1.query('UPDATE platform_setting SET value_json = ? WHERE setting_key = ?', [
+        JSON.stringify(true),
+        'platform.care_visit_workspace',
+      ])
       await tx1.commitTransaction()
 
       const tx2Result = await tx2Promise

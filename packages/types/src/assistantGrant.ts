@@ -228,10 +228,9 @@ const equipmentCategoryKeys = EQUIPMENT_CATEGORIES.map((row) => row.key) as [
   ...EquipmentCategoryKey[],
 ]
 
-const documentHostTypeKeys = DOCUMENT_HOST_TYPES.map((row) => row.key) as [
-  DocumentHostTypeKey,
-  ...DocumentHostTypeKey[],
-]
+const documentHostTypeKeys = DOCUMENT_HOST_TYPES.filter((row) => row.key !== 'staff').map(
+  (row) => row.key,
+) as [Exclude<DocumentHostTypeKey, 'staff'>, ...Exclude<DocumentHostTypeKey, 'staff'>[]]
 
 export const IWMS_RESOURCE_QUERY_KEYS = {
   location: ['type', 'includeDeactivated'],

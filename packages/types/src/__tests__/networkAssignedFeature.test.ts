@@ -38,6 +38,7 @@ describe('networkAssigned catalog guard (QVR-176 R1 & AC4)', () => {
     expect(isNetworkAssignedAllowedKey('guest-workflow-access')).toBe(false)
     expect(isNetworkAssignedAllowedKey('operational.facilities.manage')).toBe(true)
     expect(isNetworkAssignedAllowedKey('operational.equipment.manage')).toBe(true)
+    expect(isNetworkAssignedAllowedKey('operational.staff.manage')).toBe(true)
     expect(isNetworkAssignedAllowedKey('financial.dashboard.portfolio')).toBe(true)
   })
 
@@ -46,8 +47,10 @@ describe('networkAssigned catalog guard (QVR-176 R1 & AC4)', () => {
     expect(ENFORCING_DENY_REASONS).toContain('practice-not-assigned')
     expect(NETWORK_ASSIGNED_FEATURE_KEYS).toContain('operational.facilities.manage')
     expect(NETWORK_ASSIGNED_FEATURE_KEYS).toContain('operational.equipment.manage')
+    expect(NETWORK_ASSIGNED_FEATURE_KEYS).toContain('operational.staff.manage')
     expect(isNetworkAssignedFeature('operational.facilities.manage')).toBe(true)
     expect(isNetworkAssignedFeature('operational.equipment.manage')).toBe(true)
+    expect(isNetworkAssignedFeature('operational.staff.manage')).toBe(true)
     expect(isNetworkAssignedFeature('org-admin.users.manage')).toBe(false)
   })
 })

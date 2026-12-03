@@ -5,11 +5,14 @@ import {
   AUDIOGRAM_DB_HL_DOMAIN,
   AUDIOGRAM_DB_HL_TICKS,
   AUDIOGRAM_FREQUENCY_INTER_OCTAVE_TICKS_HZ,
+  AUDIOGRAM_FREQUENCY_OCTAVE_TICKS_HZ,
   AUDIOGRAM_FREQUENCY_TICKS_HZ,
   audiogramDbHlAxisTicks,
+  audiogramFrequencyAxisConfig,
   audiogramFrequencyAxisTicks,
   clampAudiogramDbHl,
   earDisplayLabel,
+  formatAudiogramFrequencyTick,
   formatFrequencyHz,
   frequencyTickValues,
   hasPlottableAudiogram,
@@ -210,6 +213,43 @@ describe('audg-data', () => {
     expect(AUDIOGRAM_CLINICAL_ASPECT_RATIO).toBe('120/130')
   })
 
+  it('extends the frequency axis dynamically above 8 kHz while keeping standard records at 8 kHz', () => {
+    expect(audiogramFrequencyAxisConfig()).toEqual({
+      domain: [125, 8000],
+      ticks: [...AUDIOGRAM_FREQUENCY_TICKS_HZ],
+      octaveTicks: [...AUDIOGRAM_FREQUENCY_OCTAVE_TICKS_HZ],
+      interOctaveTicks: [...AUDIOGRAM_FREQUENCY_INTER_OCTAVE_TICKS_HZ],
+    })
+    expect(audiogramFrequencyAxisConfig(8000).domain).toEqual([125, 8000])
+    expect(audiogramFrequencyAxisConfig(Number.NaN).domain).toEqual([125, 8000])
+
+    const ehf16k = audiogramFrequencyAxisConfig(12500)
+    expect(ehf16k.domain).toEqual([125, 16000])
+    expect(ehf16k.ticks).toEqual([...AUDIOGRAM_FREQUENCY_TICKS_HZ, 12000, 16000])
+    expect(ehf16k.octaveTicks).toEqual([...AUDIOGRAM_FREQUENCY_OCTAVE_TICKS_HZ, 16000])
+    expect(ehf16k.interOctaveTicks).toEqual([...AUDIOGRAM_FREQUENCY_INTER_OCTAVE_TICKS_HZ, 12000])
+    expect(audiogramFrequencyAxisTicks(16000)).toEqual(ehf16k.ticks)
+
+    const ehf20k = audiogramFrequencyAxisConfig(18000)
+    expect(ehf20k.domain).toEqual([125, 20000])
+    expect(ehf20k.ticks).toEqual([...AUDIOGRAM_FREQUENCY_TICKS_HZ, 12000, 16000, 20000])
+    expect(ehf20k.octaveTicks).toEqual([...AUDIOGRAM_FREQUENCY_OCTAVE_TICKS_HZ, 16000, 20000])
+
+    const ehfAbove20k = audiogramFrequencyAxisConfig(21500)
+    expect(ehfAbove20k.domain).toEqual([125, 20000])
+    expect(ehfAbove20k.ticks.at(-1)).toBe(20000)
+
+    const ehfOutlier = audiogramFrequencyAxisConfig(1_000_000)
+    expect(ehfOutlier.domain).toEqual([125, 20000])
+    expect(ehfOutlier.ticks.at(-1)).toBe(20000)
+
+    expect(formatAudiogramFrequencyTick(8000)).toBe('8000')
+    expect(formatAudiogramFrequencyTick(12000)).toBe('12k')
+    expect(formatAudiogramFrequencyTick(16000)).toBe('16k')
+    expect(formatAudiogramFrequencyTick(20000)).toBe('20k')
+    expect(formatAudiogramFrequencyTick(12500)).toBe('12500')
+  })
+
   it('clampAudiogramDbHl keeps speech overlay within plot range', () => {
     expect(clampAudiogramDbHl(-17)).toBe(-10)
     expect(clampAudiogramDbHl(130)).toBe(120)
@@ -234,6 +274,26 @@ describe('audg-data', () => {
     expect(earDisplayLabel('left', 0, 'AC', 'insert')).toBe('Left AC, insert')
     expect(earDisplayLabel('left', 0, 'SF')).toBe('Left SF')
     expect(earDisplayLabel('binaural', 0, 'AC')).toBe('Binaural')
+    expect(
+      earDisplayLabel('binaural', 0, 'AC', 'headphone', undefined, {
+        includeBinauralConduction: true,
+      }),
+    ).toBe('Binaural AC, headphone')
+    expect(
+      earDisplayLabel('binaural', 0, 'BC', 'bone', undefined, {
+        includeBinauralConduction: true,
+      }),
+    ).toBe('Binaural BC')
+    expect(
+      earDisplayLabel('binaural', 0, 'SF', 'sound_field', 'Aided', {
+        includeBinauralConduction: true,
+      }),
+    ).toBe('Binaural SF (aided)')
+    expect(
+      earDisplayLabel('binaural', 0, undefined, undefined, undefined, {
+        includeBinauralConduction: true,
+      }),
+    ).toBe('Binaural')
     expect(earDisplayLabel('left', 0, 'OTHER')).toBe('Left')
     expect(earDisplayLabel('left', 0, 'OTHER')).not.toContain('OTHER')
   })

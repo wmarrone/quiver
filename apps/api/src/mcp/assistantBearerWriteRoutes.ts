@@ -50,6 +50,7 @@ export const ASSISTANT_NEVER_AGENT_ROUTES = [
   '/api/rpt/patient-cohorts/recompute',
   '/api/cdr/sage-export-allowlist',
   '/api/questionnaires',
+  '/api/staff',
 ] as const
 
 function matchesPrefix(prefix: string, path: string): boolean {

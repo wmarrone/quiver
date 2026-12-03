@@ -3,10 +3,7 @@ import { useEffect, useMemo, type ReactNode } from 'react'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { PresenterProvider, type PresenterProviderProps } from './PresenterProvider'
-import {
-  getActivePresenterXOrgContext,
-  setPresenterReturnPathResolver,
-} from './presenterRuntime'
+import { getActivePresenterXOrgContext, setPresenterReturnPathResolver } from './presenterRuntime'
 import { presenterViewPath, visitWorkspacePath } from './presenterSettings'
 import {
   STAFF_SCREEN_DATA_SOURCE_ENTRIES,
@@ -14,8 +11,7 @@ import {
   type StaffScreenDataSourceEntry,
 } from './staffScreenRegistry'
 
-export interface StaffPresenterProviderProps
-  extends Omit<PresenterProviderProps, 'registry'> {
+export interface StaffPresenterProviderProps extends Omit<PresenterProviderProps, 'registry'> {
   children: ReactNode
   baseRegistry?: PresenterProviderProps['registry']
   dataSourceEntries?: readonly StaffScreenDataSourceEntry[]

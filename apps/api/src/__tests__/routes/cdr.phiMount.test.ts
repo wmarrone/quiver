@@ -33,6 +33,9 @@ describe('createCdrRouter PHI mounts', () => {
     expect(
       layerCount('/patients/:patientSlug/visits/:visitSlug/workspace', 'patch'),
     ).toBeGreaterThan(layerCount('/invoices', 'get'))
+    expect(
+      layerCount('/patients/:patientSlug/visits/:visitSlug/unaided-results', 'get'),
+    ).toBeGreaterThan(layerCount('/invoices', 'get'))
     expect(layerCount('/patients/:slug/sync-clinical-measures', 'post')).toBeGreaterThan(
       layerCount('/payments', 'get'),
     )

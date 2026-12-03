@@ -23,7 +23,11 @@ let workspaceQueryState: {
 let patchState = {
   mutateAsync: vi.fn(),
   isPending: false,
-  conflict: null as null | { code: 'VERSION_CONFLICT'; sectionKey: CareVisitWorkspaceSectionKey; currentVersion: number },
+  conflict: null as null | {
+    code: 'VERSION_CONFLICT'
+    sectionKey: CareVisitWorkspaceSectionKey
+    currentVersion: number
+  },
   clearConflict: vi.fn(),
 }
 let presenterState: Record<string, unknown>
@@ -235,8 +239,12 @@ describe('CareVisitWorkspacePage (QVR-268)', () => {
         <CareVisitWorkspacePage patientSlug={PATIENT_SLUG} visitSlug={VISIT_SLUG} />
       </MemoryRouter>,
     )
-    expect(screen.getByTestId('workspace-visit-type')).toHaveTextContent('Unmapped appointment type')
-    expect(screen.getByText("This appointment type isn't mapped yet. Ask your manager.")).toBeInTheDocument()
+    expect(screen.getByTestId('workspace-visit-type')).toHaveTextContent(
+      'Unmapped appointment type',
+    )
+    expect(
+      screen.getByText("This appointment type isn't mapped yet. Ask your manager."),
+    ).toBeInTheDocument()
 
     // Unsupported visit type omits rail + prior eval, shows coming-soon banner, keeps presenter bar.
     workspaceQueryState.data = makeWorkspace({
@@ -277,7 +285,9 @@ describe('CareVisitWorkspacePage (QVR-268)', () => {
     // Unknown badge never reveals specific prior visit slugs/dates and sits to the right of the hold badge.
     expect(unknownBadge.textContent).not.toContain(PRIOR_VISIT_SLUG)
     expect(helpText.textContent).not.toContain(PRIOR_VISIT_SLUG)
-    expect(holdBadge.compareDocumentPosition(unknownBadge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(
+      holdBadge.compareDocumentPosition(unknownBadge) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
 
     // Does not block any step.
     fireEvent.click(screen.getByTestId('workspace-step-ear-check'))

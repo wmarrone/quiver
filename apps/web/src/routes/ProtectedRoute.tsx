@@ -1,3 +1,4 @@
+import { P02PresenterShowObserver } from '@/features/careWorkspace/P02PresenterShowObserver'
 import { StaffPresenterProvider } from '@/features/presenter'
 import { useSessionKeepAlive } from '@/hooks/useSessionKeepAlive'
 import { useSessionQuery } from '@/hooks/useSession'
@@ -34,6 +35,7 @@ export function ProtectedRoute() {
   // The patient display session lives above the routes, so it survives navigation (QVR-213).
   return (
     <StaffPresenterProvider>
+      <P02PresenterShowObserver />
       <Outlet />
     </StaffPresenterProvider>
   )

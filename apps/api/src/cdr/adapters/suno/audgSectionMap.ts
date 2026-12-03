@@ -5,6 +5,7 @@ import {
   type audgSpeechSectionV1Schema,
   canonicalizeTonePointStatus,
   isToneThreshold,
+  isUnsupportedSpeechSignalOutput,
   type AudgDataV1,
 } from '@quiver/types'
 import { isRecord } from './guards'
@@ -90,14 +91,13 @@ function mapTonePointsFromHimsa(
       const status = canonicalizeTonePointStatus(pt.TonePointStatus)
       if (isToneThreshold(status) && level == null) return null
       const maskedField = parseBool(pt.Masked)
-      const maskingFreq = parseNum(pt.MaskingFrequency)
       const maskingLevelDb = parseNum(pt.MaskingLevel ?? pt.MaskingDBLevel)
       return {
         frequencyHz: freq,
         ...(level != null ? { levelDb: level } : {}),
         ...(levelUnit != null ? { levelUnit } : {}),
         status,
-        masked: maskedField ?? (maskingFreq != null && maskingFreq === freq && maskingFreq > 0),
+        masked: maskedField ?? maskingLevelDb != null,
         maskingLevelDb: maskingLevelDb ?? undefined,
       }
     })
@@ -206,6 +206,7 @@ function speechSectionFromElement(
 ): z.infer<typeof audgSpeechSectionV1Schema> | null {
   if (!isRecord(ag)) return null
   const audConditions = isRecord(ag.AudMeasurementConditions) ? ag.AudMeasurementConditions : null
+  if (isUnsupportedSpeechSignalOutput(stimulusRawFromConditions(audConditions))) return null
   const tone = classifiedToneEar(
     ag.EarSide ?? ag.earSide,
     audConditions,

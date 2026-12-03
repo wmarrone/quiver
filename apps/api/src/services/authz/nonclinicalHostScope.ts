@@ -1,7 +1,9 @@
 import { In, type DataSource } from 'typeorm'
 import { EquipmentLocation } from '../../entities/EquipmentLocation'
+import { Location } from '../../entities/Location'
 import { OpsLicense } from '../../entities/OpsLicense'
 import { OpsLicenseLocation } from '../../entities/OpsLicenseLocation'
+import { UserLocation } from '../../entities/UserLocation'
 import { VendorContract } from '../../entities/VendorContract'
 import { VendorContractLocation } from '../../entities/VendorContractLocation'
 import type { NonclinicalScope } from './resolveNonclinicalScope'
@@ -71,6 +73,7 @@ export async function hostVisibleInNonclinicalScope(
   scope: NonclinicalScope,
   hostType: string,
   hostId: number,
+  hostOrgId?: number,
 ): Promise<boolean> {
   if (scope.kind === 'unrestricted') return true
   if (scope.kind === 'none') return false
@@ -92,6 +95,21 @@ export async function hostVisibleInNonclinicalScope(
     if (row == null) return false
     const applies = await loadAppliesToLocationIds(dataSource, 'license', [hostId])
     return rowVisibleByLocationAndCoverage(scope, row.locationId, applies.get(hostId) ?? [])
+  }
+  if (hostType === 'staff') {
+    if (hostOrgId == null) return false
+    const locIds = [...scope.locationIds]
+    if (locIds.length === 0) return false
+    const hit = await dataSource
+      .getRepository(UserLocation)
+      .createQueryBuilder('ul')
+      .innerJoin(Location, 'l', 'l.id = ul.locationId')
+      .where('ul.userId = :userId', { userId: hostId })
+      .andWhere('l.orgId = :orgId', { orgId: hostOrgId })
+      .andWhere('l.deactivatedAt IS NULL')
+      .andWhere('ul.locationId IN (:...locIds)', { locIds })
+      .getCount()
+    return hit > 0
   }
   return false
 }

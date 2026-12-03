@@ -73,6 +73,8 @@ import {
   OpsLicense,
   OpsLicenseLocation,
   OpsLicensePractice,
+  StaffLicense,
+  StaffProfile,
   Location,
   LocationEhrLink,
   LocationHours,
@@ -250,6 +252,8 @@ import { QuestionnaireAttestation1745645100143 } from '../migrations/17456451001
 import { RetireConsentFeatureKeysAndApproval1745645100144 } from '../migrations/1745645100144-RetireConsentFeatureKeysAndApproval'
 import { CareVisitWorkspace1745645100145 } from '../migrations/1745645100145-CareVisitWorkspace'
 import { CdrVisitWindowSupport1745645100146 } from '../migrations/1745645100146-CdrVisitWindowSupport'
+import { StaffLicensureAndProfile1745645100147 } from '../migrations/1745645100147-StaffLicensureAndProfile'
+import { OperationalStaffManageFeature1745645100148 } from '../migrations/1745645100148-OperationalStaffManageFeature'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -343,6 +347,8 @@ export const AppDataSource = new DataSource({
     OpsLicense,
     OpsLicenseLocation,
     OpsLicensePractice,
+    StaffLicense,
+    StaffProfile,
     Location,
     LocationEhrLink,
     LocationHours,
@@ -585,6 +591,8 @@ export const AppDataSource = new DataSource({
     RetireConsentFeatureKeysAndApproval1745645100144,
     CareVisitWorkspace1745645100145,
     CdrVisitWindowSupport1745645100146,
+    StaffLicensureAndProfile1745645100147,
+    OperationalStaffManageFeature1745645100148,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

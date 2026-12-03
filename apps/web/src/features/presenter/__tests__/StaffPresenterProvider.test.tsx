@@ -1,5 +1,6 @@
 import type { ApiClient } from '@quiver/api-client'
 import {
+  P02_UNAIDED_RESULTS_SCREEN_ID,
   SCREEN_REGISTRY,
   TEST_SCREENS,
   type PresentableScreen,
@@ -81,7 +82,11 @@ describe('staffScreenRegistry & StaffPresenterProvider (QVR-268-AC5a, BH268P-4)'
       { careScreensEnabled: true },
     )
     expect(off.every((s) => s.isTestScreen)).toBe(true)
+    expect(off.some((s) => s.key === P02_UNAIDED_RESULTS_SCREEN_ID)).toBe(false)
     expect(on.length).toBeGreaterThanOrEqual(off.length)
+    const p02 = on.find((s) => s.key === P02_UNAIDED_RESULTS_SCREEN_ID)
+    expect(p02?.key).toBe('p02-unaided-results')
+    expect(p02?.dataSource).toBeDefined()
   })
 
   it('hides non-test Care screens when careScreensEnabled is false and attaches dataSource when true', () => {
@@ -112,9 +117,9 @@ describe('staffScreenRegistry & StaffPresenterProvider (QVR-268-AC5a, BH268P-4)'
 
   it('throws on duplicate base keys, duplicate entry keys, unknown entry keys, and dataSource override', () => {
     const dupBase = [fakeCareScreen('care-a'), fakeCareScreen('care-a')]
-    expect(() => buildStaffScreenRegistry(dupBase, fakeDeps, [], { careScreensEnabled: true })).toThrow(
-      /Duplicate base presenter screen key/,
-    )
+    expect(() =>
+      buildStaffScreenRegistry(dupBase, fakeDeps, [], { careScreensEnabled: true }),
+    ).toThrow(/Duplicate base presenter screen key/)
 
     const base = [fakeCareScreen('care-a')]
     expect(() =>
@@ -160,6 +165,7 @@ describe('staffScreenRegistry & StaffPresenterProvider (QVR-268-AC5a, BH268P-4)'
       <MemoryRouter>
         <StaffPresenterProvider
           baseRegistry={[...TEST_SCREENS, care]}
+          dataSourceEntries={[]}
           includeTestScreens
           careScreensEnabled={true}
         >

@@ -53,7 +53,12 @@ function isSensitiveKey(key: string): boolean {
     lower === 'merge_survivor_guid' ||
     lower === 'mergesurvivorguid' ||
     lower === 'reference_ids_json' ||
-    lower === 'referenceidsjson'
+    lower === 'referenceidsjson' ||
+    lower === 'npi' ||
+    lower === 'npi_number' ||
+    lower === 'npinumber' ||
+    lower === 'license_number' ||
+    lower === 'licensenumber'
   ) {
     return true
   }

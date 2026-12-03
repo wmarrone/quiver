@@ -15,6 +15,7 @@ import {
   cdrPaymentDetailResponseSchema,
   cdrPaymentListResponseSchema,
   cdrVisitListResponseSchema,
+  unaidedResultsCounselingDtoSchema,
   type CdrAppointmentTypeMappingListResponse,
   type CdrAppointmentTypeMappingRow,
   type CdrClinicalMeasuresSyncRunResponse,
@@ -58,6 +59,7 @@ import {
   type PutCdrFeeMappingRequest,
   type CdrAdjustmentTypeMappingListResponse,
   type PutCdrAdjustmentTypeMappingRequest,
+  type UnaidedResultsCounselingDto,
 } from '@quiver/types'
 import type { ApiRequester } from './client.js'
 import { parseWithSchema } from './parseResponse.js'
@@ -197,6 +199,12 @@ export type CdrApi = {
     query?: CdrPatientVisitsListQuery,
     xOrgContext?: string,
   ): Promise<CdrPatientVisitListResponse>
+  getVisitUnaidedResults(
+    patientSlug: string,
+    visitSlug: string,
+    xOrgContext?: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<UnaidedResultsCounselingDto>
   listPatientDevices(
     slug: string,
     query?: CdrPatientDevicesListQuery,
@@ -398,6 +406,17 @@ export function createCdrApi(client: ApiRequester): CdrApi {
         raw,
         'CdrPatientVisitListResponse',
       ) as CdrPatientVisitListResponse
+    },
+    async getVisitUnaidedResults(patientSlug, visitSlug, xOrgContext, options) {
+      const raw = await client.request<unknown>(
+        'GET',
+        `/api/cdr/patients/${encodeURIComponent(patientSlug)}/visits/${encodeURIComponent(visitSlug)}/unaided-results`,
+        {
+          ...ctx(xOrgContext),
+          ...(options?.signal != null ? { signal: options.signal } : {}),
+        },
+      )
+      return parseWithSchema(unaidedResultsCounselingDtoSchema, raw, 'UnaidedResultsCounselingDto')
     },
     async listPatientDevices(slug, query, xOrgContext) {
       const raw = await client.request<unknown>(

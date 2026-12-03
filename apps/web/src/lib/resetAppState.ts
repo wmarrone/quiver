@@ -1,5 +1,6 @@
 import type { CarePresenterClientEndReason } from '@quiver/types'
 import type { QueryClient } from '@tanstack/react-query'
+import { unaidedResultsStore } from '@/features/careWorkspace/unaidedResultsStore'
 import { endPresenterSessionNow } from '@/features/presenter/presenterRuntime'
 
 /**
@@ -15,6 +16,7 @@ export async function resetAllQueries(
   presenterEndReason: CarePresenterClientEndReason = 'org_switch',
 ): Promise<void> {
   await endPresenterSessionNow(presenterEndReason)
+  unaidedResultsStore.clearAll()
   await qc.cancelQueries()
   qc.clear()
 }

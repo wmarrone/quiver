@@ -92,6 +92,7 @@ export const CDR_AUDIT_ACTIONS = {
     create: 'cdr_patient_measure.create',
     update: 'cdr_patient_measure.update',
     deactivate: 'cdr_patient_measure.deactivate',
+    unaidedResultsRead: 'cdr_patient_measure.unaided_results_read',
   },
   lineItem: {
     create: 'cdr_line_item.create',

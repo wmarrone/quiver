@@ -564,4 +564,25 @@ describe('shell landing paths', () => {
     expect(titles).toContain('Triage worklists')
     expect(titles.indexOf('Practices')).toBeLessThan(titles.indexOf('Triage worklists'))
   })
+
+  it('QVR-152-WEB-01: renders Staff nav group when operational.staff.manage is visible, including without facilities/equipment', () => {
+    const withStaffOnly = buildShellNav({
+      shell: 'portfolio',
+      principal: principal({ orgType: 5, homeOrgType: 5 }),
+      features: access(['operational.staff.manage']),
+    })
+    const staffGroup = categoryGroup(withStaffOnly, 'Staff')
+    expect(staffGroup).toBeDefined()
+    expect(staffGroup!.items.map((i) => ({ title: i.title, url: i.url }))).toEqual([
+      { title: 'Staff', url: '/operational/staff' },
+      { title: 'Licensure', url: '/operational/licensure' },
+    ])
+
+    const withoutStaff = buildShellNav({
+      shell: 'practice',
+      principal: principal({ orgType: 2, homeOrgType: 2 }),
+      features: access(['operational.facilities.manage']),
+    })
+    expect(categoryGroup(withoutStaff, 'Staff')).toBeUndefined()
+  })
 })

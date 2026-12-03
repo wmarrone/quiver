@@ -55,7 +55,13 @@ export type BuildFeatureNavGroupsOptions = {
 }
 
 /** Sections whose links render as flat top-level items instead of a collapsed group. */
-const FLAT_SECTIONS = new Set<NavSectionKey>(['facilities', 'equipment', 'organizations', 'vcp'])
+const FLAT_SECTIONS = new Set<NavSectionKey>([
+  'facilities',
+  'equipment',
+  'staff',
+  'organizations',
+  'vcp',
+])
 
 const OPERATOR_CATEGORY_KEYS: readonly NavCategoryKey[] = ['admin', 'clinical', 'financial']
 
@@ -212,9 +218,10 @@ function buildOperationalGroups(opts: BuildFeatureNavGroupsOptions): NavGroup[] 
   const ac = opts.features
   const hasFacilities = isFeatureNavVisible(ac, 'operational.facilities.manage')
   const hasEquipment = isFeatureNavVisible(ac, 'operational.equipment.manage')
+  const hasStaff = isFeatureNavVisible(ac, 'operational.staff.manage')
   const showTriage = showTriageWorklistsNav(opts)
   const showMarketing = isFeatureNavVisible(ac, 'marketing.support_lists')
-  if (!hasFacilities && !hasEquipment && !showTriage && !showMarketing) {
+  if (!hasFacilities && !hasEquipment && !hasStaff && !showTriage && !showMarketing) {
     return []
   }
 
@@ -264,6 +271,16 @@ function buildOperationalGroups(opts: BuildFeatureNavGroupsOptions): NavGroup[] 
       groups.push({
         label: 'Equipment',
         items: equipment.map(linkToNavItem),
+      })
+    }
+  }
+
+  if (hasStaff) {
+    const staff = FEATURE_NAV_FLAT_LINKS['operational.staff.manage'] ?? []
+    if (staff.length > 0) {
+      groups.push({
+        label: 'Staff',
+        items: staff.map(linkToNavItem),
       })
     }
   }

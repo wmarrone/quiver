@@ -57,9 +57,12 @@ describe('codebooks stay aligned with source', () => {
     const credentials = hostPairs(
       source('../../../../../packages/types/src/externalCredentialHostTypes.ts'),
     )
-    expect(documents).toHaveLength(5)
+    expect(documents).toHaveLength(6)
     expect(credentials).toHaveLength(6)
-    for (const pair of documents) expect(DOCUMENT_HOST_CODEBOOK[pair.code]).toBe(pair.key)
+    for (const pair of documents) {
+      const expectedDomain = pair.key === 'staff' ? 'user' : pair.key
+      expect(DOCUMENT_HOST_CODEBOOK[pair.code]).toBe(expectedDomain)
+    }
     for (const pair of credentials)
       expect(EXTERNAL_CREDENTIAL_HOST_CODEBOOK[pair.code]).toBe(pair.key)
     expect(Object.keys(DOCUMENT_HOST_CODEBOOK)).toHaveLength(documents.length)

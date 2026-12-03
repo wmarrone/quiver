@@ -67,27 +67,50 @@ type DocumentsPanelProps = {
   hostType: DocumentHostTypeKey
   hostSlug: string
   hostLabel: string
+  /** Optional custom heading (defaults to "Documents"). */
+  heading?: string
+  /** Optional custom description (defaults to "Reference files for {hostLabel}."). */
+  description?: string
   /** When true, render inline (no sheet). Default false uses sheet controlled by open/onOpenChange. */
   inline?: boolean
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /** Optional initial document type when opening the upload dialog. */
+  defaultDocumentType?: DocumentTypeKey
+  /** Optional subset of document types allowed in the upload dialog picker. */
+  allowedDocumentTypes?: readonly DocumentTypeKey[]
 }
 
 function DocumentsListBody({
   hostType,
   hostSlug,
+  defaultDocumentType,
+  allowedDocumentTypes,
 }: {
   hostType: DocumentHostTypeKey
   hostSlug: string
+  defaultDocumentType?: DocumentTypeKey
+  allowedDocumentTypes?: readonly DocumentTypeKey[]
 }) {
   const listQuery = useDocumentsForHost(hostType, hostSlug)
   const uploadMut = useUploadDocumentMutation()
+
+  const selectableTypes = useMemo(() => {
+    if (allowedDocumentTypes == null || allowedDocumentTypes.length === 0) {
+      return DOCUMENT_TYPES
+    }
+    const allowed = new Set(allowedDocumentTypes)
+    return DOCUMENT_TYPES.filter((t) => allowed.has(t.key as DocumentTypeKey))
+  }, [allowedDocumentTypes])
+
+  const initialDocType: DocumentTypeKey =
+    defaultDocumentType ?? (selectableTypes[0]?.key as DocumentTypeKey | undefined) ?? 'other'
 
   const [uploadOpen, setUploadOpen] = useState(false)
   const [pendingRemove, setPendingRemove] = useState<DocumentResponse | null>(null)
   const [file, setFile] = useState<File | null>(null)
   const [title, setTitle] = useState('')
-  const [documentType, setDocumentType] = useState<DocumentTypeKey>('other')
+  const [documentType, setDocumentType] = useState<DocumentTypeKey>(initialDocType)
   const [notes, setNotes] = useState('')
 
   const rows = useMemo(() => listQuery.data ?? [], [listQuery.data])
@@ -95,7 +118,7 @@ function DocumentsListBody({
   function resetUploadForm() {
     setFile(null)
     setTitle('')
-    setDocumentType('other')
+    setDocumentType(initialDocType)
     setNotes('')
   }
 
@@ -255,11 +278,11 @@ function DocumentsListBody({
                 value={documentType}
                 onValueChange={(v) => setDocumentType(v as DocumentTypeKey)}
               >
-                <SelectTrigger id="doc-type">
+                <SelectTrigger id="doc-type" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {DOCUMENT_TYPES.map((t) => (
+                  {selectableTypes.map((t) => (
                     <SelectItem key={t.key} value={t.key}>
                       {t.name}
                     </SelectItem>
@@ -302,18 +325,29 @@ export function DocumentsPanel({
   hostType,
   hostSlug,
   hostLabel,
+  heading = 'Documents',
+  description,
   inline = false,
   open = false,
   onOpenChange,
+  defaultDocumentType,
+  allowedDocumentTypes,
 }: DocumentsPanelProps) {
+  const resolvedDescription = description ?? `Reference files for ${hostLabel}.`
+
   if (inline) {
     return (
       <div className="space-y-3">
         <div>
-          <h2 className="text-lg font-semibold tracking-tight">Documents</h2>
-          <p className="text-muted-foreground text-sm">Reference files for {hostLabel}.</p>
+          <h2 className="text-lg font-semibold tracking-tight">{heading}</h2>
+          <p className="text-muted-foreground text-sm">{resolvedDescription}</p>
         </div>
-        <DocumentsListBody hostType={hostType} hostSlug={hostSlug} />
+        <DocumentsListBody
+          hostType={hostType}
+          hostSlug={hostSlug}
+          defaultDocumentType={defaultDocumentType}
+          allowedDocumentTypes={allowedDocumentTypes}
+        />
       </div>
     )
   }
@@ -322,11 +356,18 @@ export function DocumentsPanel({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="flex h-full w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
         <SheetHeader className="border-border shrink-0 space-y-1 border-b px-6 pb-4 pr-14 pt-6">
-          <SheetTitle>Documents</SheetTitle>
-          <SheetDescription>Reference files for {hostLabel}.</SheetDescription>
+          <SheetTitle>{heading}</SheetTitle>
+          <SheetDescription>{resolvedDescription}</SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-          {open ? <DocumentsListBody hostType={hostType} hostSlug={hostSlug} /> : null}
+          {open ? (
+            <DocumentsListBody
+              hostType={hostType}
+              hostSlug={hostSlug}
+              defaultDocumentType={defaultDocumentType}
+              allowedDocumentTypes={allowedDocumentTypes}
+            />
+          ) : null}
         </div>
       </SheetContent>
     </Sheet>

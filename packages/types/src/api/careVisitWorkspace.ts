@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { QuiverAppointmentTypeKey } from '../quiverAppointmentTypes.js'
+import { resultsOutcomeSectionSchema } from './careResultsOutcome.js'
 
 /**
  * Arrow Care visit workspace & counseling state spine (QVR-268).
@@ -79,7 +80,7 @@ export const CARE_WORKSPACE_NOT_NEEDED_REASON_KEYS = [
 export const CARE_VISIT_WORKSPACE_SECTION_SCHEMAS = {
   intakeReview: null,
   earCheck: null,
-  resultsOutcome: null,
+  resultsOutcome: resultsOutcomeSectionSchema,
   styleSelection: null,
   coveragePresentation: null,
   baselineGoals: null,
@@ -185,6 +186,13 @@ export interface CareVisitWorkspaceResponse {
   activePriorReferralHold: CareVisitWorkspaceActivePriorReferralHold | null
   /** True when the prior-visit walk skipped >= 1 unparseable section (BH268P-5). */
   priorReferralHoldUnknown: boolean
+  /**
+   * True when another non-canceled/non-no-show visit for this patient starts after this visit
+   * and has already taken place (FLO224P-7 / FLO224P-7a, Bob d8047d9a #1). Optional on the wire
+   * for Web-before-API rolling deploy safety; always populated by the API and treated fail-closed
+   * (`?? true`) on the web if absent.
+   */
+  hasLaterVisitTakenPlace?: boolean
 }
 
 export interface PatchCareVisitWorkspaceRequest {
@@ -278,6 +286,7 @@ export const careVisitWorkspaceResponseSchema = z
     priorEvaluationContext: careVisitWorkspacePriorEvaluationContextSchema.nullable(),
     activePriorReferralHold: careVisitWorkspaceActivePriorReferralHoldSchema.nullable(),
     priorReferralHoldUnknown: z.boolean(),
+    hasLaterVisitTakenPlace: z.boolean().optional(),
   })
   .strict()
 

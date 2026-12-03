@@ -10,15 +10,19 @@ export type AudiogramSymbolProps = {
   color: string
   kind: AudiogramSymbolKind
   noResponse?: boolean
+  /** Offset right/left BC symbols horizontally across the frequency line (ANSI/ASHA). Disable in legends. */
+  offsetBc?: boolean
   /** CNT, DNT, NM, or Unrecognized. Used when kind is status_marker. */
   label?: string
   captureRef?: Ref<SVGCircleElement>
 }
 
 const STROKE_WIDTH = 2
-const SIZE = 5
+const SIZE = 7
+const BC_HALF_WIDTH = 3
+const BC_HORIZONTAL_OFFSET = 7
 
-function NoResponseArrow({
+export function AudiogramNoResponseArrow({
   cx,
   cy,
   color,
@@ -33,6 +37,7 @@ function NoResponseArrow({
   if (earSide === 'right') {
     return (
       <line
+        data-no-response-arrow="right"
         x1={cx}
         y1={cy + SIZE}
         x2={cx - len}
@@ -45,6 +50,7 @@ function NoResponseArrow({
   }
   return (
     <line
+      data-no-response-arrow="left"
       x1={cx}
       y1={cy + SIZE}
       x2={cx + len}
@@ -62,11 +68,16 @@ export function AudiogramSymbol({
   color,
   kind,
   noResponse = false,
+  offsetBc = true,
   label,
   captureRef,
 }: AudiogramSymbolProps) {
   const sw = STROKE_WIDTH
   const s = SIZE
+  const bcOffset = offsetBc ? BC_HORIZONTAL_OFFSET : 0
+  const bcRightX = cx - bcOffset
+  const bcLeftX = cx + bcOffset
+  const symbolX = kind.startsWith('bc_right') ? bcRightX : kind.startsWith('bc_left') ? bcLeftX : cx
 
   let marker: ReactNode = null
 
@@ -111,7 +122,7 @@ export function AudiogramSymbol({
     case 'bc_right_bracket':
       marker = (
         <path
-          d={`M ${cx + s} ${cy - s} L ${cx - 1} ${cy - s} L ${cx - 1} ${cy + s} L ${cx + s} ${cy + s}`}
+          d={`M ${bcRightX + BC_HALF_WIDTH} ${cy - s} L ${bcRightX - BC_HALF_WIDTH} ${cy} L ${bcRightX + BC_HALF_WIDTH} ${cy + s}`}
           fill="none"
           stroke={color}
           strokeWidth={sw}
@@ -123,7 +134,7 @@ export function AudiogramSymbol({
     case 'bc_right_bracket_masked':
       marker = (
         <path
-          d={`M ${cx + s} ${cy - s} L ${cx - 2} ${cy - s} L ${cx - 2} ${cy + s} L ${cx + s} ${cy + s}`}
+          d={`M ${bcRightX + BC_HALF_WIDTH} ${cy - s} L ${bcRightX - BC_HALF_WIDTH} ${cy - s} L ${bcRightX - BC_HALF_WIDTH} ${cy + s} L ${bcRightX + BC_HALF_WIDTH} ${cy + s}`}
           fill="none"
           stroke={color}
           strokeWidth={sw}
@@ -135,7 +146,7 @@ export function AudiogramSymbol({
     case 'bc_left_bracket':
       marker = (
         <path
-          d={`M ${cx - s} ${cy - s} L ${cx + 1} ${cy - s} L ${cx + 1} ${cy + s} L ${cx - s} ${cy + s}`}
+          d={`M ${bcLeftX - BC_HALF_WIDTH} ${cy - s} L ${bcLeftX + BC_HALF_WIDTH} ${cy} L ${bcLeftX - BC_HALF_WIDTH} ${cy + s}`}
           fill="none"
           stroke={color}
           strokeWidth={sw}
@@ -147,7 +158,7 @@ export function AudiogramSymbol({
     case 'bc_left_bracket_masked':
       marker = (
         <path
-          d={`M ${cx - s} ${cy - s} L ${cx + 2} ${cy - s} L ${cx + 2} ${cy + s} L ${cx - s} ${cy + s}`}
+          d={`M ${bcLeftX - BC_HALF_WIDTH} ${cy - s} L ${bcLeftX + BC_HALF_WIDTH} ${cy - s} L ${bcLeftX + BC_HALF_WIDTH} ${cy + s} L ${bcLeftX - BC_HALF_WIDTH} ${cy + s}`}
           fill="none"
           stroke={color}
           strokeWidth={sw}
@@ -164,7 +175,7 @@ export function AudiogramSymbol({
           textAnchor="middle"
           dominantBaseline="central"
           fill={color}
-          fontSize={12}
+          fontSize={14}
           fontWeight={700}
         >
           S
@@ -189,7 +200,7 @@ export function AudiogramSymbol({
           textAnchor="middle"
           dominantBaseline="central"
           fill={color}
-          fontSize={11}
+          fontSize={12}
           fontWeight={700}
         >
           {label ?? 'Unrecognized'}
@@ -212,7 +223,7 @@ export function AudiogramSymbol({
     <g>
       <circle
         ref={captureRef}
-        cx={cx}
+        cx={symbolX}
         cy={cy}
         r={12}
         fill="transparent"
@@ -221,7 +232,7 @@ export function AudiogramSymbol({
       />
       {marker}
       {noResponse && kind !== 'status_marker' ? (
-        <NoResponseArrow cx={cx} cy={cy} color={color} earSide={arrowEar} />
+        <AudiogramNoResponseArrow cx={symbolX} cy={cy} color={color} earSide={arrowEar} />
       ) : null}
     </g>
   )

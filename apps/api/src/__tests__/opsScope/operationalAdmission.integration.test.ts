@@ -101,7 +101,7 @@ function mockRes() {
       this.statusCode = code
       return this
     },
-    json(payload: { type?: string }) {
+    json(payload: { type?: string; readable?: boolean; slug?: string }) {
       this.body = payload
       return this
     },
@@ -109,14 +109,21 @@ function mockRes() {
       return this
     },
   }
-  return res as unknown as Response & { statusCode: number; body: { type?: string } | null }
+  return res as unknown as Response & {
+    statusCode: number
+    body: { type?: string; readable?: boolean; slug?: string } | null
+  }
 }
 
 async function expectEffectiveWrite(
   home: Org,
   effective: Org,
   allowed: boolean,
-  opts: { isAdmin?: boolean; actingAsUserId?: number | null } = {},
+  opts: {
+    isAdmin?: boolean
+    actingAsUserId?: number | null
+    expectReadableSlug?: boolean
+  } = {},
 ) {
   const res = mockRes()
   const ok = await assertEffectiveOrgWriteAccess(
@@ -128,6 +135,10 @@ async function expectEffectiveWrite(
   expect(res.statusCode).toBe(allowed ? 200 : 403)
   if (!allowed) {
     expect(res.body?.type).toBe('/problems/cross-org-denied')
+    if (opts.expectReadableSlug) {
+      expect(res.body?.readable).toBe(true)
+      expect(res.body?.slug).toBe(effective.slug)
+    }
   }
 }
 
@@ -160,7 +171,10 @@ describeOrSkip('operational write admission (set QUIVER_INTEGRATION_DB=1)', () =
     const kinds: OrgKind[] = Array.from({ length: PAST_GRANT_EDGES }, () => 'network')
     kinds.push('practice')
     const orgs = await portfolioChain(kinds)
-    await expectEffectiveWrite(orgs[0]!, orgs[orgs.length - 1]!, false, { isAdmin: false })
+    await expectEffectiveWrite(orgs[0]!, orgs[orgs.length - 1]!, false, {
+      isAdmin: false,
+      expectReadableSlug: true,
+    })
   })
 
   it('sets stakeholderEntry for a grant-only stakeholder practice and refuses a support-service caller', async () => {
