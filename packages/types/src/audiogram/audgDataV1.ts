@@ -207,6 +207,16 @@ export function isAidedHearingInstrumentCondition(condition: unknown): boolean {
   return normalized.includes('AIDED')
 }
 
+const UNSUPPORTED_SPEECH_SIGNAL_OUTPUT = /^(unknown|nosignaloutput)$/i
+
+/**
+ * True when a raw HIMSA StimulusSignalOutput token denotes an unsupported
+ * placeholder speech slot (`Unknown` or `NoSignalOutput`).
+ */
+export function isUnsupportedSpeechSignalOutput(raw: unknown): boolean {
+  return typeof raw === 'string' && UNSUPPORTED_SPEECH_SIGNAL_OUTPUT.test(raw.trim())
+}
+
 /**
  * Hearing level for a chart Y or a scoring map.
  * Absent and `hl` use the raw `levelDb`. `spl` and `unknown` are withheld.

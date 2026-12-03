@@ -1,7 +1,10 @@
 import { isNoResponseStatus, isToneThreshold, type AudgDataV1, type AudgEarV1 } from '@quiver/types'
 
 import { resolvePointSymbol, type AudiogramSymbolKind } from './audg-data.js'
-import { audgHasRetainedComfortSpeechOrWeber } from './audiogram-retained-measures.js'
+import {
+  audgHasRetainedComfortSpeechOrWeber,
+  isDisplayableSpeechSection,
+} from './audiogram-retained-measures.js'
 
 export { audgHasRetainedComfortSpeechOrWeber }
 
@@ -68,7 +71,7 @@ function toneSections(audg: AudgDataV1): AudgEarV1[] {
 }
 
 function speechHasPoint(sections: AudgDataV1['speechReception'] | undefined): boolean {
-  return (sections ?? []).some((section) => section.points.length > 0)
+  return (sections ?? []).some(isDisplayableSpeechSection)
 }
 
 function toneHasPoint(sections: AudgDataV1['uncomfortableLevel'] | undefined): boolean {
