@@ -5,6 +5,7 @@ import {
   type CareVisitWorkspaceSectionKey,
   type CareVisitWorkspaceStepKey,
 } from '@quiver/types'
+import { ResultsStepPanel } from './ResultsStepPanel'
 
 export interface WorkspaceStepPanelProps {
   patientSlug: string
@@ -29,7 +30,12 @@ export const WORKSPACE_STEP_PLACEHOLDER_COPY =
 export const WORKSPACE_STEP_REGISTRY: readonly WorkspaceStepDefinition[] = [
   { key: 'intake', sectionKey: CARE_VISIT_STEP_TO_SECTION.intake, label: 'Intake' },
   { key: 'ear-check', sectionKey: CARE_VISIT_STEP_TO_SECTION['ear-check'], label: 'Ear Check' },
-  { key: 'results', sectionKey: CARE_VISIT_STEP_TO_SECTION.results, label: 'Results & Outcome' },
+  {
+    key: 'results',
+    sectionKey: CARE_VISIT_STEP_TO_SECTION.results,
+    label: 'Results & Outcome',
+    Panel: ResultsStepPanel,
+  },
   {
     key: 'selection',
     sectionKey: CARE_VISIT_STEP_TO_SECTION.selection,

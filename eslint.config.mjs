@@ -45,4 +45,38 @@ export default [
       ],
     },
   },
+  {
+    files: ['packages/care-presenter/**/*.{ts,tsx}', 'apps/care/src/PresenterWall.tsx'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@quiver/api-client',
+              message:
+                'packages/care-presenter is bundled into apps/care and must not import @quiver/api-client (QVR-224).',
+            },
+            {
+              name: '@quiver/core-ui',
+              message:
+                'packages/care-presenter wall views must use wall/wallStyles.ts only and must not import @quiver/core-ui (QVR-224).',
+            },
+          ],
+          patterns: [
+            {
+              group: [
+                '@quiver/api-client/*',
+                '@quiver/core-ui/*',
+                '**/apps/web/**',
+                '**/apps/api/**',
+              ],
+              message:
+                'packages/care-presenter must stay decoupled from @quiver/api-client, @quiver/core-ui, and apps/* (QVR-224).',
+            },
+          ],
+        },
+      ],
+    },
+  },
 ]

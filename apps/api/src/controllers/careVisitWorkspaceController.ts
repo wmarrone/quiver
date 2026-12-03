@@ -181,7 +181,7 @@ export function createCareVisitWorkspaceController(
             expectedVersion: parsed.value.expectedVersion,
             payload: parsed.value.payload,
           },
-          async ({ workspaceId, version }) => {
+          async ({ workspaceId, version, referralTransition, clearedPriorHoldVisitSlug }) => {
             await requireAuditLog(
               req,
               {
@@ -193,6 +193,8 @@ export function createCareVisitWorkspaceController(
                   visitSlug: slugs.visitSlug,
                   sectionKey: parsed.value.sectionKey,
                   version,
+                  ...(referralTransition != null ? { referralTransition } : {}),
+                  ...(clearedPriorHoldVisitSlug != null ? { clearedPriorHoldVisitSlug } : {}),
                 },
               },
               p,

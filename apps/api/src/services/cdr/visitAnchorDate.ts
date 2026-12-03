@@ -57,6 +57,41 @@ export function visitAnchorDateForRow(
   return httpVisitAnchorDate(row.scheduledAt, row.startedAt, timeZone)
 }
 
+const ISO_DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/
+
+/**
+ * Read-side calendar date (`YYYY-MM-DD`) for a stored `cdr_visit` row.
+ *
+ * Uses the stored `visit_anchor_date` column first (a calendar `DATE` with no time zone).
+ * When `visit_anchor_date` is null, converts `fallbackAnchorAt` (`visit_anchor_at` /
+ * `scheduled_at` / `started_at`) in `resolveCivilTimeZone(timeZone)` (location's valid
+ * US IANA zone, or `CIVIL_FALLBACK_TIME_ZONE` `'America/Chicago'` when unset — never UTC).
+ */
+export function resolveVisitCalendarDate(
+  visitAnchorDate: unknown,
+  fallbackAnchorAt: unknown,
+  timeZone?: string | null,
+): string | null {
+  if (typeof visitAnchorDate === 'string' && visitAnchorDate.length >= 10) {
+    return visitAnchorDate.slice(0, 10)
+  }
+  if (visitAnchorDate instanceof Date && !Number.isNaN(visitAnchorDate.getTime())) {
+    return utcCalendarDate(visitAnchorDate)
+  }
+  if (typeof fallbackAnchorAt === 'string' && ISO_DATE_ONLY_RE.test(fallbackAnchorAt)) {
+    return fallbackAnchorAt
+  }
+  const anchor = coerceInstant(
+    fallbackAnchorAt instanceof Date || typeof fallbackAnchorAt === 'string'
+      ? fallbackAnchorAt
+      : null,
+  )
+  if (anchor != null) {
+    return calendarDateInZone(anchor, resolveCivilTimeZone(timeZone))
+  }
+  return null
+}
+
 function coerceInstant(value: Date | string | null | undefined): Date | null {
   if (value == null) return null
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value

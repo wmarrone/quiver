@@ -444,6 +444,12 @@ export const integrationShardSplit: IntegrationShardSplit = {
       ms: 2500,
       shard: 2,
     },
+    // QVR-224 Arrow Care unaided results & resultsOutcome transition integration test (shard 2).
+    {
+      path: 'tests/integration/careWorkspace/unaidedResults.integration.test.ts',
+      ms: 2500,
+      shard: 2,
+    },
     // QVR-247 visit-window migration & coordination integration test (shard 2).
     {
       path: 'apps/api/src/__tests__/migrations/cdrVisitWindowSupport.integration.test.ts',
