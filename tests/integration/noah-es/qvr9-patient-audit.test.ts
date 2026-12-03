@@ -9,7 +9,10 @@ import { NoahEsConnection } from '@api-src/entities/NoahEsConnection'
 import { NoahEsEvent } from '@api-src/entities/NoahEsEvent'
 import { Org } from '@api-src/entities/Org'
 import { resetIngestRunRegistryForTests } from '@api-src/services/cdr/ingestRunRegistry'
-import { runNoahEsEventPass } from '@api-src/services/noahEs/noahEsEventDrain'
+import {
+  runNoahEsEventPass,
+  type NoahEsEventGrantPort,
+} from '@api-src/services/noahEs/noahEsEventDrain'
 import { describeDb } from '../setup'
 
 const NOAH = requireNoahEsEhrSystem().code
@@ -86,6 +89,17 @@ async function makeConnection(orgId: number): Promise<NoahEsConnection> {
   return AppDataSource.getRepository(NoahEsConnection).save(connection)
 }
 
+function connectedGrant(): NoahEsEventGrantPort {
+  return {
+    readGrantForHarvest: async () => undefined,
+    readSavedGrant: async () => ({
+      connected: true,
+      operatorStatus: 'connected_full',
+      grantedDataTypeCodes: [1],
+    }),
+  }
+}
+
 describeDb('NOAH ES patient audits', () => {
   it('writes a cdr_patient audit after an action capture and not a guid', async () => {
     const org = await makeOrg()
@@ -117,7 +131,7 @@ describeDb('NOAH ES patient audits', () => {
         }),
       },
       harvest: { persistPatient: vi.fn(), runCollapse: vi.fn(async () => 'succeeded' as const) },
-      connections: { readGrantForHarvest: async () => undefined },
+      connections: connectedGrant(),
       now: () => new Date('2026-06-01T00:00:00.000Z'),
     })
     expect(result.outcome).not.toBe('failed')
@@ -159,7 +173,7 @@ describeDb('NOAH ES patient audits', () => {
       settings: { claimBatch: 25, collapseThreshold: 200, eventCap: 2, collapseCap: 1 },
       api: { fetchEventResource: vi.fn() },
       harvest: { persistPatient: vi.fn(), runCollapse: vi.fn(async () => 'succeeded' as const) },
-      connections: { readGrantForHarvest: async () => undefined },
+      connections: connectedGrant(),
       now: () => new Date('2026-06-01T00:00:00.000Z'),
     })
     const rows = await AppDataSource.getRepository(AuditLog).find({

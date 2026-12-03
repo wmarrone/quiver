@@ -337,6 +337,8 @@ export const integrationShardSplit: IntegrationShardSplit = {
     { path: 'tests/integration/noah-es/review-detail-size.test.ts', ms: 1000, shard: 2 },
     // QVR-214 file was not in measured run 44359648703. Time is an estimate on shard 2.
     { path: 'tests/integration/noah-es/review-patient-record.test.ts', ms: 1000, shard: 2 },
+    // QVR-218 disconnect ignore file was not in measured run 44359648703. Time is an estimate on shard 2.
+    { path: 'tests/integration/noah-es/qvr218-disconnect-ignore.test.ts', ms: 1000, shard: 2 },
     {
       path: 'apps/api/src/services/noahEs/__tests__/noahEsWebhook.behavior.test.ts',
       ms: 1000,

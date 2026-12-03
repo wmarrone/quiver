@@ -621,4 +621,160 @@ describe('NOAH ES web', () => {
     )
     expect(screen.getByText('No notices in this window.')).toBeInTheDocument()
   })
+
+  it('AC5 & AC7: shows a not_connected harvest as Stopped (not Failed) and never blames Noah ES across denied, removed, revoked, or pending states', () => {
+    const blamePattern =
+      /noah es (is )?(down|broken|failing|crashed|not functioning|outage|error)|crash(ed)?/i
+
+    const { rerender } = render(
+      <NoahEsConnectionPanel
+        loading={false}
+        error={false}
+        connection={{
+          ...baseConnection,
+          operatorStatus: 'connected_full',
+          tenantId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          latestHarvest: {
+            status: 'stopped',
+            patientsSeen: 0,
+            patientsFailed: 0,
+            actionsCaptured: 0,
+            measuresWritten: 0,
+            measuresFailed: 0,
+            actionsCaptureOnly: 0,
+            actionsSkippedDenied: 0,
+            parseRejected: {
+              over_parse_cap: 0,
+              base64_over_cap: 0,
+              inflate_output_cap: 0,
+              inflate_ratio: 0,
+              doctype: 0,
+              malformed: 0,
+              over_capture_string_cap: 0,
+              over_capture_total_cap: 0,
+              decode_timeout: 0,
+              over_display_cap: 0,
+              over_review_budget: 0,
+            },
+            actionIdMissing: false,
+            stopReason: 'not_connected',
+          },
+        }}
+        startError={null}
+        refreshError={null}
+        updateError={null}
+        starting={false}
+        refreshing={false}
+        updating={false}
+        onHarvest={() => {}}
+        onStart={() => {}}
+        onRefresh={() => {}}
+        onUpdate={() => {}}
+      />,
+    )
+    const harvestBox = screen.getByTestId('noah-es-harvest')
+    expect(harvestBox).toHaveTextContent('Stopped.')
+    expect(harvestBox).toHaveTextContent(
+      'Stopped because the practice was not connected when the grant was read.',
+    )
+    expect(harvestBox.textContent).not.toMatch(/\bfailed\b/i)
+    expect(harvestBox.textContent ?? '').not.toMatch(blamePattern)
+
+    const states: NoahEsConnectionResponse[] = [
+      {
+        ...baseConnection,
+        operatorStatus: 'connected_partial',
+        tenantId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        grantSummary: { granted: ['FirstName'], denied: ['1'], pending: [], missing: [] },
+      },
+      {
+        ...baseConnection,
+        operatorStatus: 'denied',
+        tenantId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        grantSummary: { granted: [], denied: ['FirstName', '1'], pending: [], missing: [] },
+      },
+      {
+        ...baseConnection,
+        operatorStatus: 'revoked',
+        tenantId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      },
+      {
+        ...baseConnection,
+        operatorStatus: 'revoked',
+        tenantId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        grantSummary: { granted: [], denied: ['FirstName'], pending: [], missing: [] },
+      },
+      {
+        ...baseConnection,
+        operatorStatus: 'pending_approval',
+        tenantId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      },
+    ]
+
+    for (const connection of states) {
+      rerender(
+        <NoahEsConnectionPanel
+          loading={false}
+          error={false}
+          connection={connection}
+          startError={null}
+          refreshError={null}
+          updateError={null}
+          starting={false}
+          refreshing={false}
+          updating={false}
+          onStart={() => {}}
+          onRefresh={() => {}}
+          onUpdate={() => {}}
+        />,
+      )
+      const text = document.body.textContent ?? ''
+      expect(text).not.toMatch(blamePattern)
+      expect(text).not.toMatch(/\bfailed\b/i)
+    }
+
+    // Webhook history shows ignored notices neutrally, not as failures
+    rerender(
+      <NoahEsEventActivityPanel
+        loading={false}
+        error={false}
+        window="7d"
+        onWindow={() => {}}
+        summary={{
+          patientsAdded: 0,
+          chartsRefreshed: 0,
+          sessionsFirstStored: 0,
+          measureNotices: 0,
+          captureOnlyNotices: 0,
+          collapsedNotices: 0,
+          selfEchoNotices: 0,
+          grantRefreshes: 1,
+          failed: [],
+          waiting: 0,
+        }}
+        collapses={[]}
+        notices={[
+          {
+            receivedAt: '2026-12-01T12:00:00.000Z',
+            kind: 'action_updated',
+            kindLabel: 'Action updated',
+            effect: 'ignored',
+            label: 'Ignored',
+            matchBy: null,
+            failure: null,
+            patient: null,
+            dataTypeLabel: null,
+            firstSessionFromNotice: false,
+          },
+        ]}
+        hasMore={false}
+        loadingMore={false}
+        onMore={() => {}}
+        canOpenChart={false}
+        practiceSlug="acme"
+      />,
+    )
+    expect(screen.getByText('Ignored')).toBeInTheDocument()
+    expect(document.body.textContent ?? '').not.toMatch(blamePattern)
+  })
 })

@@ -10,6 +10,7 @@ export class MemoryNoahEsStore implements NoahEsStore {
   readonly orgs: NoahEsOrgRow[] = []
   readonly connections: NoahEsConnection[] = []
   readonly requests: NoahEsAuthorizationRequest[] = []
+  onIgnorePendingEvents?: (connectionId: number, outcome: string, now: Date) => Promise<void> | void
   private seq = 1
   private readonly buckets = new Map<string, { hits: number; resetAt: number }>()
 
@@ -115,6 +116,10 @@ export class MemoryNoahEsStore implements NoahEsStore {
     }
     row.updatedAt = new Date()
     return row
+  }
+
+  async ignorePendingEvents(connectionId: number, outcome: string, now: Date): Promise<void> {
+    await this.onIgnorePendingEvents?.(connectionId, outcome, now)
   }
 
   async transaction<T>(fn: (store: NoahEsStore) => Promise<T>): Promise<T> {

@@ -10,7 +10,10 @@ import { NoahEsEvent } from '@api-src/entities/NoahEsEvent'
 import { NoahEsGuidTombstone } from '@api-src/entities/NoahEsGuidTombstone'
 import { Org } from '@api-src/entities/Org'
 import { resetIngestRunRegistryForTests } from '@api-src/services/cdr/ingestRunRegistry'
-import { runNoahEsEventPass } from '@api-src/services/noahEs/noahEsEventDrain'
+import {
+  runNoahEsEventPass,
+  type NoahEsEventGrantPort,
+} from '@api-src/services/noahEs/noahEsEventDrain'
 import { resolveNoahEsActionPatient } from '@api-src/services/noahEs/noahEsEventPatientLookup'
 import { describeDb } from '../setup'
 
@@ -91,6 +94,17 @@ async function tombstone(
   row.patientId = null
   row.transmissionAt = new Date('2026-10-04T12:00:00.000Z')
   await AppDataSource.getRepository(NoahEsGuidTombstone).save(row)
+}
+
+function connectedGrant(): NoahEsEventGrantPort {
+  return {
+    readGrantForHarvest: async () => undefined,
+    readSavedGrant: async () => ({
+      connected: true,
+      operatorStatus: 'connected_full',
+      grantedDataTypeCodes: [1],
+    }),
+  }
 }
 
 describeDb('NOAH ES action patient link', () => {
@@ -196,7 +210,7 @@ describeDb('NOAH ES action patient link', () => {
         })),
       },
       harvest: { persistPatient: vi.fn(), runCollapse: vi.fn(async () => 'succeeded' as const) },
-      connections: { readGrantForHarvest: vi.fn(async () => undefined) },
+      connections: connectedGrant(),
       now: () => new Date('2026-06-01T00:00:00.000Z'),
     })
     const stored = await AppDataSource.getRepository(NoahEsEvent).findOneByOrFail({
