@@ -195,6 +195,20 @@ export const FEATURE_NAV_FLAT_LINKS: Partial<Record<FeatureKey, readonly NavLink
       icon: <Building2 className="size-4" />,
     },
   ],
+  'operational.staff.manage': [
+    {
+      title: 'Staff',
+      url: '/operational/staff',
+      icon: <Users className="size-4" />,
+      matchEnd: true,
+    },
+    {
+      title: 'Licensure',
+      url: '/operational/licensure',
+      icon: <BadgeCheck className="size-4" />,
+      matchEnd: true,
+    },
+  ],
 }
 
 /** Operator-shell label for the Platform org's own user list. */
@@ -290,6 +304,12 @@ export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
     title: 'Audiology equipment',
     url: '/operational/equipment/audiology',
     icon: <Wrench className="size-4" />,
+  },
+  'operational.staff.manage': {
+    title: 'Staff',
+    url: '/operational/staff',
+    icon: <Users className="size-4" />,
+    matchEnd: true,
   },
   'guest-workflow-access': {
     title: 'Guest workflows',

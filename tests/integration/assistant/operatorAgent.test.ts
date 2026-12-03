@@ -471,7 +471,7 @@ describeDb('integration: QVR-171 operator agent (MCP & platform monitoring)', ()
     const statusWeb = await opConn.agent.get('/api/operator/status')
     expect(statusWeb.status).toBe(200)
     expect(statusWeb.body.release.dbOk).toBe(true)
-    expect(statusWeb.body.jobs.length).toBe(7)
+    expect(statusWeb.body.jobs.length).toBe(8)
     const findingCodes = new Set(
       (statusWeb.body.findings as Array<{ code: string }>).map((f) => f.code),
     )

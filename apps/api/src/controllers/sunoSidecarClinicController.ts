@@ -1,5 +1,5 @@
 import type { RequestHandler } from 'express'
-import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
+import { PLATFORM_ORG_TYPE_CODE, type SunoSidecarClinicResponse } from '@quiver/types'
 import type { DataSource } from 'typeorm'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { resolveSunoSidecarClinic } from '../services/suno/sidecar/resolveClinic'
@@ -53,7 +53,8 @@ export function createSunoSidecarClinicController(dataSource: DataSource): {
         )
         return
       }
-      res.status(200).json(decision)
+      const payload: SunoSidecarClinicResponse = decision
+      res.status(200).json(payload)
     },
   }
 }

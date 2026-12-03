@@ -324,15 +324,16 @@ support.
 
 Manages clinic facilities — real estate/leases, utilities, equipment & assets. **IWMS** product.
 
-**Feature keys:** `operational.facilities.manage`, `operational.equipment.manage`.
+**Feature keys:** `operational.facilities.manage`, `operational.equipment.manage`, `operational.staff.manage`.
 
-| Capability                    | Status  | Notes                                                                                                         |
-| ----------------------------- | ------- | ------------------------------------------------------------------------------------------------------------- |
-| Facilities management         | Shipped | Track ownership, lease, and maintenance for practice locations                                                |
-| Equipment / asset management  | Shipped | Audiology & related equipment with financial history, calibration, certification                              |
-| Central facilities/asset view | Shipped | Replaces scattered per-clinic tracking                                                                        |
-| Utilities / lease tracking    | Shipped | Part of IWMS facilities scope                                                                                 |
-| External credentials          | Shipped | Secure portal username/password on vendors, contracts, locations, etc. (`facilities.manage` / equipment host) |
+| Capability                    | Status    | Notes                                                                                                                           |
+| ----------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Facilities management         | Shipped   | Track ownership, lease, and maintenance for practice locations                                                                  |
+| Equipment / asset management  | Shipped   | Audiology & related equipment with financial history, calibration, certification                                                |
+| Staff & licensure management  | (planned) | Track provider NPI numbers, state licenses, upcoming renewals, and org-scoped license copy uploads (`operational.staff.manage`) |
+| Central facilities/asset view | Shipped   | Replaces scattered per-clinic tracking                                                                                          |
+| Utilities / lease tracking    | Shipped   | Part of IWMS facilities scope                                                                                                   |
+| External credentials          | Shipped   | Secure portal username/password on vendors, contracts, locations, etc. (`facilities.manage` / equipment host)                   |
 
 ---
 
@@ -389,21 +390,22 @@ are gated as platform-operator in the API (not feature-flagged).
 The stable capability keys behind the tables above (from `@quiver/types` `featureCatalog.ts`).
 Defaults are enabled per org-type and role; every cell can be overridden per organization.
 
-| Feature key                     | Label                             | Family / nav         | Default-on for                                                                                                    |
-| ------------------------------- | --------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `cdr.clinical-review.read`      | Clinical Data Review              | Clinical             | practice manager / provider / PCC                                                                                 |
-| `bullseye.viewer`               | Bullseye Viewer                   | Clinical             | practice manager / provider / PCC                                                                                 |
-| `bullseye.simulator`            | Bullseye Simulator                | Clinical             | platform (standalone)                                                                                             |
-| `financial.dashboard.practice`  | Practice dashboard                | Financial            | practice manager / provider / PCC — also unlocks Operational → Triage worklists (PHI)                             |
-| `financial.dashboard.portfolio` | Portfolio dashboard               | Financial            | org admin / user (incl. investor, support service) — also unlocks Operational → Triage worklists (PHI)            |
-| `vcp.calculator`                | VCP Calculator                    | Financial            | customer roles; platform standalone — Plans list is a companion destination (empty plans when ops scope is empty) |
-| `vcp.planner`                   | VCP Planner (from clinic actuals) | Financial            | customer roles — Plans → From clinic actuals; no standalone planner page                                          |
-| `org-admin.users.manage`        | Manage users                      | Admin                | org admin / practice manager                                                                                      |
-| `org-admin.locations.manage`    | Manage locations                  | Admin                | practice manager                                                                                                  |
-| `operational.facilities.manage` | Facilities management             | Operational          | practice manager / org admin / user                                                                               |
-| `operational.equipment.manage`  | Equipment management              | Operational          | practice manager / org admin / user                                                                               |
-| `guest-workflow-access`         | Guest workflow access             | Clinical (Workflows) | pilot orgs via override (disabled by default)                                                                     |
-| `marketing.support_lists`       | Support lists                     | Business (Marketing) | pilot orgs via Feature Access (disabled by default; no platform_admin auto-grant)                                 |
+| Feature key                     | Label                             | Family / nav         | Default-on for                                                                                                                |
+| ------------------------------- | --------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `cdr.clinical-review.read`      | Clinical Data Review              | Clinical             | practice manager / provider / PCC                                                                                             |
+| `bullseye.viewer`               | Bullseye Viewer                   | Clinical             | practice manager / provider / PCC                                                                                             |
+| `bullseye.simulator`            | Bullseye Simulator                | Clinical             | platform (standalone)                                                                                                         |
+| `financial.dashboard.practice`  | Practice dashboard                | Financial            | practice manager / provider / PCC — also unlocks Operational → Triage worklists (PHI)                                         |
+| `financial.dashboard.portfolio` | Portfolio dashboard               | Financial            | org admin / user (incl. investor, support service) — also unlocks Operational → Triage worklists (PHI)                        |
+| `vcp.calculator`                | VCP Calculator                    | Financial            | customer roles; platform standalone — Plans list is a companion destination (empty plans when ops scope is empty)             |
+| `vcp.planner`                   | VCP Planner (from clinic actuals) | Financial            | customer roles — Plans → From clinic actuals; no standalone planner page                                                      |
+| `org-admin.users.manage`        | Manage users                      | Admin                | org admin / practice manager                                                                                                  |
+| `org-admin.locations.manage`    | Manage locations                  | Admin                | practice manager                                                                                                              |
+| `operational.facilities.manage` | Facilities management             | Operational          | practice manager / org admin / user                                                                                           |
+| `operational.equipment.manage`  | Equipment management              | Operational          | practice manager / org admin / user                                                                                           |
+| `operational.staff.manage`      | Staff management                  | Operational (Staff)  | practice manager / network org admin (per-person assignment required on regular Networks; off for Support Service / Investor) |
+| `guest-workflow-access`         | Guest workflow access             | Clinical (Workflows) | pilot orgs via override (disabled by default)                                                                                 |
+| `marketing.support_lists`       | Support lists                     | Business (Marketing) | pilot orgs via Feature Access (disabled by default; no platform_admin auto-grant)                                             |
 
 _Operator tools (org/relationship/auth-domain/feature-access administration, EHR connections,
 questionnaire catalog, impersonation) are **not** feature-flagged — they are gated as platform

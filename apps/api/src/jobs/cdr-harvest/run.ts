@@ -4,9 +4,11 @@
  * Local:
  *   pnpm --filter @quiver/api cdr-harvest:run
  *   pnpm --filter @quiver/api cdr-harvest:run -- --org <slug|id> --dry-run
+ *   pnpm --filter @quiver/api cdr-harvest:run -- --visit-window
  *
  * ECS (EventBridge Scheduler):
  *   node dist/jobs/cdr-harvest/run.js
+ *   node dist/jobs/cdr-harvest/run.js --visit-window
  */
 import 'dotenv/config'
 import 'reflect-metadata'
@@ -19,41 +21,25 @@ import {
   interruptInFlightIngests,
   stopAcceptingNewIngest,
 } from '../../services/cdr/ingestRunRegistry'
-import { releaseAllLeasesForHolder } from '../../services/cdr/orgIngestLease'
+import {
+  createVisitWindowLeaseHolder,
+  releaseAllLeasesForHolder,
+} from '../../services/cdr/orgIngestLease'
 import { runScheduledHarvestTick } from '../../services/cdr/scheduledHarvestJob'
+import { VISIT_WINDOW_LOG_PREFIX } from '../../services/cdr/visitWindow/constants'
+import { releaseVisitWindowTickLease } from '../../services/cdr/visitWindow/tickLease'
+import {
+  buildVisitWindowHeartbeatReturn,
+  runVisitWindowRefreshTick,
+} from '../../services/cdr/visitWindow/visitWindowRefreshJob'
 import { runWithJobHeartbeat } from '../../services/jobs/jobHeartbeat'
 import { Org } from '../../entities/Org'
-
-function readFlagValue(argv: readonly string[], name: string): string | undefined {
-  const eqPrefix = `${name}=`
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]!
-    if (arg === name) {
-      return argv[i + 1]
-    }
-    if (arg.startsWith(eqPrefix)) {
-      return arg.slice(eqPrefix.length)
-    }
-  }
-  return undefined
-}
-
-function parseArgs(argv: readonly string[]): {
-  dryRun: boolean
-  orgRaw: string | undefined
-} {
-  const envOrg = process.env.CDR_HARVEST_ORG
-  const envDry =
-    process.env.CDR_HARVEST_DRY_RUN != null &&
-    process.env.CDR_HARVEST_DRY_RUN.length > 0 &&
-    process.env.CDR_HARVEST_DRY_RUN.toLowerCase() !== 'false' &&
-    process.env.CDR_HARVEST_DRY_RUN !== '0'
-  return {
-    dryRun: argv.includes('--dry-run') || envDry,
-    orgRaw:
-      readFlagValue(argv, '--org') ?? (envOrg != null && envOrg.length > 0 ? envOrg : undefined),
-  }
-}
+import { parseCdrHarvestArgs } from './parseArgs'
+import {
+  createVisitWindowHardExitHandler,
+  HARVEST_SHUTDOWN_ERROR_LOG_LINE,
+  runBestEffortLeaseRelease,
+} from './watchdogExit'
 
 async function resolveOrgFilter(
   orgRaw: string | undefined,
@@ -70,15 +56,25 @@ async function resolveOrgFilter(
 }
 
 let lockHolder: string | null = null
+let visitWindowTickHolder: string | null = null
+let visitWindowAbort: AbortController | null = null
 let shuttingDown = false
 
 async function releaseHeldLeasesAndClose(): Promise<void> {
   if (!AppDataSource.isInitialized) return
-  await interruptInFlightIngests(AppDataSource)
+  visitWindowAbort?.abort()
+  const releaseTasks: Array<() => Promise<unknown>> = [
+    () => interruptInFlightIngests(AppDataSource),
+  ]
   if (lockHolder != null) {
-    await releaseAllLeasesForHolder(AppDataSource, lockHolder)
+    const holder = lockHolder
+    releaseTasks.push(() => releaseAllLeasesForHolder(AppDataSource, holder))
   }
-  await AppDataSource.destroy()
+  if (visitWindowTickHolder != null) {
+    const tickHolder = visitWindowTickHolder
+    releaseTasks.push(() => releaseVisitWindowTickLease(AppDataSource, tickHolder))
+  }
+  await runBestEffortLeaseRelease(releaseTasks, () => AppDataSource.destroy())
 }
 
 async function shutdown(signal: string): Promise<void> {
@@ -89,54 +85,101 @@ async function shutdown(signal: string): Promise<void> {
   try {
     await releaseHeldLeasesAndClose()
   } catch (err) {
-    console.error('[cdr-harvest] Shutdown error', err)
+    console.error(HARVEST_SHUTDOWN_ERROR_LOG_LINE, err)
     process.exit(1)
   }
   process.exit(0)
 }
 
-async function main(): Promise<void> {
-  const { dryRun, orgRaw } = parseArgs(process.argv.slice(2))
+async function runVisitWindowMode(opts: {
+  encryptedFields: EncryptedFieldService
+  platformSettings: PlatformSettingsService
+  orgFilter: { orgId?: number; orgSlug?: string }
+  orgRaw: string | undefined
+  dbName: string
+}): Promise<void> {
+  const holderId = createVisitWindowLeaseHolder()
+  lockHolder = holderId
+  visitWindowTickHolder = holderId
+  visitWindowAbort = new AbortController()
 
-  process.on('SIGINT', () => {
-    void shutdown('SIGINT')
-  })
-  process.on('SIGTERM', () => {
-    void shutdown('SIGTERM')
+  console.log(
+    `${VISIT_WINDOW_LOG_PREFIX} env=${getEnvName()} db=${opts.dbName}` +
+      `${opts.orgRaw != null ? ` org=${opts.orgRaw}` : ''}`,
+  )
+
+  const handleHardExit = createVisitWindowHardExitHandler({
+    release: async () => {
+      shuttingDown = true
+      stopAcceptingNewIngest()
+      await releaseHeldLeasesAndClose()
+    },
+    exit: (code) => {
+      process.exit(code)
+    },
   })
 
-  await AppDataSource.initialize()
-  const dbName = String(AppDataSource.options.database ?? '')
+  const execVisitWindow = async () => {
+    const result = await runVisitWindowRefreshTick(
+      {
+        dataSource: AppDataSource,
+        encryptedFields: opts.encryptedFields,
+        platformSettings: opts.platformSettings,
+        holderId,
+        onHardExit: () => {
+          void handleHardExit()
+        },
+      },
+      { ...opts.orgFilter, signal: visitWindowAbort?.signal },
+    )
+    lockHolder = null
+    visitWindowTickHolder = null
 
-  const encryptedFields = new EncryptedFieldService({
-    kms: new KMSClient({ region: getAwsRegion() }),
-    keyArn: getAppFieldsKmsKeyArn(),
-    env: getEnvName(),
-  })
-  const platformSettings = new PlatformSettingsService(AppDataSource)
-  const orgFilter = await resolveOrgFilter(orgRaw)
+    console.log(
+      `${VISIT_WINDOW_LOG_PREFIX} holder=${result.holder ?? 'none'}` +
+        ` enabled=${result.counts.enabled} due=${result.counts.due}` +
+        ` run=${result.counts.orgsRun} ok=${result.counts.orgsSucceeded}` +
+        ` skipped=${result.counts.orgsSkipped} budgetSkips=${result.counts.timeBudgetSkips}` +
+        ` busy=${result.counts.singleFlightBusy}`,
+    )
+
+    return buildVisitWindowHeartbeatReturn(result)
+  }
+
+  await runWithJobHeartbeat(AppDataSource, 'cdr_visit_window', execVisitWindow)
+  console.log(`${VISIT_WINDOW_LOG_PREFIX} Done.`)
+}
+
+async function runScheduledMode(opts: {
+  encryptedFields: EncryptedFieldService
+  platformSettings: PlatformSettingsService
+  orgFilter: { orgId?: number; orgSlug?: string }
+  orgRaw: string | undefined
+  dryRun: boolean
+  dbName: string
+}): Promise<void> {
   const holderId = `cdr-harvest-${process.pid}-${Date.now()}`
   lockHolder = holderId
 
   console.log(
-    `[cdr-harvest] env=${getEnvName()} db=${dbName}` +
-      `${orgRaw != null ? ` org=${orgRaw}` : ''} dryRun=${dryRun}`,
+    `[cdr-harvest] env=${getEnvName()} db=${opts.dbName}` +
+      `${opts.orgRaw != null ? ` org=${opts.orgRaw}` : ''} dryRun=${opts.dryRun}`,
   )
 
   const execHarvest = async () => {
     const result = await runScheduledHarvestTick(
       {
         dataSource: AppDataSource,
-        encryptedFields,
-        platformSettings,
+        encryptedFields: opts.encryptedFields,
+        platformSettings: opts.platformSettings,
         holderId,
       },
-      { dryRun, ...orgFilter },
+      { dryRun: opts.dryRun, ...opts.orgFilter },
     )
     lockHolder = null
 
     console.log(
-      dryRun
+      opts.dryRun
         ? `[cdr-harvest] dry-run: ${result.results.length} due org(s); no leases taken, nothing written`
         : `[cdr-harvest] holder=${result.holder ?? 'none'} orgs=${result.results.length}`,
     )
@@ -161,13 +204,41 @@ async function main(): Promise<void> {
     }
   }
 
-  if (dryRun) {
+  if (opts.dryRun) {
     await execHarvest()
   } else {
     await runWithJobHeartbeat(AppDataSource, 'cdr_harvest', execHarvest)
   }
+  console.log(`[cdr-harvest] Done${opts.dryRun ? ' (dry-run)' : ''}.`)
+}
 
-  console.log(`[cdr-harvest] Done${dryRun ? ' (dry-run)' : ''}.`)
+async function main(): Promise<void> {
+  const { dryRun, orgRaw, visitWindow } = parseCdrHarvestArgs(process.argv.slice(2))
+
+  process.on('SIGINT', () => {
+    void shutdown('SIGINT')
+  })
+  process.on('SIGTERM', () => {
+    void shutdown('SIGTERM')
+  })
+
+  await AppDataSource.initialize()
+  const dbName = String(AppDataSource.options.database ?? '')
+
+  const encryptedFields = new EncryptedFieldService({
+    kms: new KMSClient({ region: getAwsRegion() }),
+    keyArn: getAppFieldsKmsKeyArn(),
+    env: getEnvName(),
+  })
+  const platformSettings = new PlatformSettingsService(AppDataSource)
+  const orgFilter = await resolveOrgFilter(orgRaw)
+
+  if (visitWindow) {
+    await runVisitWindowMode({ encryptedFields, platformSettings, orgFilter, orgRaw, dbName })
+  } else {
+    await runScheduledMode({ encryptedFields, platformSettings, orgFilter, orgRaw, dryRun, dbName })
+  }
+
   await AppDataSource.destroy()
 }
 
@@ -178,10 +249,9 @@ void main().catch((err: unknown) => {
     return
   }
   shuttingDown = true
-  stopAcceptingNewIngest()
   void releaseHeldLeasesAndClose()
     .catch((shutdownErr: unknown) => {
-      console.error('[cdr-harvest] Shutdown error', shutdownErr)
+      console.error(HARVEST_SHUTDOWN_ERROR_LOG_LINE, shutdownErr)
     })
     .finally(() => {
       process.exit(1)

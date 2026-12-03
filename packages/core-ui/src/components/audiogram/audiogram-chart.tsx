@@ -11,10 +11,10 @@ import type { AudgDataV1 } from '@quiver/types'
 import {
   AUDIOGRAM_CLINICAL_ASPECT_RATIO,
   AUDIOGRAM_DB_HL_DOMAIN,
-  AUDIOGRAM_FREQUENCY_DOMAIN,
+  AUDIOGRAM_FREQUENCY_MAX_HZ,
   AUDIOGRAM_STATUS_MARKER_LANE_DB,
   audiogramDbHlAxisTicks,
-  audiogramFrequencyAxisTicks,
+  audiogramFrequencyAxisConfig,
   audiogramPointCaption,
   formatAudiogramFrequencyTick,
   formatFrequencyHz,
@@ -204,10 +204,42 @@ function ChartDot({
   return muted ? <g opacity={0.55}>{symbol}</g> : symbol
 }
 
-function chartRenderKey(series: AudiogramChartSeries[]): string {
-  return series
+function maxPlottedFrequencyHz(
+  series: AudiogramChartSeries[],
+  comfortSeries: AudiogramComfortSeries[],
+): number {
+  let maxHz = 0
+  for (const s of series) {
+    for (const p of s.points) {
+      if (
+        Number.isFinite(p.frequencyHz) &&
+        p.frequencyHz <= AUDIOGRAM_FREQUENCY_MAX_HZ &&
+        p.frequencyHz > maxHz
+      ) {
+        maxHz = p.frequencyHz
+      }
+    }
+  }
+  for (const s of comfortSeries) {
+    for (const p of s.points) {
+      if (
+        p.levelDb != null &&
+        Number.isFinite(p.frequencyHz) &&
+        p.frequencyHz <= AUDIOGRAM_FREQUENCY_MAX_HZ &&
+        p.frequencyHz > maxHz
+      ) {
+        maxHz = p.frequencyHz
+      }
+    }
+  }
+  return maxHz
+}
+
+function chartRenderKey(series: AudiogramChartSeries[], maxDomainHz: number): string {
+  const seriesKey = series
     .map((s) => `${s.key}:${s.points.map((p) => `${p.frequencyHz},${p.levelDb}`).join(';')}`)
     .join('|')
+  return `${maxDomainHz}|${seriesKey}`
 }
 
 type AudiogramChartBodyProps = AudiogramChartProps & {
@@ -244,9 +276,9 @@ function AudiogramChartBody({
     return config
   }, [series])
 
-  const frequencyTicks = audiogramFrequencyAxisTicks()
+  const frequencyAxis = audiogramFrequencyAxisConfig(maxPlottedFrequencyHz(series, comfortSeries))
   const dbHlTicks = audiogramDbHlAxisTicks()
-  const renderKey = chartRenderKey(series)
+  const renderKey = chartRenderKey(series, frequencyAxis.domain[1])
 
   const onPointerMove = React.useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
@@ -330,12 +362,13 @@ function AudiogramChartBody({
                       strokeWidth={s.muted ? 1.25 : 1.5}
                     />
                     {firstThreshold != null ? (
-                      <g transform="translate(9 7) scale(0.75) translate(-9 -7)">
+                      <g transform="translate(9 7) scale(0.65) translate(-9 -7)">
                         <AudiogramSymbol
                           cx={9}
                           cy={7}
                           color={s.color}
                           kind={firstThreshold.symbolKind}
+                          offsetBc={false}
                         />
                       </g>
                     ) : null}
@@ -363,9 +396,10 @@ function AudiogramChartBody({
               type="number"
               scale="log"
               dataKey="frequencyHz"
-              domain={AUDIOGRAM_FREQUENCY_DOMAIN}
+              domain={frequencyAxis.domain}
+              padding={{ left: 16, right: 16 }}
               allowDataOverflow
-              ticks={frequencyTicks}
+              ticks={frequencyAxis.ticks}
               tickFormatter={formatAudiogramFrequencyTick}
               label={{
                 value: 'Frequency (Hz)',
@@ -379,6 +413,7 @@ function AudiogramChartBody({
               scale="linear"
               reversed
               domain={AUDIOGRAM_DB_HL_DOMAIN}
+              padding={{ top: 12, bottom: 18 }}
               allowDataOverflow
               ticks={dbHlTicks}
               interval={0}
@@ -390,7 +425,10 @@ function AudiogramChartBody({
               }}
             />
             {showSeverityBands ? <AudiogramSeverityBands /> : null}
-            <AudiogramGrid />
+            <AudiogramGrid
+              octaveTicks={frequencyAxis.octaveTicks}
+              interOctaveTicks={frequencyAxis.interOctaveTicks}
+            />
             {series.map((s) => (
               <Line
                 key={s.key}

@@ -56,13 +56,15 @@ export async function runWithJobHeartbeat<T = void>(
   dataSource: DataSource,
   jobKey: PlatformJobKey,
   fn: () => Promise<JobHeartbeatOutcome<T> | void>,
+  opts?: { now?: () => Date },
 ): Promise<T | undefined> {
+  const nowFn = opts?.now ?? (() => new Date())
   let runId: string | null = null
   try {
     const repo = dataSource.getRepository(PlatformJobRun)
     const row = repo.create({
       jobKey,
-      startedAt: new Date(),
+      startedAt: nowFn(),
       finishedAt: null,
       outcome: null,
       counts: null,
@@ -90,7 +92,7 @@ export async function runWithJobHeartbeat<T = void>(
     if (runId != null) {
       try {
         await dataSource.getRepository(PlatformJobRun).update(runId, {
-          finishedAt: new Date(),
+          finishedAt: nowFn(),
           outcome,
           counts,
           errorCode,
@@ -112,7 +114,7 @@ export async function runWithJobHeartbeat<T = void>(
     if (runId != null) {
       try {
         await dataSource.getRepository(PlatformJobRun).update(runId, {
-          finishedAt: new Date(),
+          finishedAt: nowFn(),
           outcome: 'failed',
           errorCode: errorCodeFromThrown(err),
         })

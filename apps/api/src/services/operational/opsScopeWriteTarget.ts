@@ -4,7 +4,13 @@ import { In, IsNull } from 'typeorm'
 import { isPracticeOrgTypeCode, ORG_TYPE_BY_KEY, type FeatureKey } from '@quiver/types'
 import { Location } from '../../entities/Location'
 import { Org } from '../../entities/Org'
-import { PROBLEM_TYPES, sendProblem } from '../../middleware/problemJson'
+import {
+  PROBLEM_TYPES,
+  problemResult,
+  sendProblem,
+  sendProblemResult,
+  type ProblemResult,
+} from '../../middleware/problemJson'
 import { assertStakeholderSubtreeReadOnly } from '../authz/investorOriginWrite'
 import {
   operationalAdmissionDeniesWrite,
@@ -217,6 +223,21 @@ function resolveNetworkWideOwner(scope: OpsScopeResolution): OpsScopeOrg | null 
 }
 
 /**
+ * Pure, `res`-free check for IWMS writes in an org that `X-Org-Context` switched to.
+ * Preserves the exact 403 problem body (including `readable` / `slug` extension).
+ */
+export async function checkEffectiveOrgWriteAccess(
+  dataSource: DataSource,
+  principal: Principal,
+): Promise<ProblemResult | null> {
+  if (principal.effectiveOrgId === principal.orgId || isOperator(principal)) {
+    return null
+  }
+  const admission = await effectiveOrgAdmission(dataSource, principal)
+  return operationalWriteProblem(dataSource, principal.orgType, admission, principal.effectiveOrgId)
+}
+
+/**
  * IWMS writes in an org that `X-Org-Context` switched to.
  * The admission is the uncapped grant merged with the home financial tree.
  * Portfolio and holding need `full`. A stakeholder-reached org, including
@@ -229,16 +250,23 @@ export async function assertEffectiveOrgWriteAccess(
   principal: Principal,
   res: Response,
 ): Promise<boolean> {
-  if (principal.effectiveOrgId === principal.orgId || isOperator(principal)) {
-    return true
-  }
-  const admission = await effectiveOrgAdmission(dataSource, principal)
-  return allowOperationalWrite(
+  const denied = await checkEffectiveOrgWriteAccess(dataSource, principal)
+  if (denied == null) return true
+  sendProblemResult(res, denied)
+  return false
+}
+
+/** Pure, `res`-free cross-org write check shared by IWMS writers and staff licensure. */
+export async function checkCrossOrgWriteAccess(
+  dataSource: DataSource,
+  principal: Principal,
+  targetOrgId: number,
+): Promise<ProblemResult | null> {
+  return checkWriteEdge(
     dataSource,
-    principal.orgType,
-    admission,
-    principal.effectiveOrgId,
-    res,
+    principal,
+    { orgId: principal.effectiveOrgId, orgType: principal.effectiveOrgType },
+    targetOrgId,
   )
 }
 
@@ -249,24 +277,20 @@ export async function assertCrossOrgWriteAccess(
   targetOrgId: number,
   res: Response,
 ): Promise<boolean> {
-  return assertWriteEdge(
-    dataSource,
-    principal,
-    { orgId: principal.effectiveOrgId, orgType: principal.effectiveOrgType },
-    targetOrgId,
-    res,
-  )
+  const denied = await checkCrossOrgWriteAccess(dataSource, principal, targetOrgId)
+  if (denied == null) return true
+  sendProblemResult(res, denied)
+  return false
 }
 
-async function assertWriteEdge(
+async function checkWriteEdge(
   dataSource: DataSource,
   principal: Principal,
   source: { orgId: number; orgType: number },
   targetOrgId: number,
-  res: Response,
-): Promise<boolean> {
+): Promise<ProblemResult | null> {
   if (isOperator(principal)) {
-    return true
+    return null
   }
   const homeTree = await ensureHomeFinancialTree(dataSource, principal)
   const slice = sliceFinancialTree(homeTree, source.orgId)
@@ -277,7 +301,7 @@ async function assertWriteEdge(
     isPlatformAdmin: isOperator(principal),
     financialNode: slice.nodesByOrgId.get(targetOrgId) ?? null,
   })
-  return allowOperationalWrite(dataSource, source.orgType, resolved.admission, targetOrgId, res)
+  return operationalWriteProblem(dataSource, source.orgType, resolved.admission, targetOrgId)
 }
 
 async function effectiveOrgAdmission(
@@ -319,16 +343,30 @@ async function ensureHomeFinancialTree(
   return tree
 }
 
-async function allowOperationalWrite(
+export function crossOrgWriteDeniedProblem(opts?: {
+  supportService?: boolean
+  readableSlug?: string
+}): ProblemResult {
+  return problemResult(
+    403,
+    PROBLEM_TYPES.crossOrgDenied,
+    'Cross-organization access denied',
+    opts?.supportService
+      ? 'Access to the target practice is required to create or update operational records there'
+      : 'Full access to the target practice is required to create or update operational records there',
+    opts?.readableSlug != null ? { readable: true, slug: opts.readableSlug } : undefined,
+  )
+}
+
+async function operationalWriteProblem(
   dataSource: DataSource,
   callerOrgType: number,
   admission: MergedOrgAdmission | null,
   targetOrgId: number,
-  res: Response,
-): Promise<boolean> {
+): Promise<ProblemResult | null> {
   const supportServiceCaller = callerOrgType === SUPPORT_SERVICE_ORG_TYPE
   if (!operationalAdmissionDeniesWrite(admission, supportServiceCaller)) {
-    return true
+    return null
   }
   const readableNotWritable =
     admission != null &&
@@ -343,17 +381,10 @@ async function allowOperationalWrite(
     })
     if (org != null && org.slug.length > 0) slug = org.slug
   }
-  sendProblem(
-    res,
-    403,
-    PROBLEM_TYPES.crossOrgDenied,
-    'Cross-organization access denied',
-    supportServiceCaller && admission?.stakeholderReadOnly !== true
-      ? 'Access to the target practice is required to create or update operational records there'
-      : 'Full access to the target practice is required to create or update operational records there',
-    slug != null ? { readable: true, slug } : undefined,
-  )
-  return false
+  return crossOrgWriteDeniedProblem({
+    supportService: supportServiceCaller && admission?.stakeholderReadOnly !== true,
+    readableSlug: slug,
+  })
 }
 
 /** Load owner slug/name map for a set of org ids (list enrichment). */

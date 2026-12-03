@@ -114,6 +114,9 @@ export const AUDIOGRAM_FREQUENCY_TICKS_HZ = [
 
 export const AUDIOGRAM_FREQUENCY_DOMAIN: [number, number] = [125, 8000]
 
+/** Clinical extended high-frequency ceiling; outlier frequencies above this do not stretch the x-axis. */
+export const AUDIOGRAM_FREQUENCY_MAX_HZ = 20000
+
 export const AUDIOGRAM_DB_HL_TICKS = [
   -10, 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120,
 ] as const
@@ -314,18 +317,33 @@ export function resolvePointSymbol(params: {
   return params.masked ? 'ac_left_square' : 'ac_left_cross'
 }
 
+export type EarDisplayLabelOptions = {
+  /** When true, append conduction/transducer details to binaural labels (used by speech tables). */
+  includeBinauralConduction?: boolean
+}
+
 export function earDisplayLabel(
   earSide: AudgEarV1['earSide'],
   index: number,
   stimulusOutput?: AudgEarV1['stimulusOutput'],
   transducer?: AudgEarV1['transducer'],
   hearingInstrumentCondition?: AudgEarV1['hearingInstrumentCondition'],
+  options?: EarDisplayLabelOptions,
 ): string {
   const aidedSuffix = isAidedHearingInstrumentCondition(hearingInstrumentCondition)
     ? ' (aided)'
     : ''
-  if (earSide === 'binaural') return `Binaural${aidedSuffix}`
-  const earName = earSide === 'left' ? 'Left' : earSide === 'right' ? 'Right' : `Ear ${index + 1}`
+  if (earSide === 'binaural' && !options?.includeBinauralConduction) {
+    return `Binaural${aidedSuffix}`
+  }
+  const earName =
+    earSide === 'left'
+      ? 'Left'
+      : earSide === 'right'
+        ? 'Right'
+        : earSide === 'binaural'
+          ? 'Binaural'
+          : `Ear ${index + 1}`
   if (stimulusOutput === 'AC' && transducer === 'headphone') {
     return `${earName} AC, headphone${aidedSuffix}`
   }
@@ -431,8 +449,46 @@ export function toChartSeries(
   return results
 }
 
-export function audiogramFrequencyAxisTicks(): number[] {
-  return [...AUDIOGRAM_FREQUENCY_TICKS_HZ]
+export type AudiogramFrequencyAxisConfig = {
+  domain: [number, number]
+  ticks: number[]
+  octaveTicks: number[]
+  interOctaveTicks: number[]
+}
+
+export function audiogramFrequencyAxisConfig(
+  maxFrequencyHz?: number,
+): AudiogramFrequencyAxisConfig {
+  if (
+    maxFrequencyHz == null ||
+    !Number.isFinite(maxFrequencyHz) ||
+    maxFrequencyHz <= AUDIOGRAM_FREQUENCY_DOMAIN[1]
+  ) {
+    return {
+      domain: [...AUDIOGRAM_FREQUENCY_DOMAIN],
+      ticks: [...AUDIOGRAM_FREQUENCY_TICKS_HZ],
+      octaveTicks: [...AUDIOGRAM_FREQUENCY_OCTAVE_TICKS_HZ],
+      interOctaveTicks: [...AUDIOGRAM_FREQUENCY_INTER_OCTAVE_TICKS_HZ],
+    }
+  }
+  if (maxFrequencyHz <= 16000) {
+    return {
+      domain: [AUDIOGRAM_FREQUENCY_DOMAIN[0], 16000],
+      ticks: [...AUDIOGRAM_FREQUENCY_TICKS_HZ, 12000, 16000],
+      octaveTicks: [...AUDIOGRAM_FREQUENCY_OCTAVE_TICKS_HZ, 16000],
+      interOctaveTicks: [...AUDIOGRAM_FREQUENCY_INTER_OCTAVE_TICKS_HZ, 12000],
+    }
+  }
+  return {
+    domain: [AUDIOGRAM_FREQUENCY_DOMAIN[0], AUDIOGRAM_FREQUENCY_MAX_HZ],
+    ticks: [...AUDIOGRAM_FREQUENCY_TICKS_HZ, 12000, 16000, AUDIOGRAM_FREQUENCY_MAX_HZ],
+    octaveTicks: [...AUDIOGRAM_FREQUENCY_OCTAVE_TICKS_HZ, 16000, AUDIOGRAM_FREQUENCY_MAX_HZ],
+    interOctaveTicks: [...AUDIOGRAM_FREQUENCY_INTER_OCTAVE_TICKS_HZ, 12000],
+  }
+}
+
+export function audiogramFrequencyAxisTicks(maxFrequencyHz?: number): number[] {
+  return audiogramFrequencyAxisConfig(maxFrequencyHz).ticks
 }
 
 export function audiogramDbHlAxisTicks(): number[] {
@@ -450,5 +506,9 @@ export function formatFrequencyHz(hz: number): string {
 
 /** Recharts frequency tick. Accepts the numeric tick or the string Recharts sometimes passes. */
 export function formatAudiogramFrequencyTick(value: unknown): string {
-  return formatFrequencyHz(Number(value))
+  const hz = Number(value)
+  if (Number.isFinite(hz) && hz >= 10000 && hz % 1000 === 0) {
+    return `${hz / 1000}k`
+  }
+  return formatFrequencyHz(hz)
 }

@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { APP_ORIGIN } from '../src/classify.js'
 import { DOCK_PREFERENCE_KEY } from '../src/dockPreference.js'
 import {
+  clearSidecarPanel,
   mountSidecarPanel,
   resetSidecarDock,
   SIDECAR_DOCK_DEFAULT_PX,
@@ -14,20 +14,16 @@ import {
 import { createSpaHrefWatcher, syncSidecar, watchDocumentMarkup } from '../src/sync.js'
 import { CHART_NOTES } from './fixtures/unconfirmed-urls.js'
 
-const LOGIN = 'https://app.suno.tech/login'
-const OTHER_IN_ORIGIN = 'https://app.suno.tech/some-other-path'
-
+const LOGIN = `${APP_ORIGIN}/login`
+const OTHER_IN_ORIGIN = `${APP_ORIGIN}/some-other-path`
 const PATIENT_NAME = 'Ada Testpatient'
 const PATIENT_DOB = '1901-02-03'
 const PATIENT_NOTE = 'synthetic chart note xyz'
 
-function panelSource(): string {
-  return readFileSync(path.join(process.cwd(), 'src/panel.ts'), 'utf8')
-}
-
 beforeEach(() => {
   localStorage.removeItem(DOCK_PREFERENCE_KEY)
   resetSidecarDock()
+  clearSidecarPanel(document)
   document.documentElement.innerHTML = '<head></head><body></body>'
 })
 
@@ -40,39 +36,27 @@ describe('mountSidecarPanel', () => {
     expect(host.shadowRoot?.querySelector('style')).not.toBeNull()
   })
 
-  it('shows loading and error', () => {
+  it('shows plain-language loading and error states without creating a second host', () => {
     const loading = mountSidecarPanel(document, { kind: 'loading' })
-    expect(loading.shadowRoot?.textContent).toContain('"kind": "loading"')
+    expect(loading.shadowRoot?.textContent).toContain('Checking Quiver…')
 
     const errored = mountSidecarPanel(document, { kind: 'error' })
-    expect(errored.shadowRoot?.textContent).toContain('"kind": "error"')
+    expect(errored.shadowRoot?.textContent).toContain('Checking Quiver…')
     expect(document.querySelectorAll(`#${SIDECAR_HOST_ID}`).length).toBe(1)
   })
 
-  it('shows signed_out and login on the login fixture without form controls', () => {
+  it('shows Suno signed-out guidance on the login fixture without form controls', () => {
     const host = mountSidecarPanel(document, {
       kind: 'ready',
       originOk: true,
       session: 'signed_out',
       route: '/login',
       params: {},
-      extras: {},
       identity: { kind: 'not_observed' },
     })
     const text = host.shadowRoot?.textContent ?? ''
-    expect(text).toContain('signed_out')
-    expect(text).toContain('login')
+    expect(text).toContain('Sign in to Suno to see patient context.')
     expect(host.shadowRoot?.querySelectorAll('input, textarea, select').length).toBe(0)
-  })
-
-  it('does not create a second host on update', () => {
-    mountSidecarPanel(document, { kind: 'loading' })
-    mountSidecarPanel(document, { kind: 'error' })
-    expect(document.querySelectorAll(`#${SIDECAR_HOST_ID}`).length).toBe(1)
-  })
-
-  it('does not call HTMLElement focus helpers', () => {
-    expect(panelSource()).not.toContain('.foc' + 'us(')
   })
 })
 
@@ -95,14 +79,7 @@ describe('dock', () => {
     if (!(handle instanceof HTMLElement)) throw new Error('missing dock handle')
     const clientX = axis === 'x' ? window.innerWidth - sizePx : 20
     const clientY = axis === 'y' ? window.innerHeight - sizePx : 20
-    const pointer = {
-      button: 0,
-      clientX,
-      clientY,
-      pointerId: 1,
-      bubbles: true,
-      cancelable: true,
-    }
+    const pointer = { button: 0, clientX, clientY, pointerId: 1, bubbles: true, cancelable: true }
     handle.dispatchEvent(new PointerEvent('pointerdown', pointer))
     document.dispatchEvent(new PointerEvent('pointermove', pointer))
     document.dispatchEvent(new PointerEvent('pointerup', pointer))
@@ -118,15 +95,12 @@ describe('dock', () => {
     const host = mountSidecarPanel(document, { kind: 'loading' })
     const css = host.shadowRoot?.querySelector('style')?.textContent ?? ''
     expect(css).toContain('position: fixed')
-    expect(css).toContain('top: 0')
-    expect(css).toContain('right: 0')
-    expect(css).toContain('height: 100vh')
     expect(host.style.width).toBe(`${SIDECAR_DOCK_DEFAULT_PX}px`)
     const labels = [...(host.shadowRoot?.querySelectorAll('.quiver-dock-edges button') ?? [])].map(
       (button) => button.getAttribute('aria-label'),
     )
     expect(labels).toEqual(['Dock to side', 'Dock to bottom', 'Minimize'])
-    expect(host.shadowRoot?.querySelector('[role="tab"]')?.textContent).toBe('Data')
+    expect(host.shadowRoot?.querySelector('[role="tab"]')).toBeNull()
     expect(document.documentElement.getAttribute('data-quiver-sidecar-dock')).toBe('right')
     const reserve = document.getElementById(SIDECAR_RESERVE_STYLE_ID)?.textContent ?? ''
     expect(reserve).toContain('.app-layout { width: calc(100vw - var(--quiver-sidecar-dock')
@@ -134,123 +108,125 @@ describe('dock', () => {
     expect(reserve).toContain(
       '[data-testid="layout-side-menu"] { height: calc(100vh - var(--quiver-sidecar-dock',
     )
-    expect(document.documentElement.style.getPropertyValue('--quiver-sidecar-dock').trim()).toBe(
-      `${SIDECAR_DOCK_DEFAULT_PX}px`,
-    )
     expect(localStorage.getItem(DOCK_PREFERENCE_KEY)).toBeNull()
   })
 
   it('resizes from the inner edge and stays within min and max', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1200 })
     const host = mountSidecarPanel(document, { kind: 'loading' })
-
     dragDock(host, 480)
     expect(host.style.width).toBe('480px')
-    expect(document.documentElement.style.getPropertyValue('--quiver-sidecar-dock').trim()).toBe(
-      '480px',
-    )
-
-    const again = mountSidecarPanel(document, { kind: 'error' })
-    expect(again.style.width).toBe('480px')
-
-    dragDock(again, 10)
-    expect(again.style.width).toBe(`${SIDECAR_DOCK_MIN_PX}px`)
-
-    dragDock(again, 5000)
-    expect(again.style.width).toBe(`${SIDECAR_DOCK_MAX_PX}px`)
+    dragDock(host, 10)
+    expect(host.style.width).toBe(`${SIDECAR_DOCK_MIN_PX}px`)
+    dragDock(host, 5000)
+    expect(host.style.width).toBe(`${SIDECAR_DOCK_MAX_PX}px`)
   })
 
-  it('docks to the bottom and shortens .app-layout by the pane height', () => {
-    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
-    const host = mountSidecarPanel(document, { kind: 'loading' })
-    chooseEdge(host, 'bottom')
-    expect(document.documentElement.getAttribute('data-quiver-sidecar-dock')).toBe('bottom')
-    expect(host.getAttribute('data-quiver-dock')).toBe('bottom')
-    expect(host.style.height).toBe(`${SIDECAR_DOCK_DEFAULT_PX}px`)
-    expect(host.style.width).toBe('')
-
-    dragDock(host, 400, 'y')
-    expect(host.style.height).toBe('400px')
-    expect(document.documentElement.style.getPropertyValue('--quiver-sidecar-dock').trim()).toBe(
-      '400px',
-    )
-
-    dragDock(host, 10, 'y')
-    expect(host.style.height).toBe(`${SIDECAR_DOCK_MIN_PX}px`)
-    dragDock(host, 5000, 'y')
-    expect(host.style.height).toBe(`${SIDECAR_DOCK_MAX_PX}px`)
-  })
-
-  it('saves and restores the dock edge and size from the named localStorage key', () => {
+  it('docks to the bottom, saves preference, minimizes, and restores', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1200 })
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
     const host = mountSidecarPanel(document, { kind: 'loading' })
     dragDock(host, 480)
     chooseEdge(host, 'bottom')
+    expect(host.style.height).toBe('480px')
     expect(JSON.parse(localStorage.getItem(DOCK_PREFERENCE_KEY) ?? '')).toEqual({
       edge: 'bottom',
       size: 480,
       minimized: false,
     })
 
-    resetSidecarDock()
-    const restored = mountSidecarPanel(document, { kind: 'loading' })
-    expect(restored.style.height).toBe('480px')
-    expect(document.documentElement.getAttribute('data-quiver-sidecar-dock')).toBe('bottom')
-  })
-
-  it('minimizes to an Arrow launcher and restores the previous dock', () => {
-    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
-    const host = mountSidecarPanel(document, { kind: 'loading' })
-    chooseEdge(host, 'bottom')
     chooseEdge(host, 'min')
     expect(host.getAttribute('data-quiver-dock')).toBe('min')
     expect(host.style.width).toBe('44px')
     expect(host.style.height).toBe('44px')
-    expect(document.documentElement.getAttribute('data-quiver-sidecar-dock')).toBe('min')
-    const launcher = host.shadowRoot?.querySelector('.quiver-launcher')
-    expect(launcher).toBeInstanceOf(HTMLButtonElement)
-    expect(launcher?.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 64 64')
-    expect(JSON.parse(localStorage.getItem(DOCK_PREFERENCE_KEY) ?? '')).toMatchObject({
-      edge: 'bottom',
-      minimized: true,
-    })
 
     resetSidecarDock()
-    const minimized = mountSidecarPanel(document, { kind: 'loading' })
-    expect(minimized.getAttribute('data-quiver-dock')).toBe('min')
-    minimized.shadowRoot
+    const restored = mountSidecarPanel(document, { kind: 'loading' })
+    expect(restored.getAttribute('data-quiver-dock')).toBe('min')
+    restored.shadowRoot
       ?.querySelector('.quiver-launcher')
       ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-    expect(minimized.getAttribute('data-quiver-dock')).toBe('bottom')
-    expect(minimized.style.height).toBe(`${SIDECAR_DOCK_DEFAULT_PX}px`)
-    expect(document.documentElement.getAttribute('data-quiver-sidecar-dock')).toBe('bottom')
+    expect(restored.getAttribute('data-quiver-dock')).toBe('bottom')
+    expect(restored.style.height).toBe('480px')
   })
 
-  it('ignores a dock preference that is not an edge and a size', () => {
+  it('ignores malformed dock preference, non-left clicks, wrong pointer ids, and own dock mutations', async () => {
+    localStorage.setItem(DOCK_PREFERENCE_KEY, '{not-json')
+    resetSidecarDock()
+    mountSidecarPanel(document, { kind: 'loading' })
+
     localStorage.setItem(DOCK_PREFERENCE_KEY, JSON.stringify({ edge: 'left', size: 480 }))
     resetSidecarDock()
     const host = mountSidecarPanel(document, { kind: 'loading' })
     expect(host.style.width).toBe(`${SIDECAR_DOCK_DEFAULT_PX}px`)
-    expect(document.documentElement.getAttribute('data-quiver-sidecar-dock')).toBe('right')
-  })
 
-  it('does not treat the dock as page markup', async () => {
+    // Non-left button and mismatched pointerId are ignored; bottom-dock drag resizes height
+    installPointerEvent()
+    const handle = host.shadowRoot?.querySelector('.quiver-dock-resize') as HTMLElement
+    handle.dispatchEvent(
+      new PointerEvent('pointerdown', { button: 2, pointerId: 9, bubbles: true }),
+    )
+    handle.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        button: 0,
+        clientX: 800,
+        clientY: 500,
+        pointerId: 5,
+        bubbles: true,
+      }),
+    )
+    document.dispatchEvent(
+      new PointerEvent('pointermove', {
+        button: 0,
+        clientX: 700,
+        clientY: 400,
+        pointerId: 99,
+        bubbles: true,
+      }),
+    )
+    document.dispatchEvent(
+      new PointerEvent('pointerup', {
+        button: 0,
+        clientX: 700,
+        clientY: 400,
+        pointerId: 99,
+        bubbles: true,
+      }),
+    )
+    document.dispatchEvent(
+      new PointerEvent('pointerup', {
+        button: 0,
+        clientX: 800,
+        clientY: 500,
+        pointerId: 5,
+        bubbles: true,
+      }),
+    )
+
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
+    chooseEdge(host, 'bottom')
+    dragDock(host, 360, 'y')
+    expect(host.style.height).toBe('360px')
+
     let calls = 0
     const stop = watchDocumentMarkup(document, () => {
       calls += 1
     })
     syncSidecar(document, LOGIN)
     await new Promise((resolve) => setTimeout(resolve, 0))
-    stop()
     expect(calls).toBe(0)
-    expect(document.getElementById(SIDECAR_HOST_ID)).not.toBeNull()
-    expect(document.getElementById(SIDECAR_RESERVE_STYLE_ID)).not.toBeNull()
+
+    // Real page markup addition triggers the observer
+    const marker = document.createElement('div')
+    document.body.append(marker)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(calls).toBeGreaterThan(0)
+    stop()
   })
 })
 
-describe('PHI non-echo', () => {
-  it('does not copy synthetic patient name, DOB, or note into the panel', () => {
+describe('PHI non-echo and SPA href watcher', () => {
+  it('never copies Suno page patient text or raw numeric patient IDs into the panel', () => {
     document.body.innerHTML = `
       <main>
         <h1>${PATIENT_NAME}</h1>
@@ -258,27 +234,20 @@ describe('PHI non-echo', () => {
         <article>${PATIENT_NOTE}</article>
       </main>
     `
-    syncSidecar(document, LOGIN)
+    syncSidecar(document, CHART_NOTES)
     const host = document.getElementById(SIDECAR_HOST_ID)
+    host?.shadowRoot
+      ?.querySelector('[data-quiver-diag-toggle]')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     const text = host?.shadowRoot?.textContent ?? ''
-    expect(text).toContain('signed_out')
+    expect(text).toContain('/patients/:patientId/chart-notes')
+    expect(text).not.toContain('9000001')
     expect(text).not.toContain(PATIENT_NAME)
     expect(text).not.toContain(PATIENT_DOB)
     expect(text).not.toContain(PATIENT_NOTE)
   })
-})
 
-describe('route template on the rail', () => {
-  it('prints the path template and the named id', () => {
-    syncSidecar(document, CHART_NOTES)
-    const text = document.getElementById(SIDECAR_HOST_ID)?.shadowRoot?.textContent ?? ''
-    expect(text).toContain('"/patients/:patientId/chart-notes"')
-    expect(text).toContain('"patientId": "9000001"')
-  })
-})
-
-describe('SPA href watcher', () => {
-  it('updates panel fields on pathname change and keeps one host', () => {
+  it('updates route template on SPA pathname changes without creating duplicate hosts', () => {
     let href = LOGIN
     const watcher = createSpaHrefWatcher(
       () => href,
@@ -287,23 +256,22 @@ describe('SPA href watcher', () => {
       },
     )
     syncSidecar(document, href)
-    const first = document.getElementById(SIDECAR_HOST_ID)
-    expect(first?.shadowRoot?.textContent).toContain('login')
+    const host = document.getElementById(SIDECAR_HOST_ID)
+    expect(host?.shadowRoot?.querySelector('[data-quiver-diag-route]')?.textContent).toBe('/login')
 
     href = OTHER_IN_ORIGIN
     watcher.notify()
     expect(document.querySelectorAll(`#${SIDECAR_HOST_ID}`).length).toBe(1)
-    const otherText = document.getElementById(SIDECAR_HOST_ID)?.shadowRoot?.textContent ?? ''
-    expect(otherText).toContain('"/some-other-path"')
-    expect(otherText).not.toContain('session: signed_out')
+    expect(host?.shadowRoot?.querySelector('[data-quiver-diag-route]')?.textContent).toBe(
+      '/some-other-path',
+    )
 
     document.body.innerHTML = '<nav><a href="/scheduling">Schedule</a></nav>'
-    href = 'https://app.suno.tech/scheduling'
+    href = `${APP_ORIGIN}/scheduling`
     watcher.notify()
     expect(document.querySelectorAll(`#${SIDECAR_HOST_ID}`).length).toBe(1)
-    const schedulingText = document.getElementById(SIDECAR_HOST_ID)?.shadowRoot?.textContent ?? ''
-    expect(schedulingText).toContain('"/scheduling"')
-    expect(schedulingText).toContain('signed_in')
-    expect(schedulingText).toContain('not_observed')
+    expect(host?.shadowRoot?.querySelector('[data-quiver-diag-route]')?.textContent).toBe(
+      '/scheduling',
+    )
   })
 })

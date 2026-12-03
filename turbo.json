@@ -7,6 +7,19 @@
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": ["dist/**"]
     },
+    "@quiver/sidecar#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$"],
+      "env": [
+        "SIDECAR_TARGET",
+        "SIDECAR_VERSION",
+        "SIDECAR_COMMIT_COUNT",
+        "SIDECAR_GIT_DESCRIBE",
+        "CI",
+        "GITHUB_ACTIONS"
+      ],
+      "outputs": ["dist/**"]
+    },
     "dev": {
       "cache": false,
       "persistent": true

@@ -119,3 +119,20 @@ resource "aws_iam_role_policy" "deny_deployed_release" {
   role   = module.iam_deploy_test_role.role_name
   policy = data.aws_iam_policy_document.deny_deployed_release.json
 }
+
+# Defense-in-depth alongside the prod secret's resource policy (BH243P-1):
+# github-actions-deploy-test can never touch the prod Bolt CRX3 signing key.
+data "aws_iam_policy_document" "deny_prod_sidecar_signing_key" {
+  statement {
+    sid       = "DenyProdSidecarSigningKey"
+    effect    = "Deny"
+    actions   = ["secretsmanager:*"]
+    resources = ["arn:aws:secretsmanager:${local.aws_region}:${local.hipaa_account_id}:secret:quiver/prod/sidecar-signing-key*"]
+  }
+}
+
+resource "aws_iam_role_policy" "deny_prod_sidecar_signing_key" {
+  name   = "deny-prod-sidecar-signing-key"
+  role   = module.iam_deploy_test_role.role_name
+  policy = data.aws_iam_policy_document.deny_prod_sidecar_signing_key.json
+}

@@ -117,9 +117,9 @@ describe('staffScreenRegistry & StaffPresenterProvider (QVR-268-AC5a, BH268P-4)'
 
   it('throws on duplicate base keys, duplicate entry keys, unknown entry keys, and dataSource override', () => {
     const dupBase = [fakeCareScreen('care-a'), fakeCareScreen('care-a')]
-    expect(() => buildStaffScreenRegistry(dupBase, fakeDeps, [], { careScreensEnabled: true })).toThrow(
-      /Duplicate base presenter screen key/,
-    )
+    expect(() =>
+      buildStaffScreenRegistry(dupBase, fakeDeps, [], { careScreensEnabled: true }),
+    ).toThrow(/Duplicate base presenter screen key/)
 
     const base = [fakeCareScreen('care-a')]
     expect(() =>

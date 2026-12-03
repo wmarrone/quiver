@@ -10,7 +10,7 @@ import {
 } from '@quiver/types'
 import { Document } from '../../entities/Document'
 import { Org } from '../../entities/Org'
-import { PROBLEM_TYPES, sendProblem } from '../../middleware/problemJson'
+import { PROBLEM_TYPES, sendProblem, sendProblemResult } from '../../middleware/problemJson'
 import {
   assertNonclinicalAccess,
   assertUnrestrictedNonclinical,
@@ -25,6 +25,7 @@ import { documentCreateBodyLegacyKeys, parseBody } from '../../util/zodBody'
 import { isMysqlDuplicateKeyError } from '../../util/mysqlErrors'
 import type { Principal } from '../../types/principal'
 import { documentToResponse, resolveHost, type ResolvedHost } from '../iwmsReads/documents'
+import { assertStaffDocumentWritable } from '../staff/staffDocumentHost'
 import { assertHostFeature } from './documentAccess'
 import { fileNameMatchesContentType } from './documentFilePolicy'
 import { pendingCapAllows } from './documentPendingCap'
@@ -84,10 +85,20 @@ async function hostIsWritable(
     principal.nonclinicalScope,
     hostType,
     host.hostId,
+    host.orgId,
   )
   if (!visible) {
     sendOutOfUnitScopeNotFound(res, 'Host not found')
     return false
+  }
+  if (hostType === 'staff') {
+    const writable = await assertStaffDocumentWritable(dataSource, principal, host.hostId)
+    if (writable.kind === 'problem') {
+      sendProblemResult(res, writable)
+      return false
+    }
+    host.orgId = writable.preferredDocumentOrgId
+    return true
   }
   if (host.orgId === principal.effectiveOrgId) return true
   return assertCrossOrgWriteAccess(dataSource, principal, host.orgId, res)
@@ -234,6 +245,16 @@ export async function createDocument(
     return
   }
   const hostType = parsed.value.hostType as DocumentHostTypeKey
+  if (hostType === 'staff' && parsed.value.documentType !== 'license') {
+    sendProblem(
+      res,
+      400,
+      PROBLEM_TYPES.badRequest,
+      'Invalid request',
+      'Only license documents may be attached to staff records.',
+    )
+    return
+  }
   const host = await loadCreateHost(
     dataSource,
     req,

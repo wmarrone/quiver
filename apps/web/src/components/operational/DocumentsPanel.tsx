@@ -1,8 +1,18 @@
+import { DocumentDropSurface } from '@/components/operational/DocumentDropSurface'
+import { DocumentDropPrompt, DocumentFileField } from '@/components/operational/DocumentFileField'
 import { DocumentRowActions } from '@/components/operational/DocumentRowActions'
 import { RemoveDocumentDialog } from '@/components/operational/RemoveDocumentDialog'
-import { useDocumentsForHost, useUploadDocumentMutation } from '@/hooks/useDocuments'
+import {
+  documentFileRejection,
+  singleDroppedFile,
+} from '@/components/operational/documentFileSelect'
+import {
+  DocumentUploadRejected,
+  useDocumentsForHost,
+  useUploadDocumentMutation,
+} from '@/hooks/useDocuments'
 import type { DocumentHostTypeKey, DocumentResponse, DocumentTypeKey } from '@quiver/types'
-import { DOCUMENT_TYPES, isDocumentContentType } from '@quiver/types'
+import { DOCUMENT_TYPES } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
@@ -39,7 +49,6 @@ import {
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
 import { Textarea } from '@quiver/core-ui/components/ui/textarea'
-import { FileUp } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -58,27 +67,50 @@ type DocumentsPanelProps = {
   hostType: DocumentHostTypeKey
   hostSlug: string
   hostLabel: string
+  /** Optional custom heading (defaults to "Documents"). */
+  heading?: string
+  /** Optional custom description (defaults to "Reference files for {hostLabel}."). */
+  description?: string
   /** When true, render inline (no sheet). Default false uses sheet controlled by open/onOpenChange. */
   inline?: boolean
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /** Optional initial document type when opening the upload dialog. */
+  defaultDocumentType?: DocumentTypeKey
+  /** Optional subset of document types allowed in the upload dialog picker. */
+  allowedDocumentTypes?: readonly DocumentTypeKey[]
 }
 
 function DocumentsListBody({
   hostType,
   hostSlug,
+  defaultDocumentType,
+  allowedDocumentTypes,
 }: {
   hostType: DocumentHostTypeKey
   hostSlug: string
+  defaultDocumentType?: DocumentTypeKey
+  allowedDocumentTypes?: readonly DocumentTypeKey[]
 }) {
   const listQuery = useDocumentsForHost(hostType, hostSlug)
   const uploadMut = useUploadDocumentMutation()
+
+  const selectableTypes = useMemo(() => {
+    if (allowedDocumentTypes == null || allowedDocumentTypes.length === 0) {
+      return DOCUMENT_TYPES
+    }
+    const allowed = new Set(allowedDocumentTypes)
+    return DOCUMENT_TYPES.filter((t) => allowed.has(t.key as DocumentTypeKey))
+  }, [allowedDocumentTypes])
+
+  const initialDocType: DocumentTypeKey =
+    defaultDocumentType ?? (selectableTypes[0]?.key as DocumentTypeKey | undefined) ?? 'other'
 
   const [uploadOpen, setUploadOpen] = useState(false)
   const [pendingRemove, setPendingRemove] = useState<DocumentResponse | null>(null)
   const [file, setFile] = useState<File | null>(null)
   const [title, setTitle] = useState('')
-  const [documentType, setDocumentType] = useState<DocumentTypeKey>('other')
+  const [documentType, setDocumentType] = useState<DocumentTypeKey>(initialDocType)
   const [notes, setNotes] = useState('')
 
   const rows = useMemo(() => listQuery.data ?? [], [listQuery.data])
@@ -86,7 +118,7 @@ function DocumentsListBody({
   function resetUploadForm() {
     setFile(null)
     setTitle('')
-    setDocumentType('other')
+    setDocumentType(initialDocType)
     setNotes('')
   }
 
@@ -95,8 +127,9 @@ function DocumentsListBody({
       toast.error('Choose a file.')
       return
     }
-    if (!isDocumentContentType(file.type)) {
-      toast.error('File type not allowed. Use PDF, Word, JPEG, or PNG.')
+    const rejection = documentFileRejection(file)
+    if (rejection != null) {
+      toast.error(rejection)
       return
     }
     const effectiveTitle = title.trim().length > 0 ? title.trim() : file.name
@@ -114,9 +147,31 @@ function DocumentsListBody({
       toast.success('Document uploaded.')
       setUploadOpen(false)
       resetUploadForm()
-    } catch {
-      toast.error('Could not upload document.')
+    } catch (err) {
+      toast.error(
+        err instanceof DocumentUploadRejected ? err.message : 'Could not upload document.',
+      )
     }
+  }
+
+  function onFile(next: File | null) {
+    setFile(next)
+    if (next != null && title.trim().length === 0) {
+      setTitle(next.name.replace(/\.[^.]+$/, ''))
+    }
+  }
+
+  function onListDropped(files: File[]) {
+    const picked = singleDroppedFile(files)
+    if (picked == null) return
+    if (!picked.ok) {
+      toast.error(picked.message)
+      return
+    }
+    resetUploadForm()
+    setFile(picked.file)
+    setTitle(picked.file.name.replace(/\.[^.]+$/, ''))
+    setUploadOpen(true)
   }
 
   if (listQuery.isLoading) {
@@ -133,23 +188,25 @@ function DocumentsListBody({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex justify-end">
-        <Button
+      <DocumentDropSurface
+        disabled={uploadMut.isPending}
+        onFiles={onListDropped}
+        className="border-input bg-background hover:bg-muted/40 data-[drag-active=true]:border-primary data-[drag-active=true]:bg-muted/50 rounded-lg border border-dashed"
+      >
+        <button
           type="button"
-          size="sm"
+          className="flex w-full cursor-pointer flex-col items-center gap-1 px-4 py-6 text-center"
+          disabled={uploadMut.isPending}
           onClick={() => {
             resetUploadForm()
             setUploadOpen(true)
           }}
         >
-          <FileUp className="mr-2 size-4" />
-          Upload
-        </Button>
-      </div>
+          <DocumentDropPrompt action="upload" />
+        </button>
+      </DocumentDropSurface>
 
-      {rows.length === 0 ? (
-        <p className="text-muted-foreground text-sm">No documents yet.</p>
-      ) : (
+      {rows.length === 0 ? null : (
         <Table>
           <TableHeader>
             <TableRow>
@@ -202,24 +259,15 @@ function DocumentsListBody({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Upload document</DialogTitle>
-            <DialogDescription>PDF, Word, JPEG, or PNG. Max 25 MB.</DialogDescription>
+            <DialogDescription>PDF, Word, JPEG, or PNG.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-2">
-            <div className="grid gap-2">
-              <Label htmlFor="doc-file">File</Label>
-              <Input
-                id="doc-file"
-                type="file"
-                accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png"
-                onChange={(e) => {
-                  const f = e.target.files?.[0] ?? null
-                  setFile(f)
-                  if (f != null && title.trim().length === 0) {
-                    setTitle(f.name.replace(/\.[^.]+$/, ''))
-                  }
-                }}
-              />
-            </div>
+            <DocumentFileField
+              id="doc-file"
+              file={file}
+              disabled={uploadMut.isPending}
+              onChange={onFile}
+            />
             <div className="grid gap-2">
               <Label htmlFor="doc-title">Title</Label>
               <Input id="doc-title" value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -230,11 +278,11 @@ function DocumentsListBody({
                 value={documentType}
                 onValueChange={(v) => setDocumentType(v as DocumentTypeKey)}
               >
-                <SelectTrigger id="doc-type">
+                <SelectTrigger id="doc-type" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {DOCUMENT_TYPES.map((t) => (
+                  {selectableTypes.map((t) => (
                     <SelectItem key={t.key} value={t.key}>
                       {t.name}
                     </SelectItem>
@@ -277,18 +325,29 @@ export function DocumentsPanel({
   hostType,
   hostSlug,
   hostLabel,
+  heading = 'Documents',
+  description,
   inline = false,
   open = false,
   onOpenChange,
+  defaultDocumentType,
+  allowedDocumentTypes,
 }: DocumentsPanelProps) {
+  const resolvedDescription = description ?? `Reference files for ${hostLabel}.`
+
   if (inline) {
     return (
       <div className="space-y-3">
         <div>
-          <h2 className="text-lg font-semibold tracking-tight">Documents</h2>
-          <p className="text-muted-foreground text-sm">Reference files for {hostLabel}.</p>
+          <h2 className="text-lg font-semibold tracking-tight">{heading}</h2>
+          <p className="text-muted-foreground text-sm">{resolvedDescription}</p>
         </div>
-        <DocumentsListBody hostType={hostType} hostSlug={hostSlug} />
+        <DocumentsListBody
+          hostType={hostType}
+          hostSlug={hostSlug}
+          defaultDocumentType={defaultDocumentType}
+          allowedDocumentTypes={allowedDocumentTypes}
+        />
       </div>
     )
   }
@@ -297,11 +356,18 @@ export function DocumentsPanel({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="flex h-full w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
         <SheetHeader className="border-border shrink-0 space-y-1 border-b px-6 pb-4 pr-14 pt-6">
-          <SheetTitle>Documents</SheetTitle>
-          <SheetDescription>Reference files for {hostLabel}.</SheetDescription>
+          <SheetTitle>{heading}</SheetTitle>
+          <SheetDescription>{resolvedDescription}</SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-          {open ? <DocumentsListBody hostType={hostType} hostSlug={hostSlug} /> : null}
+          {open ? (
+            <DocumentsListBody
+              hostType={hostType}
+              hostSlug={hostSlug}
+              defaultDocumentType={defaultDocumentType}
+              allowedDocumentTypes={allowedDocumentTypes}
+            />
+          ) : null}
         </div>
       </SheetContent>
     </Sheet>

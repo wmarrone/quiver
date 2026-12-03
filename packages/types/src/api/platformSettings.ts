@@ -13,6 +13,7 @@ export type PlatformSettingsPayload = {
     scheduledHarvestMaxConcurrent: number
     scheduledHarvestMaxConcurrentHeavy: number
     fileFeedMissingTypeGraceHours: number
+    visitWindowRefreshEnabled: boolean
   }
   workQueue: {
     maxConcurrentHeavy: number

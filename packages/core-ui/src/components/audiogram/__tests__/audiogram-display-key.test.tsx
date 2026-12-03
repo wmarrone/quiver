@@ -182,7 +182,7 @@ function strokedCircles(container: HTMLElement): Element[] {
   return [...container.querySelectorAll('circle')].filter(
     (circle) =>
       circle.getAttribute('stroke') !== 'none' &&
-      circle.getAttribute('r') === '5' &&
+      circle.getAttribute('r') === '7' &&
       circle.closest('[data-audiogram-legend]') == null,
   )
 }

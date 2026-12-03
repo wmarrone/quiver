@@ -190,7 +190,13 @@ export const IWMS_WRITES: IwmsWriteMap = {
   },
   document: {
     resource: 'document',
-    create: postAt('/api/documents', createDocumentRequestSchema),
+    create: postAt(
+      '/api/documents',
+      createDocumentRequestSchema.refine((v) => v.hostType !== 'staff', {
+        message: 'Staff documents are not available to assistant tools',
+        path: ['hostType'],
+      }),
+    ),
     update: patchAt('/api/documents', patchDocumentRequestSchema),
     deactivate: deleteAt('/api/documents'),
   },

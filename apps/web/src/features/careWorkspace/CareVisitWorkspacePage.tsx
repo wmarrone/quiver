@@ -1,19 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError } from '@quiver/api-client'
-import {
-  visibleStepKeysForWorkspace,
-  type CareVisitWorkspaceStepKey,
-} from '@quiver/types'
+import { visibleStepKeysForWorkspace, type CareVisitWorkspaceStepKey } from '@quiver/types'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { QueryError } from '@/components/common/QueryError'
 import { PriorEvaluationCard } from './PriorEvaluationCard'
-import {
-  WORKSPACE_STEP_BY_KEY,
-  WORKSPACE_STEP_PLACEHOLDER_COPY,
-} from './stepRegistry'
+import { WORKSPACE_STEP_BY_KEY, WORKSPACE_STEP_PLACEHOLDER_COPY } from './stepRegistry'
 import {
   useCareVisitWorkspace,
   useCareVisitWorkspaceGate,
@@ -40,10 +34,7 @@ export function CareVisitWorkspacePage({ patientSlug, visitSlug }: CareVisitWork
   const workspace = workspaceQuery.data
   const visibleSteps = useMemo(() => {
     if (workspace == null) return [] as readonly CareVisitWorkspaceStepKey[]
-    return visibleStepKeysForWorkspace(
-      workspace.railMode,
-      workspace.priorEvaluationContext != null,
-    )
+    return visibleStepKeysForWorkspace(workspace.railMode, workspace.priorEvaluationContext != null)
   }, [workspace])
 
   const [selectedStep, setSelectedStep] = useState<CareVisitWorkspaceStepKey>('intake')
@@ -92,7 +83,8 @@ export function CareVisitWorkspacePage({ patientSlug, visitSlug }: CareVisitWork
   }
 
   if (workspaceQuery.isError || workspace == null) {
-    const isNotFound = workspaceQuery.error instanceof ApiError && workspaceQuery.error.status === 404
+    const isNotFound =
+      workspaceQuery.error instanceof ApiError && workspaceQuery.error.status === 404
     if (isNotFound) {
       return (
         <div className="flex flex-col gap-4 p-4" data-testid="workspace-not-found">
@@ -200,7 +192,10 @@ export function CareVisitWorkspacePage({ patientSlug, visitSlug }: CareVisitWork
                   }}
                 />
               ) : (
-                <p className="text-muted-foreground text-sm" data-testid="workspace-step-placeholder">
+                <p
+                  className="text-muted-foreground text-sm"
+                  data-testid="workspace-step-placeholder"
+                >
                   {WORKSPACE_STEP_PLACEHOLDER_COPY}
                 </p>
               )}

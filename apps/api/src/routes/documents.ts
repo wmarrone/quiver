@@ -14,6 +14,7 @@ export function createDocumentsRouter(
     requireAnyFeature(dataSource, [
       'operational.facilities.manage',
       'operational.equipment.manage',
+      'operational.staff.manage',
     ]),
   )
   r.get('/', c.list)

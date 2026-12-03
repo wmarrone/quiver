@@ -1,4 +1,4 @@
-map_version: 20
+map_version: 21
 contact_scrub:
   - table: location
     column: email
@@ -2894,6 +2894,18 @@ entries:
     identifies: none
     notes: 'Quiver primary key in the closed set. D1.'
     remap_format: surrogate_int
+  - table: cdr_ingest_acquire_latch
+    column: scheduled_priority_expires_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: 'Code, count, amount, flag, or non-identity stamp. D17.'
+  - table: cdr_ingest_acquire_latch
+    column: scheduled_priority_holder
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: 'Code, count, amount, flag, or non-identity stamp. D17.'
   - table: cdr_ingestion_run
     class: phi
     action: keep
@@ -6026,6 +6038,37 @@ entries:
     semantic_role: clinical_chronology
     identifies: patient
     notes: 'Event chronology kept after unlink. D5a.'
+  - table: cdr_visit_window_tick_lease
+    class: phi
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Table class phi.
+  - table: cdr_visit_window_tick_lease
+    column: acquired_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: 'Code, count, amount, flag, or non-identity stamp. D17.'
+  - table: cdr_visit_window_tick_lease
+    column: expires_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: 'Code, count, amount, flag, or non-identity stamp. D17.'
+  - table: cdr_visit_window_tick_lease
+    column: holder
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: 'Code, count, amount, flag, or non-identity stamp. D17.'
+  - table: cdr_visit_window_tick_lease
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: 'Quiver primary key in the closed set. D1.'
+    remap_format: surrogate_int
   - table: contact
     class: phi
     action: keep
@@ -9572,3 +9615,149 @@ entries:
     identifies: staff_user
     notes: FK user.id. Staff user who last updated the workspace row.
     remap_format: surrogate_int
+  - table: staff_profile
+    class: phi
+    action: keep
+    semantic_role: operational_metadata
+    identifies: staff_user
+    notes: Thin 1:1 provider profile extending user (QVR-152). Ids and user_id remap; npi_number is scrubbed as opaque direct identifier.
+  - table: staff_profile
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Quiver primary key in the closed set. D1.
+    remap_format: surrogate_int
+  - table: staff_profile
+    column: user_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: FK user.id of the staff person.
+    remap_format: surrogate_int
+  - table: staff_profile
+    column: npi_number
+    action: scrub_fake
+    semantic_role: direct_identifier
+    identifies: staff_user
+    notes: National Provider Identifier. Direct identifier on a person row; scrubbed opaque within varchar(10).
+    fake_format: opaque
+  - table: staff_profile
+    column: created_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: staff_profile
+    column: updated_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: staff_license
+    class: phi
+    action: keep
+    semantic_role: operational_metadata
+    identifies: staff_user
+    notes: Person-level state professional licensure record (QVR-152). Ids, slug, and user_id remap; license_number and notes are scrubbed; state, type, dates, status, and timestamps stay; active_slot is STORED generated and never SET.
+  - table: staff_license
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Quiver primary key in the closed set. D1.
+    remap_format: surrogate_int
+  - table: staff_license
+    column: slug
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Public license handle.
+    remap_format: slug
+  - table: staff_license
+    column: user_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: FK user.id of the licensed provider.
+    remap_format: surrogate_int
+  - table: staff_license
+    column: state
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: US state code for the license.
+  - table: staff_license
+    column: license_type
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Controlled staff license type code.
+  - table: staff_license
+    column: license_number
+    action: scrub_fake
+    semantic_role: direct_identifier
+    identifies: staff_user
+    notes: State license number can re-attach a clinician. Scrubbed opaque.
+    fake_format: opaque
+  - table: staff_license
+    column: issuing_authority
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: State licensing board / issuing authority name.
+  - table: staff_license
+    column: issued_on
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: License issue calendar date.
+  - table: staff_license
+    column: expires_on
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: License expiration calendar date.
+  - table: staff_license
+    column: renews_on
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: License renewal calendar date.
+  - table: staff_license
+    column: status
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Controlled license status code.
+  - table: staff_license
+    column: notes
+    action: scrub_fake
+    semantic_role: free_text
+    identifies: staff_user
+    notes: Optional free-text licensure notes. D15.
+    fake_format: free_text
+  - table: staff_license
+    column: deactivated_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Soft-delete timestamp. D5b.
+  - table: staff_license
+    column: active_slot
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: STORED generated. Never SET. 1 while active, NULL once deactivated.
+  - table: staff_license
+    column: created_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: staff_license
+    column: updated_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.

@@ -2,6 +2,12 @@
 
 S3 backing for Quiver operational documents (contracts, licenses, equipment manuals, photos, etc.). Content is **non-PHI**; buckets still use the same HIPAA baseline as every other workload bucket (central CMK, TLS-only, no public access, least-privilege IAM).
 
+An upload is refused when the declared size is above 100 MB. 1 MB is 1,048,576 bytes.
+
+Pending uploads are limited by count: 20 for one user and 200 for one organization. At the 100 MB cap that is 2 GiB for one user and 20 GiB for one organization, for up to 24 hours. There is no separate byte budget.
+
+Intended content is operational. Accidental PHI in a file, a title, or a filename is possible. The documents router has no PHI access guard. This card does not reclassify the bucket and does not add a PHI grant. The current HIPAA storage baseline (central CMK, TLS only, no public access, versions kept) is the control for that residual. Content download is audited; document list and get are not.
+
 App-layer feature (entity, API, web): polymorphic `document` at `/api/documents`, per-record `DocumentsPanel`, and org registry at `/operational/documents`. Infra and operator posture only below.
 
 | Env  | Bucket name                          | Account / region                  | CORS origins                                     |
@@ -80,6 +86,7 @@ The apply, rollback, and re-verify steps are on the Documents fetch evidence pag
 - Task-role IAM: statements in [`docs/iam/api-task-role.policy.json`](./iam/api-task-role.policy.json) — `ListBucket` / `GetBucketLocation` on the bucket, `PutObject` / `GetObject` / `GetObjectVersion` / `DeleteObject` on objects. Existing `kms:Decrypt` / `GenerateDataKey` on the central CMK covers SSE-KMS. The reaper role is [`docs/iam/documents-reaper-role.policy.json`](./iam/documents-reaper-role.policy.json).
   - **Naming lockstep:** that policy hardcodes the bucket name as `quiver-<env>-documents-<account>`, which must match the module's `${name_prefix}-documents-${account_id}` in [`infra/modules/documents_bucket/main.tf`](../infra/modules/documents_bucket/main.tf). Change both in the same commit, or the API gets AccessDenied on presign/HeadObject.
 - Soft-delete in the app retains the S3 object; hard purge / lifecycle of deactivated docs is a later follow-up.
+- **Staff license copies (`hostType = 'staff'`, code `6`):** Gated by `operational.staff.manage` (not `operational.facilities.manage` or `operational.equipment.manage`). Only `documentType = 'license'` is accepted on create and update. Copies are org-scoped (`document.org_id`): when a clinical provider belongs to multiple practices, each practice sees only its own uploaded copies, while an authorized Network sees copies across its assigned member practices. Staff documents never appear in the org-wide `/operational/documents` registry (`scope=org`) and are blocked for assistant bearer tokens. If a provider leaves an organization (membership deactivated) or is deactivated, reads and downloads of their staff documents return `404` for that organization.
 
 ## Local development
 
