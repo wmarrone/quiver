@@ -69,6 +69,7 @@ describe('resolveEffectiveFeatures & FeatureAccessResolver', () => {
       effectiveOrgType: 2,
       isCrossOrg: true,
     })
+    mockAssignments.mockResolvedValue(new Map([['financial.dashboard.portfolio', makeEntry(true)]]))
     const access = await resolveEffectiveFeatures(ds, network)
     expect(access.decisions?.['financial.dashboard.practice']?.reason).toBe(
       'org-type-not-applicable',
@@ -126,6 +127,7 @@ describe('resolveEffectiveFeatures & FeatureAccessResolver', () => {
 
   it('advisory: scope-none hides business nav except vcp.calculator', async () => {
     mockRoleEligible.mockResolvedValue(true)
+    mockAssignments.mockResolvedValue(new Map([['vcp.calculator', makeEntry(true)]]))
     const p = testPrincipal({
       userId: 1,
       orgId: 1,

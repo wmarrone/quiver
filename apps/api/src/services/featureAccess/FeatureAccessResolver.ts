@@ -1,4 +1,10 @@
-import { FEATURE_KEYS, ORG_TYPE_BY_KEY, type FeatureKey } from '@quiver/types'
+import {
+  FEATURE_KEYS,
+  ORG_TYPE_BY_KEY,
+  orgUsesAssignmentPracticePortfolio,
+  personAssignmentScope,
+  type FeatureKey,
+} from '@quiver/types'
 import { In, type DataSource } from 'typeorm'
 import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import type { Principal } from '../../types/principal'
@@ -87,17 +93,20 @@ export class FeatureAccessResolver {
   }
 
   /**
-   * Evaluates the regular-Network per-person assignment rule for `featureKey`.
-   * Returns `{ granted: true }` for non-regular-Network principals or non-`networkAssigned` keys.
-   * When the request is cross-org (`effectiveOrgId !== orgId` or `opts.practiceOrgId` is set)
-   * and the assignment is selected-practices (`allPractices === false`), the target org must be
-   * in the assignment's active practice set — otherwise returns `practice-not-assigned`.
+   * Evaluates the per-person assignment rule for `featureKey`.
+   * IWMS keys (`personAssignment` omitted) require a row only on a regular Network.
+   * Financial and VCP keys require a row on every home org type.
+   * A selected-practices row on a Network or practice group must cover the cross-org target.
+   * Other hats assign the whole organization (`allPractices`).
    */
   async evaluateNetworkAssignment(
     featureKey: FeatureKey,
     opts?: { practiceOrgId?: number },
   ): Promise<NetworkAssignmentEvaluation> {
-    if (!this.isRegularNetwork() || !isNetworkAssignedCatalogFeature(featureKey)) {
+    const scope = personAssignmentScope(featureKey)
+    const regularNetworkAssigned =
+      this.isRegularNetwork() && isNetworkAssignedCatalogFeature(featureKey)
+    if (scope !== 'all-orgs' && !regularNetworkAssigned) {
       return { granted: true }
     }
 
@@ -107,7 +116,8 @@ export class FeatureAccessResolver {
       return { granted: false, reason: 'not-assigned' }
     }
 
-    if (entry.assignment.allPractices) {
+    const portfolio = orgUsesAssignmentPracticePortfolio(this.principal.orgType)
+    if (!portfolio || entry.assignment.allPractices) {
       return { granted: true }
     }
 

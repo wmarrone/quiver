@@ -1,6 +1,6 @@
 # QVR-281 permission audit
 
-Research only. This page records how financial, VCP, and IWMS permissions work on master, and it proposes per-person assignment of the four existing financial and VCP keys. It does not change application code, and it does not decide scope.
+This page records how financial, VCP, and IWMS permissions work, and the per-person assignment Thomas approved. The approved change is in §4. Open questions in §5 are not decided.
 
 Read against master `ee3f2cfc`. Every citation is a path and line on that commit. Linear QVR-281 is in Building, with labels `human:spec`, `human:dev`, and `human:plan`. There are no comments on the card. Related cards are QVR-176 (per-person assignment, released), QVR-261 (practice-group roles, released), QVR-152 (`operational.staff.manage`, in SME validation), and QVR-119 (stakeholder relationship grants, still in Specifying Requirements).
 
@@ -31,15 +31,15 @@ Hats:
 
 `Per person` below means `networkAssigned: true`. That flag is enforced only on a regular Network. Everywhere else the same key is the role ceiling alone. See §3.
 
-| Key | Label | Per person today | Regular Network Admin | Regular Network User | Practice-group Manager | Practice-group Provider / PCC | Practice Manager | Practice Provider / PCC | Support Service Admin / User | Investor Admin / User | Platform |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `financial.dashboard.practice` | Practice dashboard | Role | Off | Off | Off | Off | On | On | Off | Off | Off |
-| `financial.dashboard.portfolio` | Portfolio dashboard | Role | On | On | On | On | Off | Off | On | On | Off |
-| `vcp.calculator` | VCP Calculator | Role | On | On | On | On | On | On | Off | On | Off |
-| `vcp.planner` | VCP Planner | Role | On | On | On | On | On | On | Off | On | Off |
-| `operational.facilities.manage` | Facilities management | Per person on a regular Network; role elsewhere | Ceiling on | Ceiling on | On | Off | On | Off | On | Off | Off |
-| `operational.equipment.manage` | Equipment management | Per person on a regular Network; role elsewhere | Ceiling on | Ceiling on | On | Off | On | Off | On | Off | Off |
-| `operational.staff.manage` | Staff & licensure | Per person on a regular Network; role elsewhere | Ceiling on | Off | On | Off | On | Off | Off | Off | Off |
+| Key                             | Label                 | Per person today                                | Regular Network Admin | Regular Network User | Practice-group Manager | Practice-group Provider / PCC | Practice Manager | Practice Provider / PCC | Support Service Admin / User | Investor Admin / User | Platform |
+| ------------------------------- | --------------------- | ----------------------------------------------- | --------------------- | -------------------- | ---------------------- | ----------------------------- | ---------------- | ----------------------- | ---------------------------- | --------------------- | -------- |
+| `financial.dashboard.practice`  | Practice dashboard    | Role                                            | Off                   | Off                  | Off                    | Off                           | On               | On                      | Off                          | Off                   | Off      |
+| `financial.dashboard.portfolio` | Portfolio dashboard   | Role                                            | On                    | On                   | On                     | On                            | Off              | Off                     | On                           | On                    | Off      |
+| `vcp.calculator`                | VCP Calculator        | Role                                            | On                    | On                   | On                     | On                            | On               | On                      | Off                          | On                    | Off      |
+| `vcp.planner`                   | VCP Planner           | Role                                            | On                    | On                   | On                     | On                            | On               | On                      | Off                          | On                    | Off      |
+| `operational.facilities.manage` | Facilities management | Per person on a regular Network; role elsewhere | Ceiling on            | Ceiling on           | On                     | Off                           | On               | Off                     | On                           | Off                   | Off      |
+| `operational.equipment.manage`  | Equipment management  | Per person on a regular Network; role elsewhere | Ceiling on            | Ceiling on           | On                     | Off                           | On               | Off                     | On                           | Off                   | Off      |
+| `operational.staff.manage`      | Staff & licensure     | Per person on a regular Network; role elsewhere | Ceiling on            | Off                  | On                     | Off                           | On               | Off                     | Off                          | Off                   | Off      |
 
 "Ceiling on" means the role grant is on, and a regular Network member still needs an active `user_feature_assignment` row. There is no backfill of those rows (`docs/adr/0021-network-per-person-feature-assignment.md:31`). A new Network Admin can open the portfolio dashboard and VCP on day one, and cannot open Facilities until someone assigns it.
 
@@ -78,13 +78,13 @@ Nav link `/financial/practice` (`apps/web/src/shells/navRegistry.tsx:287–291`)
 
 API, mounted at `/api/financial` (`apps/api/src/app.ts:446`):
 
-| Route | Extra gate | What comes back |
-| --- | --- | --- |
-| `GET /practice/month-to-date` | feature only (`financialDashboard.ts:26`) | Invoiced, delivered, delivered-unverified, collected, adjustments, draft payments, refunds. Location and day rows. No payer split (`packages/types/src/api/financialDashboard.ts:78–118`). |
-| `GET /practice/forecast` | feature only (`:27`) | Opportunity-visit counts and invoiced cents, billing queue, upcoming invoiced (`:145–151`). |
-| `GET /practice/worklist` | feature + PHI (`:28`) | Patient rows and `amountCents` (`:159–176`). |
-| `GET /practice/ledger` | feature + PHI (`:29`) | Patient, invoice, and child payment/adjustment amounts (`:219–237`). |
-| `GET /practice/opportunity-visits` | feature + PHI (`:30`) | Patient rows and `amountCents` (`:250–263`). |
+| Route                              | Extra gate                                | What comes back                                                                                                                                                                            |
+| ---------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /practice/month-to-date`      | feature only (`financialDashboard.ts:26`) | Invoiced, delivered, delivered-unverified, collected, adjustments, draft payments, refunds. Location and day rows. No payer split (`packages/types/src/api/financialDashboard.ts:78–118`). |
+| `GET /practice/forecast`           | feature only (`:27`)                      | Opportunity-visit counts and invoiced cents, billing queue, upcoming invoiced (`:145–151`).                                                                                                |
+| `GET /practice/worklist`           | feature + PHI (`:28`)                     | Patient rows and `amountCents` (`:159–176`).                                                                                                                                               |
+| `GET /practice/ledger`             | feature + PHI (`:29`)                     | Patient, invoice, and child payment/adjustment amounts (`:219–237`).                                                                                                                       |
+| `GET /practice/opportunity-visits` | feature + PHI (`:30`)                     | Patient rows and `amountCents` (`:250–263`).                                                                                                                                               |
 
 The browser ledger export writes those amounts to CSV (`apps/web/src/lib/financial/ledgerCsv.ts:6–26`). It calls the same ledger route, so it is not reachable without this key and PHI.
 
@@ -102,28 +102,28 @@ KPI history uses this key as a scope check, not as the only way in. See the leak
 
 Web:
 
-| Path | Gate | File |
-| --- | --- | --- |
-| `/vcp` | `vcp.calculator` | `App.tsx:148–149` |
-| `/vcp/planner` | `vcp.planner` | `App.tsx:151–152` |
-| `/vcp/plans`, `/vcp/plans/:slug`, and the plan calculator | either VCP key | `App.tsx:158–163` |
-| `/definitions`, `/kpi-history` | any of the four definition keys | `App.tsx:154–156` |
-| Operator org detail: plans, planner, KPI history | same keys, under `/admin/orgs/:slug` | `App.tsx:480–498`, `apps/web/src/shells/buildOrgDetailNav.tsx:222–238` |
+| Path                                                      | Gate                                 | File                                                                   |
+| --------------------------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------- |
+| `/vcp`                                                    | `vcp.calculator`                     | `App.tsx:148–149`                                                      |
+| `/vcp/planner`                                            | `vcp.planner`                        | `App.tsx:151–152`                                                      |
+| `/vcp/plans`, `/vcp/plans/:slug`, and the plan calculator | either VCP key                       | `App.tsx:158–163`                                                      |
+| `/definitions`, `/kpi-history`                            | any of the four definition keys      | `App.tsx:154–156`                                                      |
+| Operator org detail: plans, planner, KPI history          | same keys, under `/admin/orgs/:slug` | `App.tsx:480–498`, `apps/web/src/shells/buildOrgDetailNav.tsx:222–238` |
 
 Nav: calculator and planner (`navRegistry.tsx:266–276`). Plans are added when either VCP key is visible (`buildFeatureNavGroups.ts:186–194`). KPI history and definitions are added when any definition key is visible (`:328–333`).
 
 API:
 
-| Route | Gate | File |
-| --- | --- | --- |
-| `GET /api/archimedes/meta`, `POST /api/archimedes/simulate` | either VCP key | `apps/api/src/routes/archimedes.ts:10–11` |
-| `GET /api/archimedes/planner/hydrate`, `GET /planner/breakout`, `POST /planner/simulate` | `vcp.planner` | `archimedes.ts:12–14` |
-| `GET /api/vcp/planner/actuals`, `GET /api/vcp/planner/bind-targets` | `vcp.planner` | `apps/api/src/routes/vcp.ts:29–31` |
-| Plan list, get, create, patch, status, delete, groups, units, project, revisions | either VCP key | `vcp.ts:34–61` |
-| `POST /api/vcp/plans/from-breakout`, `POST /api/vcp/plans/:slug/refresh-from-actuals` | `vcp.planner` | `vcp.ts:38`, `vcp.ts:51–55` |
-| `GET /api/vcp/kpi-history`, `GET /api/vcp/kpi-history/tree` | any definition key | `vcp.ts:63–70` |
-| `GET /api/definitions` | any definition key | `apps/api/src/routes/definitions.ts:10` |
-| `GET /api/ops-scope/practices` | facilities, equipment, or either VCP key | `apps/api/src/routes/opsScope.ts:15–23` |
+| Route                                                                                    | Gate                                     | File                                      |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------- | ----------------------------------------- |
+| `GET /api/archimedes/meta`, `POST /api/archimedes/simulate`                              | either VCP key                           | `apps/api/src/routes/archimedes.ts:10–11` |
+| `GET /api/archimedes/planner/hydrate`, `GET /planner/breakout`, `POST /planner/simulate` | `vcp.planner`                            | `archimedes.ts:12–14`                     |
+| `GET /api/vcp/planner/actuals`, `GET /api/vcp/planner/bind-targets`                      | `vcp.planner`                            | `apps/api/src/routes/vcp.ts:29–31`        |
+| Plan list, get, create, patch, status, delete, groups, units, project, revisions         | either VCP key                           | `vcp.ts:34–61`                            |
+| `POST /api/vcp/plans/from-breakout`, `POST /api/vcp/plans/:slug/refresh-from-actuals`    | `vcp.planner`                            | `vcp.ts:38`, `vcp.ts:51–55`               |
+| `GET /api/vcp/kpi-history`, `GET /api/vcp/kpi-history/tree`                              | any definition key                       | `vcp.ts:63–70`                            |
+| `GET /api/definitions`                                                                   | any definition key                       | `apps/api/src/routes/definitions.ts:10`   |
+| `GET /api/ops-scope/practices`                                                           | facilities, equipment, or either VCP key | `apps/api/src/routes/opsScope.ts:15–23`   |
 
 Planner actuals are the clinic money feed. The response includes `revenueCents`, monthly revenue, private-pay average transaction price, TPA unit counts and percent, TPA fit fee, TPA add-on revenue, revenue per hour, and a monthly private-versus-TPA new-patient series (`packages/types/src/api/vcpPlanner.ts:112–138`, `:157–158`, `:80–90`, `:231`). Nothing on that route checks a financial dashboard key.
 
@@ -152,13 +152,13 @@ Those ids are filled from stored cents (`apps/api/src/services/kpiHistory/evalua
 
 Assistant tools do not add a second feature check. They call the same routes:
 
-| Tool | Reads | File |
-| --- | --- | --- |
-| `get_kpi_history` | `GET /api/vcp/kpi-history` | `apps/api/src/mcp/tools.ts:286–292` |
-| `get_kpi_scope_tree` | `GET /api/vcp/kpi-history/tree` | `tools.ts:277–283` |
-| `list_definitions`, `get_definition` | `GET /api/definitions` | `tools.ts:190–205` |
-| `list_iwms_records`, `get_iwms_record` | IWMS list and get routes | `tools.ts:208–223` |
-| `get_practice` | org profile, locations, operating units | `apps/api/src/mcp/getPracticeTool.ts:19–26` |
+| Tool                                   | Reads                                   | File                                        |
+| -------------------------------------- | --------------------------------------- | ------------------------------------------- |
+| `get_kpi_history`                      | `GET /api/vcp/kpi-history`              | `apps/api/src/mcp/tools.ts:286–292`         |
+| `get_kpi_scope_tree`                   | `GET /api/vcp/kpi-history/tree`         | `tools.ts:277–283`                          |
+| `list_definitions`, `get_definition`   | `GET /api/definitions`                  | `tools.ts:190–205`                          |
+| `list_iwms_records`, `get_iwms_record` | IWMS list and get routes                | `tools.ts:208–223`                          |
+| `get_practice`                         | org profile, locations, operating units | `apps/api/src/mcp/getPracticeTool.ts:19–26` |
 
 `get_practice` does not return dashboard totals. IWMS reads do. The assistant field policy keeps `purchaseCostCents`, `currentValueCents`, and contract `amountCents` (`apps/api/src/mcp/iwmsRedaction.ts:256–257`, `:288`). Equipment and vendor contracts are list resources (`packages/types/src/assistantGrant.ts:197–208`).
 
@@ -173,18 +173,18 @@ Web routes in `App.tsx`:
 
 API mounts are in `apps/api/src/app.ts:415–434`.
 
-| Surface | Gate | Money in the payload |
-| --- | --- | --- |
-| `GET/POST/PATCH/DELETE /api/equipment`, plus import | `operational.equipment.manage` (`apps/api/src/routes/equipment.ts:9`) | `purchaseCostCents`, `currentValueCents` (`apps/api/src/entities/Equipment.ts:50–54`). The form labels them Purchase cost and Current value (`apps/web/src/components/operational/EquipmentForm.tsx:529–534`). |
-| `GET/POST/PATCH/DELETE /api/vendor-contracts` | facilities (`apps/api/src/routes/vendorContracts.ts:9`) | `amountCents` and billing frequency (`apps/api/src/entities/VendorContract.ts:55–60`). Detail sheet shows Amount (`apps/web/src/components/operational/VendorContractDetailSheet.tsx:124`). |
-| `/api/ops-licenses`, `/api/org-profile` | facilities (`opsLicenses.ts:9`, `orgProfile.ts:9`) | No dollar field. |
-| `/api/locations` | facilities or `org-admin.locations.manage` (`apps/api/src/routes/locations.ts:15–18`) | No dollar field. The comment at `:6–10` says planner bind-targets exist so VCP does not widen location reads. |
-| `/api/operating-units`, `/api/location-tags` | read: facilities, equipment, or org-admin locations; write: facilities | No dollar field (`operatingUnits.ts:9–14`, `locationTags.ts:9–14`). |
-| `/api/contacts`, `/api/vendors`, `/api/external-credentials` | facilities or equipment | No revenue. Credential reveal is a secret, not a financial total. |
-| `/api/documents` | any of the three IWMS keys (`apps/api/src/routes/documents.ts:13–18`) | File bytes for the host record. A contract or equipment document can contain amounts. |
-| `/api/operational/import` templates | facilities, equipment, or org-admin locations (`operationalImport.ts:13–18`) | Templates, not live totals. Import accepts the cost columns. |
-| `/api/staff` | `operational.staff.manage` (`apps/api/src/routes/staff.ts:10`) | Licenses and profile. No compensation field in the controller. |
-| `POST /api/users/from-ehr-user` | equipment or `org-admin.users.manage` (`apps/api/src/routes/users.ts:19–22`) | Creates a user from an EHR row. Not a money route. |
+| Surface                                                      | Gate                                                                                  | Money in the payload                                                                                                                                                                                           |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET/POST/PATCH/DELETE /api/equipment`, plus import          | `operational.equipment.manage` (`apps/api/src/routes/equipment.ts:9`)                 | `purchaseCostCents`, `currentValueCents` (`apps/api/src/entities/Equipment.ts:50–54`). The form labels them Purchase cost and Current value (`apps/web/src/components/operational/EquipmentForm.tsx:529–534`). |
+| `GET/POST/PATCH/DELETE /api/vendor-contracts`                | facilities (`apps/api/src/routes/vendorContracts.ts:9`)                               | `amountCents` and billing frequency (`apps/api/src/entities/VendorContract.ts:55–60`). Detail sheet shows Amount (`apps/web/src/components/operational/VendorContractDetailSheet.tsx:124`).                    |
+| `/api/ops-licenses`, `/api/org-profile`                      | facilities (`opsLicenses.ts:9`, `orgProfile.ts:9`)                                    | No dollar field.                                                                                                                                                                                               |
+| `/api/locations`                                             | facilities or `org-admin.locations.manage` (`apps/api/src/routes/locations.ts:15–18`) | No dollar field. The comment at `:6–10` says planner bind-targets exist so VCP does not widen location reads.                                                                                                  |
+| `/api/operating-units`, `/api/location-tags`                 | read: facilities, equipment, or org-admin locations; write: facilities                | No dollar field (`operatingUnits.ts:9–14`, `locationTags.ts:9–14`).                                                                                                                                            |
+| `/api/contacts`, `/api/vendors`, `/api/external-credentials` | facilities or equipment                                                               | No revenue. Credential reveal is a secret, not a financial total.                                                                                                                                              |
+| `/api/documents`                                             | any of the three IWMS keys (`apps/api/src/routes/documents.ts:13–18`)                 | File bytes for the host record. A contract or equipment document can contain amounts.                                                                                                                          |
+| `/api/operational/import` templates                          | facilities, equipment, or org-admin locations (`operationalImport.ts:13–18`)          | Templates, not live totals. Import accepts the cost columns.                                                                                                                                                   |
+| `/api/staff`                                                 | `operational.staff.manage` (`apps/api/src/routes/staff.ts:10`)                        | Licenses and profile. No compensation field in the controller.                                                                                                                                                 |
+| `POST /api/users/from-ehr-user`                              | equipment or `org-admin.users.manage` (`apps/api/src/routes/users.ts:19–22`)          | Creates a user from an EHR row. Not a money route.                                                                                                                                                             |
 
 The facilities and equipment screens roll those cents up in the browser. Annual run-rate and one-time spend sum contract `amountCents` (`apps/web/src/components/operational/opsSignals.ts:351–357`). Equipment value sums `currentValueCents` (`opsSignals.ts:324`, `:413`). Those figures render as Annual run-rate and Equipment value (`apps/web/src/components/operational/OpsMetricStrip.tsx:56–71`) and on the practice and operating-unit cards (`PracticeSummaryCard.tsx:100–109`, `OperatingUnitSummaryCard.tsx` shows the same asset and spend pair).
 
@@ -258,9 +258,11 @@ QVR-119 is a grant on a stakeholder relationship, from an Investor org to one ta
 
 Today, before that card, an Investor home already has the portfolio dashboard and both VCP keys on by default (`featureAccessDefaults.ts:91–96`). A stakeholder context can reach portfolio month-to-date, forecast, and planner actuals with those keys. QVR-281 should not store that grant in `user_feature_assignment`, and should not turn the stakeholder edge into a per-person financial key. Investor and Support Service stay role-based.
 
-## 4. Gaps and proposal
+## 4. Approved proposal
 
-The four financial and VCP keys already exist, and they are already separate from IWMS. What is missing is a per-person row. This proposal does not add keys and does not change what each key returns.
+Thomas approved this proposal, including one change to the earlier draft: the four keys are per person on every hat, not only on Networks, practices, and practice groups. Support Service, Investor, and Platform are included. No new keys. The leaks in §2 stay as they are. QVR-119's per-relationship grants stay untouched. Assigning a key to a person on an Investor hat is in scope. A grant to an organization on a stakeholder relationship is not.
+
+The four financial and VCP keys already exist, and they are already separate from IWMS. What was missing is a per-person row. This does not change what each key returns.
 
 Mark these four keys per-person, using the QVR-176 tables, API, audit, and self-assignment ban:
 
@@ -269,9 +271,9 @@ Mark these four keys per-person, using the QVR-176 tables, API, audit, and self-
 - `vcp.calculator`
 - `vcp.planner`
 
-Apply that requirement on three hats: a regular Network, an audiology or ENT practice, and a practice group. Support Service, Investor, and Platform stay role-based. Investor stakeholder access stays on QVR-119.
+Apply that requirement on every home org type: a regular Network, an audiology or ENT practice, a practice group, a Support Service, an Investor, and Platform.
 
-The catalog flag is `networkAssigned`. Today the resolver honors it only for a regular Network (`FeatureAccessResolver.ts:42–44`, `:100–101`). The change is to honor it for these four keys on a practice and a practice group as well. Do not widen that org check to the three IWMS keys in the same change. Facilities, equipment, and staff stay per-person only on a regular Network, which is where they are per-person now. Widening IWMS is an open question, because a practice Provider still cannot be singled out for facilities until that happens.
+The catalog flag is `networkAssigned`, with `personAssignment: 'all-orgs'` on these four keys. IWMS keys stay `regular-network` only. Do not widen that org check to the three IWMS keys. Facilities, equipment, and staff stay per-person only on a regular Network. Widening IWMS is an open question, because a practice Provider still cannot be singled out for facilities until that happens.
 
 Home-org type still drops the dashboard key that does not apply (`resolveEffectiveFeatures.ts:67–74`). A Network or practice-group member can be assigned `financial.dashboard.portfolio`, `vcp.calculator`, and `vcp.planner`. A practice member can be assigned `financial.dashboard.practice` and the two VCP keys. Assigning the other dashboard key does nothing.
 
@@ -297,13 +299,16 @@ Do not change a `defaultFeatureEnabled` cell. Do not change who the role ceiling
 
 The new check would lock people out if it shipped the way IWMS did, with no assignment rows (`docs/adr/0021-network-per-person-feature-assignment.md:31`). Backfill instead, in the same release as the flag. One active assignment per member who is already eligible:
 
-| Hat | Keys to backfill for each eligible member | Scope |
-| --- | --- | --- |
-| Regular Network | `financial.dashboard.portfolio`, `vcp.calculator`, `vcp.planner` for Admin and User. Not the practice dashboard. | All practices in that network |
-| Practice group | The same three keys, for Manager, Provider, and PCC | All practices in that group |
-| Audiology or ENT practice | `financial.dashboard.practice`, `vcp.calculator`, `vcp.planner` for Manager, Provider, and PCC. Not the portfolio dashboard. | The practice itself. No child-practice list. |
+| Hat                       | Keys to backfill for each eligible member                                                                                                            | Scope                                        |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Regular Network           | `financial.dashboard.portfolio`, `vcp.calculator`, `vcp.planner` for Admin and User. Not the practice dashboard.                                     | All practices in that network                |
+| Practice group            | The same three keys, for Manager, Provider, and PCC                                                                                                  | All practices in that group                  |
+| Audiology or ENT practice | `financial.dashboard.practice`, `vcp.calculator`, `vcp.planner` for Manager, Provider, and PCC. Not the portfolio dashboard.                         | The practice itself. No child-practice list. |
+| Support Service           | Whichever of the four the role ceiling already grants. Defaults are the portfolio dashboard for Admin and User, and neither VCP key.                 | Whole organization                           |
+| Investor                  | Whichever of the four the role ceiling already grants. Defaults are the portfolio dashboard and both VCP keys for Admin and User.                    | Whole organization                           |
+| Platform                  | Whichever of the four the role ceiling already grants. Defaults are off. The practice and portfolio dashboards stay inapplicable to a Platform home. | Whole organization                           |
 
-Skip the backfill when that org has already turned the role ceiling off for that key. Skip Support Service, Investor, and Platform. Do not write a stakeholder grant. Do not create IWMS rows on practices or practice groups.
+Skip the backfill when that org has already turned the role ceiling off for that key, and when the key is inapplicable to the home org type. Do not write a stakeholder grant. Do not create IWMS rows on practices or practice groups.
 
 After the backfill, an admin revokes one person's portfolio row, or one VCP row, without editing the role and without touching an IWMS assignment. The role ceiling still wins: ceiling off denies the key even if a row remains.
 
@@ -319,21 +324,21 @@ These are a proposal for the card. They are not approved scope.
 - **AC2, the four keys are independent.** On that network, the admin can revoke only `vcp.planner` and leave the portfolio dashboard and the calculator. Planner actuals are 403. The portfolio dashboard and KPI history still load, because the calculator key opens KPI history today.
 - **AC3, practice.** On an audiology or ENT practice, revoking one Manager's practice-dashboard, calculator, and planner rows returns 403 on the practice dashboard and both VCP routes for that Manager. That Manager still opens facilities. Another Manager in the practice still has all three.
 - **AC4, practice group.** The same revoke of portfolio, calculator, and planner on one practice-group Manager returns 403 on the portfolio dashboard and both VCP routes. Another Manager in the group still has them. The practice-dashboard key cannot be assigned on this hat.
-- **AC5, no access change on ship.** Seed the current defaults, run the backfill, and read the dashboard, KPI history, and planner actuals as a Network User, a practice Provider, and a practice-group PCC. Each receives the same 200 they receive before the flag. A Support Service user and an Investor user still resolve from the role alone, with no assignment row.
+- **AC5, no access change on ship.** Seed the current defaults, run the backfill, and read the dashboard, KPI history, and planner actuals as a Network User, a practice Provider, a practice-group PCC, a Support Service user, and an Investor user. Each receives the same success they receive before the flag. A Platform user receives calculator access only when that role ceiling was already on.
 - **AC6, wrong dashboard key.** Assigning `financial.dashboard.practice` on a Network, or `financial.dashboard.portfolio` on a practice, does not grant it. The reason stays `org-type-not-applicable`.
 - **AC7, ceiling still wins.** Turning `financial.dashboard.portfolio` off for Network User denies every Network User, including one whose assignment row is still active.
 - **AC8, self-assignment and audit.** A caller cannot assign one of the four keys to themselves. Grant, scope change, and revoke write `FEATURE_ASSIGNMENT_GRANTED`, `FEATURE_ASSIGNMENT_UPDATED`, and `FEATURE_ASSIGNMENT_REVOKED`. Details include the feature key and not a dollar amount.
 - **AC9, leaks left in place.** Equipment and contract amounts still return for an IWMS holder who has none of the four keys. Clinical review invoice, line-item, and payment amounts still return under the clinical keys. This card does not add a key and does not null those fields.
-- **AC10, stakeholder path unchanged.** No assignment row written for these four keys changes what an Investor sees through a stakeholder edge. QVR-119 remains the owner of that path.
+- **AC10, stakeholder path unchanged.** An assignment row is for a person on a hat, including an Investor hat. It does not create or change a per-relationship grant. QVR-119 remains the owner of that path.
 
 ### Migration
 
 - Set `networkAssigned: true` on the four keys in `featureCatalog.ts`. Do not add a feature key. Do not edit `defaultFeatureEnabled`.
-- Teach `FeatureAccessResolver` and the assignment service to require an active row for those four keys when the home org is a regular Network, a practice group, or an audiology or ENT practice. Leave the IWMS keys on the regular-Network check they have now.
-- On a practice, accept an assignment with no child practices. The practice picker stays hidden. `all_practices` is the whole practice.
+- Teach `FeatureAccessResolver` and the assignment service to require an active row for those four keys on every home org type. Leave the IWMS keys on the regular-Network check they have now.
+- On a practice, Support Service, Investor, or Platform, accept an assignment with no child practices. The practice picker stays hidden. `all_practices` is the whole organization.
 - On a Network or practice group, keep the existing all-practices or selected-practice scope.
 - Backfill the rows in the table above for active memberships whose role ceiling is on. One summary audit row records counts only, the same shape as the IWMS flip, and the backfill does create the per-person rows that flip refused to create.
-- Show the four keys in Assigned features on practice and practice-group memberships, not only on regular Networks (`UserMembershipsPanel.tsx:170–176`).
+- Show the four keys in Assigned features on every active membership (`UserMembershipsPanel.tsx`).
 - Update the identity sentence that still lists only facilities and equipment (`docs/identity-and-auth-architecture.md:643`) and the features page (`docs/features-roles-and-shells.md:118`) so the four keys are named. Do not change what KPI history returns for someone who still holds `vcp.calculator`.
 
 ## 5. Open questions for Thomas and Mark

@@ -66,9 +66,22 @@ describeOrSkip('QVR-176 feature assignments lifecycle & per-practice scope (AC1â
       visible: false,
       reason: 'not-assigned',
     })
-    expect(faBefore.body.decisions['vcp.planner']).toMatchObject({ granted: true })
+    expect(faBefore.body.decisions['vcp.planner']).toMatchObject({
+      granted: false,
+      reason: 'not-assigned',
+    })
 
-    // AC1 VCP decoupling: GET /api/vcp/planner/bind-targets works with vcp.planner without facilities assignment
+    // QVR-281: planner is per person. It still does not require a facilities assignment.
+    current = { userId: f.admin1.id }
+    const assignPlanner = await request(app)
+      .post(`/api/users/${f.admin2.slug}/memberships/${f.net.slug}/feature-assignments`)
+      .send({
+        featureKey: 'vcp.planner',
+        practices: 'all',
+        reasonCode: 'role_responsibility',
+      })
+    expect(assignPlanner.status).toBe(201)
+    current = { userId: f.admin2.id }
     const bindTargets = await request(app).get('/api/vcp/planner/bind-targets')
     expect(bindTargets.status).toBe(200)
     expect(bindTargets.body.locations.map((l: { slug: string }) => l.slug)).toEqual(
@@ -202,7 +215,7 @@ describeOrSkip('QVR-176 feature assignments lifecycle & per-practice scope (AC1â
     const nonNetKey = await request(app)
       .post(`/api/users/${f.admin2.slug}/memberships/${f.net.slug}/feature-assignments`)
       .send({
-        featureKey: 'vcp.planner',
+        featureKey: 'marketing.support_lists',
         practices: 'all',
         reasonCode: 'role_responsibility',
       })

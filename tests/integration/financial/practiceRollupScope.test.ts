@@ -11,6 +11,7 @@ import {
 } from '@quiver/types'
 import type { CreateAppOptions } from '../../../apps/api/src/app'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
+import { backfillFinancialPersonAssignments } from '../../../apps/api/src/migrations/1745645100149-FinancialPersonAssignmentBackfill'
 import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
 import { CdrEhrUser } from '../../../apps/api/src/entities/CdrEhrUser'
 import { CdrIngestionRun } from '../../../apps/api/src/entities/CdrIngestionRun'
@@ -1142,6 +1143,12 @@ async function seedCallerOn(orgId: number): Promise<Caller> {
   })
   const email = `practice@${domain}`
   await seedUser(AppDataSource, { orgId, email, isAdmin: true })
+  const backfillRunner = AppDataSource.createQueryRunner()
+  try {
+    await backfillFinancialPersonAssignments(backfillRunner)
+  } finally {
+    await backfillRunner.release()
+  }
   return { email }
 }
 

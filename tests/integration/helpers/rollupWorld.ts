@@ -5,6 +5,7 @@ import {
   type FeatureKey,
 } from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
+import { backfillFinancialPersonAssignments } from '../../../apps/api/src/migrations/1745645100149-FinancialPersonAssignmentBackfill'
 import { CdrIngestionRun } from '../../../apps/api/src/entities/CdrIngestionRun'
 import { CdrInvoice } from '../../../apps/api/src/entities/CdrInvoice'
 import { CdrLineItem } from '../../../apps/api/src/entities/CdrLineItem'
@@ -327,6 +328,12 @@ export async function seedWorld(): Promise<World> {
   const networkUser = await seedCaller(networkHome.id, 'portfolio')
   const holdingUser = await seedCaller(holdingHome.id, 'holding')
   const stakeholderUser = await seedCaller(stakeholderHome.id, 'stakeholder')
+  const backfillRunner = AppDataSource.createQueryRunner()
+  try {
+    await backfillFinancialPersonAssignments(backfillRunner)
+  } finally {
+    await backfillRunner.release()
+  }
 
   return {
     orgIds: [

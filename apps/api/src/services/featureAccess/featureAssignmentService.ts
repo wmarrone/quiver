@@ -1,5 +1,7 @@
 import {
   generateSlug,
+  orgUsesAssignmentPracticePortfolio,
+  requiresPersonAssignment,
   type CreateFeatureAssignmentRequest,
   type FeatureAssignmentResponse,
   type MembershipFeatureAssignmentsResponse,
@@ -57,15 +59,6 @@ export async function listMembershipFeatureAssignments(
   if (membership == null) {
     return { ok: false, status: 404, title: 'Not found', detail: 'Membership not found' }
   }
-  if (!isRegularNetworkOrg(org)) {
-    return {
-      ok: false,
-      status: 400,
-      title: 'Invalid organization',
-      detail: 'Per-person feature assignments only apply to regular Network organizations.',
-    }
-  }
-
   const [rows, networkPractices, eligibleFeatureKeys] = await Promise.all([
     dataSource.getRepository(UserFeatureAssignment).find({
       where:
@@ -74,7 +67,9 @@ export async function listMembershipFeatureAssignments(
           : { userId: user.id, orgId: org.id, revokedAt: IsNull() },
       order: { revokedAt: 'ASC', grantedAt: 'DESC', id: 'DESC' },
     }),
-    loadNetworkPractices(dataSource, org.id),
+    orgUsesAssignmentPracticePortfolio(org.type)
+      ? loadNetworkPractices(dataSource, org.id)
+      : Promise.resolve([]),
     loadEligibleNetworkAssignedKeysForMembership(dataSource, org, membership),
   ])
 
@@ -132,15 +127,10 @@ export async function createMembershipFeatureAssignment(
   if (membership == null) {
     return { ok: false, status: 404, title: 'Not found', detail: 'Membership not found' }
   }
-  if (!isRegularNetworkOrg(org)) {
-    return {
-      ok: false,
-      status: 400,
-      title: 'Invalid organization',
-      detail: 'Per-person feature assignments only apply to regular Network organizations.',
-    }
-  }
-  if (!isNetworkAssignedCatalogFeature(input.featureKey)) {
+  const assignableHere =
+    requiresPersonAssignment(input.featureKey, org.type, org.isPracticeGroup) ||
+    (isRegularNetworkOrg(org) && isNetworkAssignedCatalogFeature(input.featureKey))
+  if (!assignableHere) {
     return {
       ok: false,
       status: 400,
@@ -159,11 +149,22 @@ export async function createMembershipFeatureAssignment(
       ok: false,
       status: 400,
       title: 'Role not eligible',
-      detail: 'The user’s role in this network is not eligible for this feature.',
+      detail: 'The user’s role in this organization is not eligible for this feature.',
     }
   }
 
-  const networkPractices = await loadNetworkPractices(dataSource, org.id)
+  if (!orgUsesAssignmentPracticePortfolio(org.type) && input.practices !== 'all') {
+    return {
+      ok: false,
+      status: 400,
+      title: 'Invalid practices',
+      detail: 'This organization assigns the feature for the whole organization.',
+    }
+  }
+
+  const networkPractices = orgUsesAssignmentPracticePortfolio(org.type)
+    ? await loadNetworkPractices(dataSource, org.id)
+    : []
   const selection = resolvePracticeSelection(input.practices, networkPractices)
   if (!selection.ok) return selection
 
@@ -343,7 +344,18 @@ export async function patchFeatureAssignment(
     }
   }
 
-  const networkPractices = await loadNetworkPractices(dataSource, org.id)
+  if (!orgUsesAssignmentPracticePortfolio(org.type) && input.practices !== 'all') {
+    return {
+      ok: false,
+      status: 400,
+      title: 'Invalid practices',
+      detail: 'This organization assigns the feature for the whole organization.',
+    }
+  }
+
+  const networkPractices = orgUsesAssignmentPracticePortfolio(org.type)
+    ? await loadNetworkPractices(dataSource, org.id)
+    : []
   const selection = resolvePracticeSelection(input.practices, networkPractices)
   if (!selection.ok) return selection
 

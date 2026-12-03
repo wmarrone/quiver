@@ -16,6 +16,11 @@ import { testPrincipal } from '../testPrincipal'
 
 const mockResolve = vi.fn()
 
+vi.mock('../../services/featureAccess/resolveAssignedPractices', () => ({
+  resolveAssignedPractices: vi.fn(async () => ({ kind: 'unrestricted' })),
+  resolveAssignedPracticesForAny: vi.fn(async () => ({ kind: 'unrestricted' })),
+}))
+
 vi.mock('../../services/featureAccess/resolveEffectiveFeatures', () => ({
   resolveEffectiveFeatures: (...args: unknown[]) => mockResolve(...args),
   isGrantedInAccess: (

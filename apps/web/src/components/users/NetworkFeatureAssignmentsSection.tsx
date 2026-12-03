@@ -117,6 +117,7 @@ export function NetworkFeatureAssignmentsSection({
   const eligibleFeatureKeys = data?.eligibleFeatureKeys ?? []
   const assignedKeys = new Set(assignments.map((a) => a.featureKey))
   const assignableKeys = eligibleFeatureKeys.filter((k) => !assignedKeys.has(k))
+  const wholeOrg = networkPractices.length === 0
 
   function openAssign() {
     setFeatureKey(assignableKeys[0] ?? '')
@@ -214,7 +215,9 @@ export function NetworkFeatureAssignmentsSection({
         <div>
           <p className="text-sm font-medium">Assigned features</p>
           <p className="text-muted-foreground text-xs">
-            Per-person business feature grants scoped to practices in {orgName}.
+            {wholeOrg
+              ? `Per-person grants on ${orgName}.`
+              : `Per-person grants scoped to practices in ${orgName}.`}
           </p>
         </div>
         {assignDisabledReason != null ? (
@@ -254,7 +257,9 @@ export function NetworkFeatureAssignmentsSection({
                 </div>
                 <div className="flex flex-wrap items-center gap-1">
                   {a.allPractices ? (
-                    <Badge variant="secondary">Entire network</Badge>
+                    <Badge variant="secondary">
+                      {wholeOrg ? 'Entire organization' : 'Entire network'}
+                    </Badge>
                   ) : (
                     a.practices.map((p) => (
                       <Badge key={p.slug} variant="secondary">
@@ -269,15 +274,17 @@ export function NetworkFeatureAssignmentsSection({
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={isSelf || patchMut.isPending}
-                  onClick={() => openEdit(a)}
-                >
-                  Edit practices
-                </Button>
+                {wholeOrg ? null : (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={isSelf || patchMut.isPending}
+                    onClick={() => openEdit(a)}
+                  >
+                    Edit practices
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="ghost"
@@ -299,7 +306,9 @@ export function NetworkFeatureAssignmentsSection({
           <DialogHeader>
             <DialogTitle>Assign feature</DialogTitle>
             <DialogDescription>
-              Grant a per-person feature on {orgName} and choose which practices it covers.
+              {wholeOrg
+                ? `Grant a per-person feature on ${orgName}.`
+                : `Grant a per-person feature on ${orgName} and choose which practices it covers.`}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
@@ -319,17 +328,19 @@ export function NetworkFeatureAssignmentsSection({
               </Select>
             </div>
 
-            <PracticeScopePicker
-              idPrefix={`assign-${orgSlug}`}
-              allPractices={allPractices}
-              selectedSlugs={selectedSlugs}
-              networkPractices={networkPractices}
-              disabled={createMut.isPending}
-              onChange={(next) => {
-                setAllPractices(next.allPractices)
-                setSelectedSlugs(next.selectedSlugs)
-              }}
-            />
+            {wholeOrg ? null : (
+              <PracticeScopePicker
+                idPrefix={`assign-${orgSlug}`}
+                allPractices={allPractices}
+                selectedSlugs={selectedSlugs}
+                networkPractices={networkPractices}
+                disabled={createMut.isPending}
+                onChange={(next) => {
+                  setAllPractices(next.allPractices)
+                  setSelectedSlugs(next.selectedSlugs)
+                }}
+              />
+            )}
 
             <div className="space-y-1.5">
               <Label htmlFor={`assign-reason-${orgSlug}`}>Reason</Label>

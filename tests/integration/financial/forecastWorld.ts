@@ -5,6 +5,7 @@ import {
   RELATIONSHIP_CONTEXT_BY_KEY,
 } from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
+import { backfillFinancialPersonAssignments } from '../../../apps/api/src/migrations/1745645100149-FinancialPersonAssignmentBackfill'
 import { CdrAppointmentType } from '../../../apps/api/src/entities/CdrAppointmentType'
 import { CdrIngestionRun } from '../../../apps/api/src/entities/CdrIngestionRun'
 import { CdrInvoice } from '../../../apps/api/src/entities/CdrInvoice'
@@ -262,6 +263,12 @@ export async function seedForecastWorld(label: string, now: Date): Promise<Forec
     'admin',
     true,
   )
+  const backfillRunner = AppDataSource.createQueryRunner()
+  try {
+    await backfillFinancialPersonAssignments(backfillRunner)
+  } finally {
+    await backfillRunner.release()
+  }
 
   return {
     practiceA: a.org,

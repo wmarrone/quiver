@@ -2,7 +2,9 @@ import {
   FEATURES,
   FEATURE_KEYS,
   formatMembershipRoleLabel,
+  orgUsesAssignmentPracticePortfolio,
   orgUsesNonclinicalGrants,
+  requiresPersonAssignment,
   roleKeysForUser,
   type AccessVisibilityPlainReason,
   type FeatureDenyReason,
@@ -67,13 +69,10 @@ function formatScopeLabel(allPractices: boolean, practices: readonly NamedSlugRe
 function plainReasonForDecision(args: {
   granted: boolean
   reason?: FeatureDenyReason
-  isRegularNetwork: boolean
-  isNetworkAssigned: boolean
+  personAssigned: boolean
 }): AccessVisibilityPlainReason {
   if (args.granted) {
-    return args.isRegularNetwork && args.isNetworkAssigned
-      ? 'granted by assignment'
-      : 'granted by role'
+    return args.personAssigned ? 'granted by assignment' : 'granted by role'
   }
   switch (args.reason) {
     case 'practice-not-assigned':
@@ -86,9 +85,7 @@ function plainReasonForDecision(args: {
       return 'not applicable to this org type'
     case 'not-granted':
     default:
-      return args.isRegularNetwork && args.isNetworkAssigned
-        ? 'role not eligible'
-        : 'not granted to the role'
+      return args.personAssigned ? 'role not eligible' : 'not granted to the role'
   }
 }
 
@@ -160,6 +157,7 @@ export async function getUserAccessReport(
       m.isProvider,
     )
     const regularNetwork = isRegularNetworkOrg(org)
+    const portfolio = orgUsesAssignmentPracticePortfolio(org.type)
     const hatPrincipal = buildPrincipalForMembership(user, org, m, {
       canAccessPhi: opts?.canAccessPhi ?? true,
     })
@@ -167,8 +165,8 @@ export async function getUserAccessReport(
     const [resolved, grantDisplay, activeAssignments, scope] = await Promise.all([
       resolveEffectiveFeatures(dataSource, hatPrincipal),
       loadGrantDisplay(dataSource, user.id, org.id),
-      regularNetwork ? loadActiveFeatureAssignments(dataSource, user.id, org.id) : null,
-      regularNetwork ? resolveOpsScope(dataSource, org.id) : null,
+      loadActiveFeatureAssignments(dataSource, user.id, org.id),
+      portfolio ? resolveOpsScope(dataSource, org.id) : null,
     ])
 
     let operatingUnits: NamedSlugRef[] = []
@@ -209,7 +207,9 @@ export async function getUserAccessReport(
     const features: UserAccessFeatureEntry[] = []
     for (const def of FEATURES) {
       const key = def.key
-      const netAssigned = isNetworkAssignedCatalogFeature(key)
+      const personAssigned =
+        requiresPersonAssignment(key, org.type, org.isPracticeGroup) ||
+        (regularNetwork && isNetworkAssignedCatalogFeature(key))
       const decision = resolved.decisions?.[key] ?? {
         granted: false,
         reason: 'not-granted' as const,
@@ -224,14 +224,13 @@ export async function getUserAccessReport(
           plainReason: plainReasonForDecision({
             granted: false,
             reason: decision.reason,
-            isRegularNetwork: regularNetwork,
-            isNetworkAssigned: netAssigned,
+            personAssigned,
           }),
         })
         continue
       }
 
-      if (regularNetwork && netAssigned) {
+      if (personAssigned) {
         const entry = activeAssignments?.get(key)
         const assignedPractices: NamedSlugRef[] =
           entry == null || entry.assignment.allPractices
@@ -337,7 +336,8 @@ export async function getOrgFeatureHoldersReport(
   }
 
   const regularNetwork = isRegularNetworkOrg(org)
-  const networkPractices: OpsScopeOrg[] = regularNetwork
+  const portfolio = orgUsesAssignmentPracticePortfolio(org.type)
+  const networkPractices: OpsScopeOrg[] = portfolio
     ? ((await resolveOpsScope(dataSource, org.id))?.practices ?? [])
     : []
   const practiceById = new Map(networkPractices.map((p) => [p.id, p]))
@@ -391,7 +391,7 @@ export async function getOrgFeatureHoldersReport(
     string,
     { assignment: UserFeatureAssignment; practiceIds: Set<number> }
   >()
-  if (regularNetwork) {
+  {
     const activeAssignments = await dataSource.getRepository(UserFeatureAssignment).find({
       where: { orgId: org.id, revokedAt: IsNull() },
     })
@@ -448,7 +448,10 @@ export async function getOrgFeatureHoldersReport(
       const decision = resolved.decisions?.[key]
       if (decision == null || !decision.granted) continue
 
-      if (regularNetwork && isNetworkAssignedCatalogFeature(key)) {
+      const personAssigned =
+        requiresPersonAssignment(key, org.type, org.isPracticeGroup) ||
+        (regularNetwork && isNetworkAssignedCatalogFeature(key))
+      if (personAssigned) {
         const entry = assignmentsByUserFeature.get(`${u.id}:${key}`)
         if (entry == null) continue
         const assignedScope = await resolveAssignedPractices(dataSource, memberPrincipal, key)

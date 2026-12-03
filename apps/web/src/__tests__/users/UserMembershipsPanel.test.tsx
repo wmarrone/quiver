@@ -139,6 +139,16 @@ describe('UserMembershipsPanel home-org row', () => {
           eligibleFeatureKeys: ['operational.facilities.manage'],
         }),
       ),
+      http.get(`${testApiBase}/api/users/usr/memberships/pgorg/feature-assignments`, () =>
+        HttpResponse.json({
+          userSlug: 'usr',
+          orgSlug: 'pgorg',
+          orgName: 'PG Group',
+          assignments: [],
+          networkPractices: [{ slug: 'p1', name: 'Practice 1' }],
+          eligibleFeatureKeys: ['financial.dashboard.portfolio'],
+        }),
+      ),
     )
 
     renderPanel()
@@ -149,7 +159,7 @@ describe('UserMembershipsPanel home-org row', () => {
     expect(within(pgRow).getByLabelText('Manager')).toBeInTheDocument()
     expect(within(pgRow).getByLabelText('Provider')).toBeChecked()
     expect(within(pgRow).getByText(/Entire practice group/i)).toBeInTheDocument()
-    expect(within(pgRow).queryByText('Assigned features')).not.toBeInTheDocument()
+    expect(within(pgRow).getByText('Assigned features')).toBeInTheDocument()
 
     const netRow = rows.find((r) => r.textContent?.includes('Plain Network'))!
     expect(within(netRow).getByText('User')).toBeInTheDocument()

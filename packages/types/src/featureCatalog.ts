@@ -1,3 +1,5 @@
+import { ORG_TYPE_BY_KEY } from './orgTypes.js'
+
 /**
  * Customer-facing feature keys and presentation-only feature sets (admin UI grouping).
  * Keys are stable API identifiers; labels are for admin UI and docs.
@@ -188,12 +190,19 @@ export type FeatureDefinition = {
    */
   readonly platformStandalone?: boolean
   /**
-   * When true, regular Network memberships (`org_type = 1`, `is_practice_group = false`)
-   * require an active per-person `user_feature_assignment` under the role ceiling.
+   * When true, the key uses a per-person `user_feature_assignment` under the role ceiling.
    * Only business-family keys may carry this, and never `org-admin.*` keys.
+   * `personAssignment` says which home orgs require the row. Omitted means regular Networks only.
    */
   readonly networkAssigned?: boolean
+  readonly personAssignment?: PersonAssignmentScope
 }
+
+/**
+ * `regular-network`: a row is required only on a regular Network (IWMS).
+ * `all-orgs`: a row is required on every home org type (financial and VCP keys).
+ */
+export type PersonAssignmentScope = 'regular-network' | 'all-orgs'
 
 export const FEATURES: readonly FeatureDefinition[] = [
   {
@@ -226,6 +235,8 @@ export const FEATURES: readonly FeatureDefinition[] = [
     description: 'Value Creation Plan calculator dashboard.',
     navSection: 'vcp',
     platformStandalone: true,
+    networkAssigned: true,
+    personAssignment: 'all-orgs',
   },
   {
     key: 'vcp.planner',
@@ -233,6 +244,8 @@ export const FEATURES: readonly FeatureDefinition[] = [
     description:
       'Create a Value Creation Plan from hydrated clinic actuals (Plans → From clinic actuals).',
     navSection: 'vcp',
+    networkAssigned: true,
+    personAssignment: 'all-orgs',
   },
   {
     key: 'bullseye.viewer',
@@ -253,6 +266,8 @@ export const FEATURES: readonly FeatureDefinition[] = [
     description:
       'Practice month-to-date invoiced, delivered, and collected by location. Also unlocks Operational → Triage worklists when the session may see PHI.',
     navSection: 'dashboard',
+    networkAssigned: true,
+    personAssignment: 'all-orgs',
   },
   {
     key: 'financial.dashboard.portfolio',
@@ -260,6 +275,8 @@ export const FEATURES: readonly FeatureDefinition[] = [
     description:
       'Portfolio month-to-date invoiced, delivered, and collected rollup. Also unlocks Operational → Triage worklists when the session may see PHI.',
     navSection: 'dashboard',
+    networkAssigned: true,
+    personAssignment: 'all-orgs',
   },
   {
     key: 'operational.facilities.manage',
@@ -316,6 +333,38 @@ export const NETWORK_ASSIGNED_FEATURE_KEYS: readonly FeatureKey[] = FEATURES.fil
 
 export function isNetworkAssignedFeature(featureKey: FeatureKey): boolean {
   return NETWORK_ASSIGNED_FEATURE_KEYS.includes(featureKey)
+}
+
+/** Keys that require a per-person row on every home org type. */
+export const ALL_ORGS_PERSON_ASSIGNED_FEATURE_KEYS: readonly FeatureKey[] = FEATURES.filter(
+  (f) => f.personAssignment === 'all-orgs',
+).map((f) => f.key)
+
+export function personAssignmentScope(featureKey: FeatureKey): PersonAssignmentScope | null {
+  const def = FEATURES.find((f) => f.key === featureKey)
+  if (def?.networkAssigned !== true) return null
+  return def.personAssignment ?? 'regular-network'
+}
+
+/**
+ * True when this home org must hold an active `user_feature_assignment` for the key.
+ * IWMS stays regular-Network only. The four financial and VCP keys apply on every org type.
+ */
+export function requiresPersonAssignment(
+  featureKey: FeatureKey,
+  orgType: number,
+  isPracticeGroup: boolean,
+): boolean {
+  const scope = personAssignmentScope(featureKey)
+  if (scope == null) return false
+  if (scope === 'all-orgs') return true
+  const network = ORG_TYPE_BY_KEY.get('network')!.code
+  return orgType === network && isPracticeGroup !== true
+}
+
+/** Regular Networks and practice groups pick child practices. Other hats assign the whole org. */
+export function orgUsesAssignmentPracticePortfolio(orgType: number): boolean {
+  return orgType === ORG_TYPE_BY_KEY.get('network')!.code
 }
 
 /**

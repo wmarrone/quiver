@@ -12,6 +12,7 @@ import {
 import {
   featuresInNavSection,
   isNetworkAssignedFeature,
+  personAssignmentScope,
   navCategoriesForProductFamily,
   navSectionsForFeatureAccess,
   productFamiliesOrdered,
@@ -255,7 +256,8 @@ function FeatureAccessCategoryTable({
                     <TableCell className="bg-background sticky left-0 z-10 text-sm">
                       <div>
                         <span>{f.label}</span>
-                        {isRegularNetwork && isNetworkAssignedFeature(f.key) ? (
+                        {personAssignmentScope(f.key) === 'all-orgs' ||
+                        (isRegularNetwork && isNetworkAssignedFeature(f.key)) ? (
                           <p className="text-muted-foreground text-xs">
                             Eligible roles (per-person assignment)
                           </p>

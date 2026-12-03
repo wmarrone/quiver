@@ -1,4 +1,9 @@
-import { ORG_TYPE_BY_KEY, type FeatureKey } from '@quiver/types'
+import {
+  ORG_TYPE_BY_KEY,
+  orgUsesAssignmentPracticePortfolio,
+  personAssignmentScope,
+  type FeatureKey,
+} from '@quiver/types'
 import { In, IsNull, type DataSource, type EntityManager } from 'typeorm'
 import { UserFeatureAssignment } from '../../entities/UserFeatureAssignment'
 import { UserFeatureAssignmentPractice } from '../../entities/UserFeatureAssignmentPractice'
@@ -74,9 +79,16 @@ export async function resolveNetworkActivePracticeIds(
   return new Set(scope.practices.map((p) => p.id))
 }
 
+function keyUsesPracticePortfolioFilter(principal: Principal, featureKey: FeatureKey): boolean {
+  if (!orgUsesAssignmentPracticePortfolio(principal.orgType)) return false
+  const scope = personAssignmentScope(featureKey)
+  if (scope === 'all-orgs') return true
+  return isRegularNetworkPrincipal(principal) && isNetworkAssignedCatalogFeature(featureKey)
+}
+
 /**
  * Resolves the practice scope granted to a principal for a single feature key.
- * Non-regular-network principals and non-`networkAssigned` features return `unrestricted`.
+ * Hats without a practice portfolio, and keys that are not per-person there, return `unrestricted`.
  */
 export async function resolveAssignedPractices(
   dataSource: DataSource,
@@ -90,42 +102,34 @@ export async function resolveAssignedPractices(
  * Resolves the union of practice scopes granted to a principal across any of `featureKeys`
  * that the principal holds.
  *
- * - Non-regular-Network principals → `{ kind: 'unrestricted' }`.
- * - Any granted key in `featureKeys` that is NOT `networkAssigned` → `{ kind: 'unrestricted' }`.
- * - Any granted `networkAssigned` key with `allPractices = true` → `{ kind: 'unrestricted' }`.
- * - Otherwise, the intersection of the unioned assignment practices with active Network practices.
+ * - A key that does not use practice-portfolio assignment on this hat → `{ kind: 'unrestricted' }`
+ *   when it is the only kind of key in the list, or when mixed with a portfolio-scoped key.
+ * - Any granted portfolio-scoped key with `allPractices = true` → `{ kind: 'unrestricted' }`.
+ * - Otherwise, the intersection of the unioned assignment practices with active practices.
  */
 export async function resolveAssignedPracticesForAny(
   dataSource: DataSource,
   principal: Principal,
   featureKeys: readonly FeatureKey[],
 ): Promise<AssignedPracticeScope> {
-  if (!isRegularNetworkPrincipal(principal)) {
-    return { kind: 'unrestricted' }
-  }
   if (featureKeys.length === 0) {
     return { kind: 'none' }
   }
-  const hasAnyNetworkAssigned = featureKeys.some((k) => isNetworkAssignedCatalogFeature(k))
-  if (!hasAnyNetworkAssigned) {
-    return { kind: 'unrestricted' }
-  }
 
   const resolver = new FeatureAccessResolver(dataSource, principal)
-  const grantedKeys: FeatureKey[] = []
+  const grantedScoped: FeatureKey[] = []
+  let grantedUnscoped = false
   for (const key of featureKeys) {
-    if (await resolver.isRoleEligible(key)) {
-      grantedKeys.push(key)
-    }
+    if (!(await resolver.isRoleEligible(key))) continue
+    if (keyUsesPracticePortfolioFilter(principal, key)) grantedScoped.push(key)
+    else grantedUnscoped = true
   }
-  if (grantedKeys.length === 0) {
-    return { kind: 'none' }
+  if (grantedUnscoped) {
+    return { kind: 'unrestricted' }
   }
-
-  for (const key of grantedKeys) {
-    if (!isNetworkAssignedCatalogFeature(key)) {
-      return { kind: 'unrestricted' }
-    }
+  if (grantedScoped.length === 0) {
+    const anyScoped = featureKeys.some((key) => keyUsesPracticePortfolioFilter(principal, key))
+    return anyScoped ? { kind: 'none' } : { kind: 'unrestricted' }
   }
 
   const assignments = await loadActiveFeatureAssignments(
@@ -134,7 +138,7 @@ export async function resolveAssignedPracticesForAny(
     principal.orgId,
   )
   const unionPracticeIds = new Set<number>()
-  for (const key of grantedKeys) {
+  for (const key of grantedScoped) {
     const entry = assignments.get(key)
     if (entry == null) continue
     if (entry.assignment.allPractices) {

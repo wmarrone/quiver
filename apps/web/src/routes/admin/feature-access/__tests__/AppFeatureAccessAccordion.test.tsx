@@ -32,7 +32,7 @@ describe('AppFeatureAccessAccordion (network-assigned visibility)', () => {
     )
   })
 
-  it('does not show per-person Network copy on non-Network orgs', () => {
+  it('shows per-person copy for financial keys on every org type', () => {
     render(
       <MemoryRouter>
         <AppFeatureAccessAccordion
@@ -45,7 +45,7 @@ describe('AppFeatureAccessAccordion (network-assigned visibility)', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.queryByText('Eligible roles (per-person assignment)')).not.toBeInTheDocument()
+    expect(screen.getAllByText('Eligible roles (per-person assignment)')).toHaveLength(4)
   })
 
   it('shows … while holder counts are loading and never displays 0', () => {

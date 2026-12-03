@@ -9,6 +9,7 @@ import {
   type FeatureKey,
 } from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
+import { backfillFinancialPersonAssignments } from '../../../apps/api/src/migrations/1745645100149-FinancialPersonAssignmentBackfill'
 import { Location } from '../../../apps/api/src/entities/Location'
 import { OrgFeatureGrant } from '../../../apps/api/src/entities/OrgFeatureGrant'
 import {
@@ -174,6 +175,12 @@ describeDb('integration: sticky stakeholder reach', () => {
     const operatorUser = await seedCaller(platform.id, 'operator')
     const investorUser = await seedCaller(investor.id, 'investor')
     investorUserId = investorUser.id
+    const backfillRunner = AppDataSource.createQueryRunner()
+    try {
+      await backfillFinancialPersonAssignments(backfillRunner)
+    } finally {
+      await backfillRunner.release()
+    }
     ;({ app, idTokenSigningKey } = await createIntegrationApp(AppDataSource))
     networkAgent = await login(networkUser.email)
     operatorAgent = await login(operatorUser.email)

@@ -25,7 +25,7 @@ export const FEATURE_ASSIGNMENT_REASON_LABELS: Readonly<
   other: 'Other',
 }
 
-export const FEATURE_ASSIGNMENT_CHANNELS = ['web', 'assistant'] as const
+export const FEATURE_ASSIGNMENT_CHANNELS = ['web', 'assistant', 'system'] as const
 export type FeatureAssignmentChannel = (typeof FEATURE_ASSIGNMENT_CHANNELS)[number]
 
 export const FEATURE_ASSIGNMENT_REVOKE_CHANNELS = ['web', 'assistant', 'system'] as const

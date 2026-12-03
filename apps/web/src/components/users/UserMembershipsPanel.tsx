@@ -17,10 +17,8 @@ import {
   orgUsesNonclinicalGrants,
   orgUsesPracticeRoles,
   ORG_TYPE_BY_CODE,
-  ORG_TYPE_BY_KEY,
 } from '@quiver/types'
 
-const NETWORK_ORG_TYPE_CODE = ORG_TYPE_BY_KEY.get('network')!.code
 import {
   AlertDialog,
   AlertDialogAction,
@@ -167,7 +165,7 @@ function MembershipRoleFlags({
           onChange={(next) => void saveGrant(next)}
         />
       ) : null}
-      {membership.orgType === NETWORK_ORG_TYPE_CODE && !membership.isPracticeGroup && !inactive ? (
+      {!inactive ? (
         <NetworkFeatureAssignmentsSection
           userSlug={userSlug}
           orgSlug={membership.orgSlug}

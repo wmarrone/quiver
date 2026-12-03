@@ -5,7 +5,10 @@ import {
   NETWORK_ASSIGNED_FEATURE_KEYS,
   isNetworkAssignedAllowedKey,
   isNetworkAssignedFeature,
+  orgUsesAssignmentPracticePortfolio,
+  personAssignmentScope,
   productFamilyForFeature,
+  requiresPersonAssignment,
 } from '../index.js'
 import {
   createFeatureAssignmentRequestSchema,
@@ -52,6 +55,28 @@ describe('networkAssigned catalog guard (QVR-176 R1 & AC4)', () => {
     expect(isNetworkAssignedFeature('operational.equipment.manage')).toBe(true)
     expect(isNetworkAssignedFeature('operational.staff.manage')).toBe(true)
     expect(isNetworkAssignedFeature('org-admin.users.manage')).toBe(false)
+    for (const key of [
+      'financial.dashboard.practice',
+      'financial.dashboard.portfolio',
+      'vcp.calculator',
+      'vcp.planner',
+    ] as const) {
+      expect(isNetworkAssignedFeature(key)).toBe(true)
+      expect(personAssignmentScope(key)).toBe('all-orgs')
+      expect(requiresPersonAssignment(key, 2, false)).toBe(true)
+      expect(requiresPersonAssignment(key, 0, false)).toBe(true)
+      expect(requiresPersonAssignment(key, 5, false)).toBe(true)
+      expect(requiresPersonAssignment(key, 7, false)).toBe(true)
+      expect(requiresPersonAssignment(key, 1, true)).toBe(true)
+    }
+    expect(personAssignmentScope('operational.facilities.manage')).toBe('regular-network')
+    expect(requiresPersonAssignment('operational.facilities.manage', 1, false)).toBe(true)
+    expect(requiresPersonAssignment('operational.facilities.manage', 1, true)).toBe(false)
+    expect(requiresPersonAssignment('operational.facilities.manage', 2, false)).toBe(false)
+    expect(requiresPersonAssignment('operational.equipment.manage', 5, false)).toBe(false)
+    expect(orgUsesAssignmentPracticePortfolio(1)).toBe(true)
+    expect(orgUsesAssignmentPracticePortfolio(2)).toBe(false)
+    expect(orgUsesAssignmentPracticePortfolio(0)).toBe(false)
   })
 })
 

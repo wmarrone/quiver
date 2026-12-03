@@ -1,5 +1,11 @@
 import { In, IsNull, type DataSource, type EntityManager } from 'typeorm'
-import { ORG_TYPE_BY_KEY, PLATFORM_ORG_TYPE_CODE, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
+import {
+  ORG_TYPE_BY_KEY,
+  PLATFORM_ORG_TYPE_CODE,
+  RELATIONSHIP_CONTEXT_BY_KEY,
+  personAssignmentScope,
+  type FeatureKey,
+} from '@quiver/types'
 import { Org } from '../../entities/Org'
 import { OrgRelationship } from '../../entities/OrgRelationship'
 import { User } from '../../entities/User'
@@ -279,10 +285,15 @@ export async function revokeActiveFeatureAssignmentsForOrg(
   db: Db,
   orgId: number,
   trigger: FeatureAssignmentPruneTrigger,
+  opts?: { onlyRegularNetworkKeys?: boolean },
 ): Promise<FeatureAssignmentPruneResult> {
-  const active = await db.getRepository(UserFeatureAssignment).find({
+  const loaded = await db.getRepository(UserFeatureAssignment).find({
     where: { orgId, revokedAt: IsNull() },
   })
+  const active =
+    opts?.onlyRegularNetworkKeys === true
+      ? loaded.filter((row) => personAssignmentScope(row.featureKey as FeatureKey) !== 'all-orgs')
+      : loaded
   if (active.length === 0) {
     return { prunedPractices: 0, autoRevokedAssignments: 0, audits: [] }
   }

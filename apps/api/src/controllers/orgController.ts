@@ -580,6 +580,7 @@ export function createOrgController(dataSource: DataSource): {
               manager,
               o.id,
               nextIsPracticeGroup ? 'entered_practice_group' : 'org_type_changed',
+              { onlyRegularNetworkKeys: true },
             )
             txState.assignmentAudits = revoked.audits
           }

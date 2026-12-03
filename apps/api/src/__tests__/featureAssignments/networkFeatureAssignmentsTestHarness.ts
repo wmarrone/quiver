@@ -30,7 +30,11 @@ import { createOpsLicensesRouter } from '../../routes/opsLicenses'
 import { createOrgRelationshipsRouter } from '../../routes/orgRelationships'
 import { createOrgsRouter } from '../../routes/orgs'
 import { createUsersRouter } from '../../routes/users'
+import { createArchimedesRouter } from '../../routes/archimedes'
+import { createCdrRouter } from '../../routes/cdr'
+import { createFinancialDashboardRouter } from '../../routes/financialDashboard'
 import { createVcpRouter } from '../../routes/vcp'
+import { PlatformSettingsService } from '../../services/platformSettings/PlatformSettingsService'
 import { createVendorContractsRouter } from '../../routes/vendorContracts'
 import type { AssistantGrantService } from '../../services/assistant/AssistantGrantService'
 import { MemoryAssistantLimiter } from '../../services/assistant/assistantLimiter'
@@ -104,6 +108,19 @@ export function makeTestApp(getSession: () => SessionState | undefined): Express
     }),
   )
   app.use('/api/vcp', createVcpRouter(AppDataSource))
+  app.use(
+    '/api/financial',
+    createFinancialDashboardRouter(AppDataSource, new PlatformSettingsService(AppDataSource)),
+  )
+  app.use('/api/archimedes', createArchimedesRouter(AppDataSource))
+  app.use(
+    '/api/cdr',
+    createCdrRouter({
+      dataSource: AppDataSource,
+      encryptedFields: stubEncryptedFields,
+      platformSettings: new PlatformSettingsService(AppDataSource),
+    }),
+  )
   return app
 }
 
