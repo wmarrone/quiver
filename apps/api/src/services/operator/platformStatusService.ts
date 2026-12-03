@@ -608,6 +608,7 @@ export async function getPlatformStatus(deps: PlatformStatusDeps): Promise<Platf
     const probe = c.readProbeJson as { list?: string; detail?: string } | null
     noahEsInputs.push({
       orgSlug: org.slug,
+      operatorStatus: c.operatorStatus,
       lastFailureCode: c.lastFailureCode,
       readProbeListStatus: probe?.list ?? null,
       readProbeDetailStatus: probe?.detail ?? null,

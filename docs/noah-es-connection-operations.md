@@ -41,7 +41,7 @@ If HIMSA rejects the platform app credentials, the practice stays unconnected an
 
 ## Harvest
 
-When the practice is connected, full or partial, the page has **Harvest**. It starts one backfill for this practice. The page shows running, succeeded, partial, failed, or interrupted, and counts only. When a capture or an XML document was rejected, the page also shows each reason and how many times it happened. It does not show a patient name, a patient id, or the rejected payload. A failed run also shows why it stopped: the practice was not connected when the grant was read, HIMSA rejected the app credentials, the patient list could not be read, or consecutive patient failures hit the cap. That grant read happens after the harvest is accepted, so a practice that loses its connection shows up as a failed run.
+When the practice is connected, full or partial, the page has **Harvest**. It starts one backfill for this practice. The page shows running, succeeded, partial, stopped, failed, or interrupted, and counts only. When a capture or an XML document was rejected, the page also shows each reason and how many times it happened. It does not show a patient name, a patient id, or the rejected payload. A harvest that stops because the practice was not connected when the grant was read settles as `stopped` (not `failed`) with the stop reason explaining that the practice was not connected. A failed run shows why it stopped: HIMSA rejected the app credentials, the patient list could not be read, or consecutive patient failures hit the cap.
 
 Harvest and a Suno sync for the same practice do not run at the same time. A long backfill makes the scheduled Suno harvest skip that practice with already-running until the backfill finishes. That is intended. There is no separate button to mark a run failed. A deploy or a stale run is closed by the existing ingest shutdown and sweeper.
 
@@ -57,7 +57,7 @@ When the practice is connected, that summary sits in a card at the upper right o
 
 A change usually appears in seconds. It can wait out a deploy, a full harvest, or the 30-minute catch-up. It is not real time. A burst of notices becomes one harvest for that practice. Webhook history lists each notice in the chosen window (24 hours, 7 days, or 30 days) and says what it did in the clinical record: a patient added, a chart refreshed (and whether the match was the Noah id, the chart number, or the name), a measure written, a capture that is not a measure, or a failure. A session counts as first stored from a notice only when the first action Quiver kept for that session came from a notice. A session that harvest stored first does not. Folded notices are not applied one by one. The page lists the burst harvest and its counts instead. The history shows the patient name and links to the Noah chart in Clinical Data Review when that grant is on. It does not show a Noah id. Notices still waiting are counted even when they are older than the window, and they are not in the clinical record yet.
 
-Leaving connected (pending, denied, or revoked) asks NOAH to drop the registration and stops new ingest. It does not delete stored charts, measures, or the notice rows. Removing that data is a separate request.
+Leaving connected (pending, denied, or revoked) asks NOAH to drop the registration and stops new ingest. Before fetching for a notice, the event drain checks that the practice is connected (full or partial), and before writing an action it checks the action's data type against the current saved grant. Queued and newly due notices for a practice that is not connected are closed as `ignored` (`outcome = practice_not_connected`) with no fetches, and action notices for an ungranted data type are closed as `ignored` (`outcome = not_granted`) without writing data. Ignored notices are not shown as failures and do not count toward backlog alarms, and catch-up does not enqueue drain jobs for a practice that is not connected. If an event fetch receives a 403, the drain re-reads the grant once: a 404 or empty grant moves the practice to revoked (writing a system `noah_es.grant.refresh` audit row with `actorUserId: null` and the trigger recorded) and marks queued notices `ignored`, while a partial-grant denial closes the notice quietly as `ignored` (`not_granted`). On Reconnect, previously ignored notices stay ignored; only notices received after reconnect are processed, and the first Refresh grant and harvest pick up anything missed. Leaving connected does not delete stored charts, measures, or the notice rows. Removing that data is a separate request.
 
 ## Deletes, merges, and deprecation
 
@@ -69,7 +69,7 @@ Practice staff with PHI access open Deleted in Noah on the chart and from the pr
 
 ## Platform status findings
 
-Platform status (`/admin/status`) and `get_platform_status` surface these NOAH ES finding codes:
+Platform status (`/admin/status`) and `get_platform_status` surface these NOAH ES finding codes for connected practices only (`revoked`, `denied`, and `pending_approval` practices emit neither finding even if leftover pending events, failure codes, read probes, or subscription states exist):
 
-- `noah_es_failed` (warning) — a practice's NOAH ES connection recorded a failure code, a failed read probe, or a `failed` / `missing` webhook subscription state.
-- `noah_es_event_backlog` (warning) — unprocessed NOAH ES change notices older than 15 minutes.
+- `noah_es_failed` (warning) — a connected practice's NOAH ES connection recorded a failure code, a failed read probe, or a `failed` / `missing` webhook subscription state.
+- `noah_es_event_backlog` (warning) — unprocessed NOAH ES change notices older than 15 minutes for a connected practice.

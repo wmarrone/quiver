@@ -64,6 +64,7 @@ function cleanInput(overrides: Partial<PlatformFindingsInput> = {}): PlatformFin
     noahEs: [
       {
         orgSlug: 'prac1',
+        operatorStatus: 'connected_full',
         lastFailureCode: null,
         readProbeListStatus: 'succeeded',
         readProbeDetailStatus: 'succeeded',
@@ -258,6 +259,7 @@ describe('evaluatePlatformFindings (26 R5 finding codes)', () => {
         noahEs: [
           {
             orgSlug: 'prac1',
+            operatorStatus: 'connected_full',
             lastFailureCode: 'auth_failed',
             readProbeListStatus: 'succeeded',
             readProbeDetailStatus: 'succeeded',
@@ -272,6 +274,7 @@ describe('evaluatePlatformFindings (26 R5 finding codes)', () => {
         noahEs: [
           {
             orgSlug: 'prac1',
+            operatorStatus: 'connected_full',
             lastFailureCode: null,
             readProbeListStatus: 'succeeded',
             readProbeDetailStatus: 'succeeded',
@@ -396,5 +399,29 @@ describe('evaluatePlatformFindings (26 R5 finding codes)', () => {
     )
     const severities = findings.map((f) => f.severity)
     expect(severities).toEqual(['critical', 'warning', 'info'])
+  })
+
+  it('emits neither noah_es_failed nor noah_es_event_backlog for revoked, denied, or pending_approval connections (QVR-218 AC7)', () => {
+    const findings = evaluatePlatformFindings(
+      cleanInput({
+        noahEs: (['revoked', 'denied', 'pending_approval'] as const).map((operatorStatus, idx) => ({
+          orgSlug: `prac-${idx}`,
+          operatorStatus,
+          lastFailureCode: 'client_credentials_rejected',
+          readProbeListStatus: 'failed',
+          readProbeDetailStatus: 'failed',
+          eventSubscriptionState: 'failed',
+          updatedAt: new Date(NOW.getTime() - 60_000),
+          pendingEventCount: 12,
+          oldestPendingEventAt: new Date(
+            NOW.getTime() -
+              (PLATFORM_FINDING_THRESHOLDS.NOAH_ES_EVENT_BACKLOG_MINUTES + 30) * 60_000,
+          ),
+        })),
+      }),
+    )
+    expect(
+      findings.filter((f) => f.code === 'noah_es_failed' || f.code === 'noah_es_event_backlog'),
+    ).toEqual([])
   })
 })
