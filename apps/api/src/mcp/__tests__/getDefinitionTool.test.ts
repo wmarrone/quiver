@@ -129,7 +129,92 @@ describe('executeGetDefinition', () => {
     if (outcome.kind !== 'ok') return
     expect(outcome.body).toEqual({
       ...closeRate,
+      sources: [],
       resolvedInputs: [{ id: 'datapoint.new-patient', kind: 'datapoint', label: 'New patient' }],
+      upstreamSources: [],
+    })
+  })
+
+  it('includes traceable upstreamSources on a KPI when upstream definitions declare Suno bindings', async () => {
+    const sunoCatalog = {
+      definitionVersion: 4,
+      items: [
+        {
+          id: 'rule.testing-appointment',
+          kind: 'rule' as const,
+          version: 1,
+          label: 'Testing appointment',
+          unit: 'none' as const,
+          axis: 'none' as const,
+          plainLanguage: 'Testing appointment.',
+          inputs: [],
+          fields: [],
+          bucketDate: 'visit',
+          completionClock: 'central',
+          grain: 'appointment',
+          effectiveDate: '2026-10-21',
+          reviewStatus: 'as-built' as const,
+          surfaces: ['vcp' as const],
+          sources: [
+            {
+              origin: 'suno' as const,
+              channel: 'dual' as const,
+              area: 'Schedule → Appointment',
+              label: 'Appointment Type',
+              uiContext: 'The Appointment Type dropdown on the Appointment form.',
+              feedKind: 'appointment' as const,
+              csvColumns: ['appointment_type'],
+            },
+          ],
+        },
+        {
+          id: 'vcp.test-kpi',
+          kind: 'kpi' as const,
+          version: 1,
+          label: 'Test KPI',
+          unit: 'count' as const,
+          axis: 'none' as const,
+          plainLanguage: 'Count of testing appointments.',
+          inputs: ['rule.testing-appointment'],
+          fields: [],
+          bucketDate: 'visit',
+          completionClock: 'central',
+          grain: 'appointment',
+          effectiveDate: '2026-10-21',
+          reviewStatus: 'as-built' as const,
+          surfaces: ['vcp' as const],
+          sources: [],
+        },
+      ],
+    }
+
+    const outcome = await executeGetDefinition({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
+      ...base,
+      input: { id: 'vcp.test-kpi' },
+      handle: (req, res) => {
+        stamp(req)
+        respond(sunoCatalog)(req, res)
+      },
+    })
+    expect(outcome.kind).toBe('ok')
+    if (outcome.kind !== 'ok') return
+    expect(outcome.body).toMatchObject({
+      id: 'vcp.test-kpi',
+      resolvedInputs: [
+        { id: 'rule.testing-appointment', kind: 'rule', label: 'Testing appointment' },
+      ],
+      upstreamSources: [
+        {
+          viaIds: ['rule.testing-appointment'],
+          source: {
+            origin: 'suno',
+            area: 'Schedule → Appointment',
+            csvColumns: ['appointment_type'],
+          },
+        },
+      ],
     })
   })
 

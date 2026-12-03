@@ -134,8 +134,21 @@ export function toMapSearchParams(state: MapFilterState): URLSearchParams {
 export function matchesDefinitionSearch(item: DefinitionListItem, rawQuery: string): boolean {
   const query = rawQuery.trim().toLowerCase()
   if (query.length === 0) return false
+  const sourcesText = (item.sources ?? [])
+    .map((s) =>
+      [
+        s.area,
+        s.label,
+        s.uiContext ?? '',
+        s.feedKind ?? '',
+        ...(s.csvColumns ?? []),
+        ...(s.apiFields ?? []),
+        s.note ?? '',
+      ].join(' '),
+    )
+    .join(' ')
   const haystack =
-    `${item.label} ${item.id} ${item.plainLanguage} ${item.fields.join(' ')}`.toLowerCase()
+    `${item.label} ${item.id} ${item.plainLanguage} ${item.fields.join(' ')} ${sourcesText}`.toLowerCase()
   return haystack.includes(query)
 }
 

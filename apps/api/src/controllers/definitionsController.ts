@@ -47,6 +47,7 @@ function toListItem(entry: (typeof DEFINITIONS)[number]): DefinitionListItem {
     surfaces: definitionSurfaces(entry.id),
     helpTitle: help?.title ?? null,
     helpText: help?.text ?? null,
+    sources: [...entry.sources],
     ...(entry.kind === 'kpi' ? { kpi: kpiMeta(entry.id) } : {}),
   }
 }

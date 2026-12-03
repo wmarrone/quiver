@@ -73,6 +73,17 @@ const sampleResponse: DefinitionsListResponse = {
       effectiveDate: '2026-10-21',
       reviewStatus: 'as-built',
       surfaces: ['vcp', 'financial'],
+      sources: [
+        {
+          origin: 'suno',
+          channel: 'nightly-csv',
+          area: 'Sales → Line Items',
+          label: 'Line Discarded Flag',
+          uiContext: 'A line item row in the Line Items table inside a Suno Invoice.',
+          feedKind: 'line_item',
+          csvColumns: ['item_discarded_at'],
+        },
+      ],
     },
     {
       id: 'datapoint.haid-sale',
@@ -137,14 +148,14 @@ const sampleResponse: DefinitionsListResponse = {
 }
 
 describe('definitionsCsv', () => {
-  it('serializes UTF-8 BOM CSV with exact 22 Behavior 9 headers, all rows, direct dependents, downstreamKpiCount, and focusSets', () => {
+  it('serializes UTF-8 BOM CSV with exact 23 headers including sources, all rows, direct dependents, downstreamKpiCount, and focusSets', () => {
     const csv = definitionsToCsv(sampleResponse)
     expect(csv.startsWith('\uFEFF')).toBe(true)
     expect(csv.includes('\r\n')).toBe(true)
 
     const rows = parseCsvRows(csv)
     expect(rows[0]).toEqual([...DEFINITIONS_CSV_COLUMNS])
-    expect(rows[0]).toHaveLength(22)
+    expect(rows[0]).toHaveLength(23)
     expect(rows).toHaveLength(1 + sampleResponse.items.length)
 
     const col = (name: (typeof DEFINITIONS_CSV_COLUMNS)[number]) =>
@@ -156,6 +167,9 @@ describe('definitionsCsv', () => {
     expect(ruleRow[col('dependents')]).toBe('datapoint.haid-sale')
     expect(ruleRow[col('downstreamKpiCount')]).toBe('1')
     expect(ruleRow[col('focusSets')]).toBe('')
+    expect(ruleRow[col('sources')]).toBe(
+      'Suno (nightly-csv): Sales → Line Items / Line Discarded Flag [line_item: item_discarded_at]',
+    )
 
     const kpiRow = rows[3]!
     expect(kpiRow[col('id')]).toBe('vcp.close-rate')

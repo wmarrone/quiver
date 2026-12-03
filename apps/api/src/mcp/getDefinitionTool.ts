@@ -1,3 +1,4 @@
+import { buildDefinitionGraph } from '@quiver/definitions'
 import { getDefinitionInputSchema } from '@quiver/types'
 import { readDefinitionsCatalog } from './definitionsCatalog'
 import type { McpToolContext, McpToolOutcome } from './mcpToolContract'
@@ -29,9 +30,10 @@ export async function executeGetDefinition(options: McpToolContext): Promise<Mcp
     if (source == null) return { kind: 'invalid', detail: GET_DEFINITION_UNREADABLE }
     resolvedInputs.push({ id: source.id, kind: source.kind, label: source.label })
   }
+  const upstreamSources = buildDefinitionGraph(catalog.items).upstreamSourcesOf(item.id)
   return {
     kind: 'ok',
     principal: catalog.principal,
-    body: { ...item, resolvedInputs },
+    body: { ...item, resolvedInputs, upstreamSources },
   }
 }

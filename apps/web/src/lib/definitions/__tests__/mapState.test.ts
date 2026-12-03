@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_MAP_FILTER_STATE,
   computeMapView,
+  matchesDefinitionSearch,
   parseMapSearchParams,
   toMapSearchParams,
   type MapFilterState,
@@ -237,5 +238,28 @@ describe('mapState', () => {
     expect(view.activeFocusSet?.id).toBe('performance-4-5')
     expect(view.isEmptyFocusSet).toBe(true)
     expect(view.visibleItems).toHaveLength(0)
+  })
+
+  it('matches Suno source provenance columns, areas, and API fields in search', () => {
+    const withSource = {
+      ...sampleResponse.items[1]!,
+      sources: [
+        {
+          origin: 'suno' as const,
+          channel: 'dual' as const,
+          area: 'Sales → Line Items',
+          label: 'Delivered Date',
+          uiContext: 'The Delivered Date input on a hearing-aid line item.',
+          feedKind: 'line_item' as const,
+          csvColumns: ['item_delivered_at'],
+          apiFields: ['GET /v1/sale-items/ → delivered_at'],
+        },
+      ],
+    }
+
+    expect(matchesDefinitionSearch(withSource, 'item_delivered_at')).toBe(true)
+    expect(matchesDefinitionSearch(withSource, 'Sales → Line Items')).toBe(true)
+    expect(matchesDefinitionSearch(withSource, 'delivered_at')).toBe(true)
+    expect(matchesDefinitionSearch(withSource, 'nonexistent_column')).toBe(false)
   })
 })
