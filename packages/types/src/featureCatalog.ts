@@ -17,6 +17,7 @@ export const FEATURE_KEYS = [
   'financial.dashboard.portfolio',
   'operational.facilities.manage',
   'operational.equipment.manage',
+  'operational.staff.manage',
   'guest-workflow-access',
   'marketing.support_lists',
 ] as const
@@ -62,6 +63,7 @@ export type NavSectionKey =
   | 'dashboard'
   | 'facilities'
   | 'equipment'
+  | 'staff'
   | 'bullseye'
   | 'workflows'
   | 'docs'
@@ -98,6 +100,7 @@ export const NAV_SECTIONS: readonly NavSectionDefinition[] = [
   { key: 'dashboard', category: 'financial', label: 'Dashboard', sortOrder: 30 },
   { key: 'facilities', category: 'operational', label: 'Facilities', sortOrder: 10 },
   { key: 'equipment', category: 'operational', label: 'Equipment', sortOrder: 20 },
+  { key: 'staff', category: 'operational', label: 'Staff', sortOrder: 25 },
   { key: 'marketing', category: 'operational', label: 'Marketing', sortOrder: 30 },
   { key: 'bullseye', category: 'clinical', label: 'Bullseye', sortOrder: 10 },
   { key: 'clinical-data', category: 'clinical', label: 'Clinical data', sortOrder: 20 },
@@ -153,8 +156,12 @@ export const FEATURE_SETS: readonly FeatureSetDefinition[] = [
   {
     key: 'operational',
     label: 'Operational',
-    description: 'Facilities and equipment tracking for practice locations.',
-    features: ['operational.facilities.manage', 'operational.equipment.manage'],
+    description: 'Facilities, equipment, and staff licensure tracking for practices.',
+    features: [
+      'operational.facilities.manage',
+      'operational.equipment.manage',
+      'operational.staff.manage',
+    ],
   },
   {
     key: 'workflows',
@@ -267,6 +274,13 @@ export const FEATURES: readonly FeatureDefinition[] = [
     description:
       'Track audiology and related equipment, including financial history, calibration, and certification.',
     navSection: 'equipment',
+    networkAssigned: true,
+  },
+  {
+    key: 'operational.staff.manage',
+    label: 'Staff & licensure',
+    description: 'Manage provider state licenses, renewals, and NPIs.',
+    navSection: 'staff',
     networkAssigned: true,
   },
   {

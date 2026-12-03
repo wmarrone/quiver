@@ -450,5 +450,11 @@ export const integrationShardSplit: IntegrationShardSplit = {
       ms: 2000,
       shard: 2,
     },
+    // QVR-152 staff licensure & renewals integration tests (shard 2).
+    { path: 'tests/integration/staff/staffAuditAndNpi.test.ts', ms: 2000, shard: 2 },
+    { path: 'tests/integration/staff/staffAuthzDenials.test.ts', ms: 2000, shard: 2 },
+    { path: 'tests/integration/staff/staffDocuments.test.ts', ms: 2500, shard: 2 },
+    { path: 'tests/integration/staff/staffLicensesCrud.test.ts', ms: 2500, shard: 2 },
+    { path: 'tests/integration/staff/staffMigrations.test.ts', ms: 1500, shard: 2 },
   ],
 }

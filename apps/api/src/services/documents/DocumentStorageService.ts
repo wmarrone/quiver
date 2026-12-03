@@ -5,6 +5,8 @@ import {
   HeadObjectCommand,
   ListObjectVersionsCommand,
 } from '@aws-sdk/client-s3'
+import { Readable } from 'node:stream'
+import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import type { DocumentHostTypeKey, DocumentTypeKey } from '@quiver/types'
@@ -70,10 +72,18 @@ export type PresignedPost = {
   fields: Record<string, string>
 }
 
-export type GetObjectBytesResult = {
-  bytes: Uint8Array
-  contentType: string | null
+export type OpenObjectReadResult = {
+  body: Readable
   contentLength: number | null
+}
+
+function toNodeReadable(body: unknown): Readable | null {
+  if (body == null) return null
+  if (body instanceof Readable) return body
+  if (typeof (body as { getReader?: unknown }).getReader === 'function') {
+    return Readable.fromWeb(body as WebReadableStream)
+  }
+  return null
 }
 
 function isS3NotFound(err: unknown): boolean {
@@ -239,13 +249,14 @@ export class DocumentStorageService {
   }
 
   /**
-   * Server-side GET for view/download. Prefer this over sending a presigned GET
-   * URL to the browser — those URLs are bearer tokens for their TTL.
+   * Server-side read for view/download. The caller pipes `body` and must destroy
+   * it. Prefer this over sending a presigned GET URL to the browser — those URLs
+   * are bearer tokens for their TTL.
    */
-  async getObjectBytes(
+  async openObjectRead(
     storageKey: string,
     versionId?: string | null,
-  ): Promise<GetObjectBytesResult | null> {
+  ): Promise<OpenObjectReadResult | null> {
     try {
       const out = await this.s3.send(
         new GetObjectCommand({
@@ -254,19 +265,11 @@ export class DocumentStorageService {
           ...(versionId != null && versionId.length > 0 ? { VersionId: versionId } : {}),
         }),
       )
-      if (out.Body == null) {
-        return null
-      }
-      const bytes = await out.Body.transformToByteArray()
-      return {
-        bytes,
-        contentType: out.ContentType ?? null,
-        contentLength: out.ContentLength ?? bytes.byteLength,
-      }
+      const body = toNodeReadable(out.Body)
+      if (body == null) return null
+      return { body, contentLength: out.ContentLength ?? null }
     } catch (err: unknown) {
-      if (isS3NotFound(err)) {
-        return null
-      }
+      if (isS3NotFound(err)) return null
       throw err
     }
   }

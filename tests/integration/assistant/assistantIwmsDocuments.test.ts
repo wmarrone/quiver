@@ -177,7 +177,7 @@ describeDb('integration: assistant IWMS documents', () => {
         etag: null,
       }),
       getObjectPrefix: async () => null,
-      getObjectBytes: async () => null,
+      openObjectRead: async () => null,
     } as unknown as DocumentStorageService
     const started = await createIntegrationApp(AppDataSource, { documentStorage })
     app = started.app

@@ -1,8 +1,5 @@
 import { Link } from 'react-router-dom'
-import {
-  resolveActiveReferralHoldState,
-  type CareVisitWorkspaceResponse,
-} from '@quiver/types'
+import { resolveActiveReferralHoldState, type CareVisitWorkspaceResponse } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { useCdrPatient } from '@/hooks/useCdrPatients'
 import { liveCdrPatientDetail } from '@/lib/clinicalReview/liveCdrPatientDetail'

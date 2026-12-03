@@ -123,6 +123,7 @@ describe('slug remap on MySQL', () => {
       'sage_export_allowlist_entry.slug',
       'sage_export_publish.slug',
       'scheduled_work_item.slug',
+      'staff_license.slug',
       'user.slug',
       'user_feature_assignment.slug',
       'vcp_plan.slug',

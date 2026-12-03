@@ -42,4 +42,28 @@ describe('IWMS write catalog helpers', () => {
       'The arguments were rejected.',
     )
   })
+
+  it('rejects hostType=staff in IWMS_WRITES.document.create schema (QVR-152-UNIT-07)', () => {
+    const res = IWMS_WRITES.document.create.schema.safeParse({
+      hostType: 'staff',
+      hostSlug: 'uAb12',
+      documentType: 'license',
+      title: 'License Copy',
+      fileName: 'license.pdf',
+      contentType: 'application/pdf',
+      byteSize: 1024,
+    })
+    expect(res.success).toBe(false)
+
+    const allowed = IWMS_WRITES.document.create.schema.safeParse({
+      hostType: 'location',
+      hostSlug: 'loc1',
+      documentType: 'license',
+      title: 'Clinic Permit',
+      fileName: 'permit.pdf',
+      contentType: 'application/pdf',
+      byteSize: 1024,
+    })
+    expect(allowed.success).toBe(true)
+  })
 })

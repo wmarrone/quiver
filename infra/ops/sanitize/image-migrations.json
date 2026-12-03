@@ -1,5 +1,5 @@
 {
-  "head": "1745645100146",
+  "head": "1745645100148",
   "names": [
     "AddOrgScopedSecretCiphertext1745645100073",
     "AssistantDeactivateToken1745645100132",
@@ -107,6 +107,7 @@
     "OperatingUnitOrgCodeUnique1745645100066",
     "OperationalFeatures1745645100018",
     "OperationalMoneyToCents1745645100061",
+    "OperationalStaffManageFeature1745645100148",
     "OperatorAgentPlatformTables1745645100142",
     "OpsNetworkScopeAppliesToPractices1745645100052",
     "OrgEhrConnectionAutoSync1745645100077",
@@ -145,6 +146,7 @@
     "ScheduledWorkItem1745645100099",
     "ScheduledWorkItemResultCounts1745645100100",
     "SoftDeleteEdgesOfDeactivatedOrgs1745645100133",
+    "StaffLicensureAndProfile1745645100147",
     "UserEmailNullableProvisioningStatus1745645100050",
     "UserFeatureAssignments1745645100140",
     "UserIsProvider1745644800003",

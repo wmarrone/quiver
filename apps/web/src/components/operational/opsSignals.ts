@@ -10,19 +10,27 @@ import { formatDate } from '@/lib/format'
 import type {
   BillingFrequencyKey,
   EquipmentResponse,
+  LicenseSignalSeverity,
   LocationResponse,
   OpsLicenseResponse,
   VendorContractResponse,
 } from '@quiver/types'
+import {
+  daysUntilIsoDate,
+  LICENSE_CRITICAL_DAYS,
+  LICENSE_INFO_DAYS,
+  LICENSE_WARNING_DAYS,
+  severityForLicenseDays,
+} from '@quiver/types'
 
 /** Overdue or due within this many days → critical. */
-export const CRITICAL_DAYS = 14
+export const CRITICAL_DAYS = LICENSE_CRITICAL_DAYS
 /** Due within this many days (and not critical) → warning. */
-export const WARNING_DAYS = 30
+export const WARNING_DAYS = LICENSE_WARNING_DAYS
 /** Due within this many days (and not warning) → info. */
-export const INFO_DAYS = 90
+export const INFO_DAYS = LICENSE_INFO_DAYS
 
-export type Severity = 'critical' | 'warning' | 'info'
+export type Severity = LicenseSignalSeverity
 
 export type AttentionKind = 'license' | 'contract' | 'notice' | 'calibration' | 'warranty' | 'gap'
 
@@ -99,19 +107,11 @@ const SEVERITY_RANK: Record<Severity, number> = {
 
 /** Calendar days from today (UTC date) until the ISO date string. Negative = overdue. */
 export function daysUntil(iso: string | null | undefined, now: Date = new Date()): number | null {
-  if (iso == null || iso.length === 0) return null
-  const due = parseIsoDateOnly(iso)
-  if (due == null) return null
-  const today = startOfUtcDay(now)
-  return Math.round((due.getTime() - today.getTime()) / 86_400_000)
+  return daysUntilIsoDate(iso, now)
 }
 
 export function severityForDays(days: number | null): Severity | null {
-  if (days == null) return null
-  if (days <= CRITICAL_DAYS) return 'critical'
-  if (days <= WARNING_DAYS) return 'warning'
-  if (days <= INFO_DAYS) return 'info'
-  return null
+  return severityForLicenseDays(days)
 }
 
 export function formatDueLabel(days: number | null, dueDate: string | null = null): string {

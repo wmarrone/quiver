@@ -62,6 +62,7 @@ export type {
   VendorContractListQuery,
 } from './vendorContracts.js'
 export type { OpsLicensesApi, OpsLicenseGetQuery, OpsLicenseListQuery } from './opsLicenses.js'
+export type { StaffApi, StaffIncludeDeactivatedQuery } from './staff.js'
 export type { OpsScopeApi } from './opsScope.js'
 export type {
   OperationalImportApi,

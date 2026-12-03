@@ -61,7 +61,7 @@ const documentStorage = {
   presignPost: async () => ({ url: 'https://documents.test/post', fields: { key: 'k' } }),
   presignGet: async () => 'https://documents.test/get',
   headObject: async () => ({ exists: false, contentLength: null, contentType: null }),
-  getObjectBytes: async () => null,
+  openObjectRead: async () => null,
 } as NonNullable<CreateAppOptions['documentStorage']>
 
 const PORTFOLIO_PATHS = [

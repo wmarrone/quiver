@@ -140,8 +140,7 @@ function buildHarness(opts: HarnessOptions = {}) {
     visitSlug: VISIT_SLUG,
     visitAnchorAt: new Date('2026-11-30T15:00:00.000Z'),
     visitDate: '2026-11-30',
-    appointmentTypeKey:
-      opts.appointmentTypeKey === undefined ? 'testing' : opts.appointmentTypeKey,
+    appointmentTypeKey: opts.appointmentTypeKey === undefined ? 'testing' : opts.appointmentTypeKey,
     appointmentTypeName:
       opts.appointmentTypeName === undefined ? 'Hearing Evaluation' : opts.appointmentTypeName,
   }
@@ -158,7 +157,11 @@ function buildHarness(opts: HarnessOptions = {}) {
       truncated: opts.priorHoldsTruncated ?? false,
     })),
     upsertSectionAtomic: vi.fn(async (params, beforeCommit) => {
-      if (params.orgId !== ORG_ID || params.patientSlug !== PATIENT_SLUG || params.visitSlug !== VISIT_SLUG) {
+      if (
+        params.orgId !== ORG_ID ||
+        params.patientSlug !== PATIENT_SLUG ||
+        params.visitSlug !== VISIT_SLUG
+      ) {
         return { kind: 'not_found' as const }
       }
       const key = params.sectionKey as CareVisitWorkspaceSectionKey
@@ -170,7 +173,12 @@ function buildHarness(opts: HarnessOptions = {}) {
       await beforeCommit({ workspaceId: 777, workspaceSlug: WORKSPACE_SLUG, version: nextVer })
       if (storedRow == null) storedRow = emptyRow()
       storedRow.sections[key] = { raw: params.payload, version: nextVer }
-      return { kind: 'ok' as const, workspaceId: 777, workspaceSlug: WORKSPACE_SLUG, version: nextVer }
+      return {
+        kind: 'ok' as const,
+        workspaceId: 777,
+        workspaceSlug: WORKSPACE_SLUG,
+        version: nextVer,
+      }
     }),
   }
 
@@ -243,13 +251,21 @@ describe('care visit workspace routes (QVR-268)', () => {
     it('returns 401 unauthenticated, 403 for bullseye.viewer-only, 403 without feature, and 403 when canAccessPhi is false', async () => {
       const unauth = buildHarness({ principal: null })
       expect(
-        (await request(unauth.app).get(`/api/cdr/patients/${PATIENT_SLUG}/visits/${VISIT_SLUG}/workspace`)).status,
+        (
+          await request(unauth.app).get(
+            `/api/cdr/patients/${PATIENT_SLUG}/visits/${VISIT_SLUG}/workspace`,
+          )
+        ).status,
       ).toBe(401)
 
       grant(['bullseye.viewer'])
       const bullseyeOnly = buildHarness()
       expect(
-        (await request(bullseyeOnly.app).get(`/api/cdr/patients/${PATIENT_SLUG}/visits/${VISIT_SLUG}/workspace`)).status,
+        (
+          await request(bullseyeOnly.app).get(
+            `/api/cdr/patients/${PATIENT_SLUG}/visits/${VISIT_SLUG}/workspace`,
+          )
+        ).status,
       ).toBe(403)
       expect(
         (
@@ -262,13 +278,21 @@ describe('care visit workspace routes (QVR-268)', () => {
       grant([])
       const noFeature = buildHarness()
       expect(
-        (await request(noFeature.app).get(`/api/cdr/patients/${PATIENT_SLUG}/visits/${VISIT_SLUG}/workspace`)).status,
+        (
+          await request(noFeature.app).get(
+            `/api/cdr/patients/${PATIENT_SLUG}/visits/${VISIT_SLUG}/workspace`,
+          )
+        ).status,
       ).toBe(403)
 
       grant(['cdr.clinical-review.read'])
       const noPhi = buildHarness({ principal: makePrincipal({ canAccessPhi: false }) })
       expect(
-        (await request(noPhi.app).get(`/api/cdr/patients/${PATIENT_SLUG}/visits/${VISIT_SLUG}/workspace`)).status,
+        (
+          await request(noPhi.app).get(
+            `/api/cdr/patients/${PATIENT_SLUG}/visits/${VISIT_SLUG}/workspace`,
+          )
+        ).status,
       ).toBe(403)
       expect(noPhi.store.resolveLiveVisit).not.toHaveBeenCalled()
     })
@@ -492,9 +516,10 @@ describe('care visit workspace routes (QVR-268)', () => {
       ]
       for (const f of files) {
         const content = readFileSync(f, 'utf8')
-        expect(content, `${relative(REPO_ROOT, f)} must not import @quiver/api-client`).not.toContain(
-          '@quiver/api-client',
-        )
+        expect(
+          content,
+          `${relative(REPO_ROOT, f)} must not import @quiver/api-client`,
+        ).not.toContain('@quiver/api-client')
       }
       const providerSrc = readFileSync(
         join(REPO_ROOT, 'apps/web/src/features/presenter/PresenterProvider.tsx'),

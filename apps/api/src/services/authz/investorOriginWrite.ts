@@ -1,6 +1,11 @@
 import type { Response } from 'express'
 import { ORG_TYPE_BY_KEY } from '@quiver/types'
-import { PROBLEM_TYPES, sendProblem } from '../../middleware/problemJson'
+import {
+  PROBLEM_TYPES,
+  problemResult,
+  sendProblemResult,
+  type ProblemResult,
+} from '../../middleware/problemJson'
 import type { Principal } from '../../types/principal'
 import { isOperator } from './operatorAccess'
 
@@ -26,9 +31,15 @@ export function investorOriginWriteAllowed(principal: Principal): boolean {
   )
 }
 
+export function investorOriginReadOnlyProblem(principal: Principal): ProblemResult | null {
+  if (investorOriginWriteAllowed(principal)) return null
+  return problemResult(403, PROBLEM_TYPES.crossOrgDenied, WRITE_DENIED.title, WRITE_DENIED.detail)
+}
+
 export function assertInvestorOriginReadOnly(principal: Principal, res: Response): boolean {
-  if (investorOriginWriteAllowed(principal)) return true
-  sendProblem(res, 403, PROBLEM_TYPES.crossOrgDenied, WRITE_DENIED.title, WRITE_DENIED.detail)
+  const denied = investorOriginReadOnlyProblem(principal)
+  if (denied == null) return true
+  sendProblemResult(res, denied)
   return false
 }
 
@@ -44,9 +55,15 @@ export function stakeholderSubtreeWriteAllowed(principal: Principal): boolean {
   )
 }
 
+export function stakeholderSubtreeReadOnlyProblem(principal: Principal): ProblemResult | null {
+  if (stakeholderSubtreeWriteAllowed(principal)) return null
+  return problemResult(403, PROBLEM_TYPES.crossOrgDenied, WRITE_DENIED.title, WRITE_DENIED.detail)
+}
+
 export function assertStakeholderSubtreeReadOnly(principal: Principal, res: Response): boolean {
-  if (stakeholderSubtreeWriteAllowed(principal)) return true
-  sendProblem(res, 403, PROBLEM_TYPES.crossOrgDenied, WRITE_DENIED.title, WRITE_DENIED.detail)
+  const denied = stakeholderSubtreeReadOnlyProblem(principal)
+  if (denied == null) return true
+  sendProblemResult(res, denied)
   return false
 }
 
