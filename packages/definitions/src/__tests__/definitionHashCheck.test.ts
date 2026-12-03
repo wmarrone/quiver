@@ -138,9 +138,18 @@ describe('computation fingerprint', () => {
       effectiveDate: '2099-01-01',
       fields: ['ignored'],
       dependents: ['ignored'],
+      sources: [
+        {
+          origin: 'quiver-config' as const,
+          channel: 'quiver-native' as const,
+          area: 'Ignored',
+          label: 'Ignored',
+        },
+      ],
       version: 99,
     }))
     expect(computationFingerprintFrom(rewritten)).toBe(computationFingerprint())
+    expect(DEFINITION_VERSION).toBe(4)
   })
 
   it('changes when a computation field changes', () => {
