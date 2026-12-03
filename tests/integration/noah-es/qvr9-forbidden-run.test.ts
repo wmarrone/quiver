@@ -7,7 +7,10 @@ import { NoahEsEvent } from '@api-src/entities/NoahEsEvent'
 import { Org } from '@api-src/entities/Org'
 import { resetIngestRunRegistryForTests } from '@api-src/services/cdr/ingestRunRegistry'
 import { NOAH_ES_EVENT_DRAIN_SOURCE_REF } from '@api-src/services/noahEs/noahEsEventConstants'
-import { runNoahEsEventPass } from '@api-src/services/noahEs/noahEsEventDrain'
+import {
+  runNoahEsEventPass,
+  type NoahEsEventGrantPort,
+} from '@api-src/services/noahEs/noahEsEventDrain'
 import { describeDb } from '../setup'
 
 const API = 'https://api.qa.eu.noah-es.com'
@@ -23,6 +26,17 @@ async function makeOrg(): Promise<Org> {
   org.ehrSystem = 1
   org.ehrPracticeId = generateSlug()
   return AppDataSource.getRepository(Org).save(org)
+}
+
+function connectedGrant(): NoahEsEventGrantPort {
+  return {
+    readGrantForHarvest: async () => undefined,
+    readSavedGrant: async () => ({
+      connected: true,
+      operatorStatus: 'connected_full',
+      grantedDataTypeCodes: [1],
+    }),
+  }
 }
 
 describeDb('NOAH ES forbidden run status', () => {
@@ -56,7 +70,7 @@ describeDb('NOAH ES forbidden run status', () => {
       settings: { claimBatch: 25, collapseThreshold: 200, eventCap: 2, collapseCap: 1 },
       api: { fetchEventResource: async () => ({ kind: 'forbidden' as const }) },
       harvest: { persistPatient: vi.fn(), runCollapse: vi.fn(async () => 'succeeded' as const) },
-      connections: { readGrantForHarvest: async () => undefined },
+      connections: connectedGrant(),
       now: () => WHEN,
     })
     expect(result.outcome).toBe('forbidden_breaker')

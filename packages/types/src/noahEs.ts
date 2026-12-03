@@ -107,7 +107,7 @@ export type NoahEsEventIngestSummary = {
   oldestPendingAgeSeconds: number | null
 }
 
-/** Why a harvest finished `failed`. Absent on a run that completed or is still going. */
+/** Why a harvest stopped early (`stopped` or `failed`). Absent on a run that completed or is still going. */
 export type NoahEsHarvestStopReason =
   | 'not_connected'
   | 'credentials_rejected'
@@ -299,7 +299,7 @@ export function noahEsActivityEffectLabel(
 
 /** Operator harvest card. Statuses match `cdr_ingestion_run`. */
 export type NoahEsHarvestRunSummary = {
-  status: 'running' | 'succeeded' | 'partial' | 'failed' | 'interrupted'
+  status: 'running' | 'succeeded' | 'partial' | 'stopped' | 'failed' | 'interrupted'
   patientsSeen: number
   patientsFailed: number
   actionsCaptured: number

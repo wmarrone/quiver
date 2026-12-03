@@ -1,6 +1,7 @@
 import {
   PLATFORM_FINDING_CATALOG,
   PLATFORM_FINDING_THRESHOLDS,
+  type NoahEsOperatorStatus,
   type PlatformFinding,
   type PlatformFindingCode,
   type PlatformFindingSeverity,
@@ -17,8 +18,15 @@ export type EhrConnectionFindingInput = {
   effectiveIntervalMinutes: number
 }
 
+const NOAH_ES_QUIET_STATUSES = new Set<NoahEsOperatorStatus>([
+  'revoked',
+  'denied',
+  'pending_approval',
+])
+
 export type NoahEsFindingInput = {
   orgSlug: string
+  operatorStatus: NoahEsOperatorStatus
   lastFailureCode: string | null
   readProbeListStatus: string | null
   readProbeDetailStatus: string | null
@@ -316,6 +324,9 @@ export function evaluatePlatformFindings(input: PlatformFindingsInput): Platform
 
   // 15-16. noah_es_failed, noah_es_event_backlog
   for (const noah of input.noahEs) {
+    if (NOAH_ES_QUIET_STATUSES.has(noah.operatorStatus)) {
+      continue
+    }
     const failed =
       noah.lastFailureCode != null ||
       noah.readProbeListStatus === 'failed' ||

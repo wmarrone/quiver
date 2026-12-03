@@ -212,7 +212,18 @@ function passHarness(events: StoredEvent[], clock: { at: Date }, claimBatch = se
         settings: passSettings,
         api: { fetchEventResource } as NoahEsEventReadClient,
         harvest: { persistPatient: vi.fn(), runCollapse: vi.fn() } as never,
-        connections: { readGrantForHarvest: vi.fn() } as never,
+        connections: {
+          readGrantForHarvest: vi.fn(async () => ({
+            connected: true,
+            operatorStatus: 'connected_full' as const,
+            grantedDataTypeCodes: [1],
+          })),
+          readSavedGrant: vi.fn(async () => ({
+            connected: true,
+            operatorStatus: 'connected_full' as const,
+            grantedDataTypeCodes: [1],
+          })),
+        } as never,
         now,
       }),
   }
