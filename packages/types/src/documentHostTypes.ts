@@ -9,7 +9,7 @@ export interface DocumentHostTypeDefinition {
  * Polymorphic host for operational `document` rows.
  * DB stores `code`; API/UI use `key`.
  */
-export const DOCUMENT_HOST_TYPES: readonly DocumentHostTypeDefinition[] = [
+export const DOCUMENT_HOST_TYPES = [
   {
     code: 1,
     key: 'org',
@@ -40,17 +40,21 @@ export const DOCUMENT_HOST_TYPES: readonly DocumentHostTypeDefinition[] = [
     name: 'Ops license',
     description: 'Documents attached to a facility/operating license.',
   },
-] as const
+  {
+    code: 6,
+    key: 'staff',
+    name: 'Staff',
+    description: 'Operational licensure documents attached to a staff member.',
+  },
+] as const satisfies readonly DocumentHostTypeDefinition[]
 
 export type DocumentHostTypeKey = (typeof DOCUMENT_HOST_TYPES)[number]['key']
 
-export const DOCUMENT_HOST_TYPE_BY_CODE: ReadonlyMap<number, DocumentHostTypeDefinition> = new Map(
-  DOCUMENT_HOST_TYPES.map((t) => [t.code, t]),
-)
+export const DOCUMENT_HOST_TYPE_BY_CODE: ReadonlyMap<number, (typeof DOCUMENT_HOST_TYPES)[number]> =
+  new Map(DOCUMENT_HOST_TYPES.map((t) => [t.code, t]))
 
-export const DOCUMENT_HOST_TYPE_BY_KEY: ReadonlyMap<string, DocumentHostTypeDefinition> = new Map(
-  DOCUMENT_HOST_TYPES.map((t) => [t.key, t]),
-)
+export const DOCUMENT_HOST_TYPE_BY_KEY: ReadonlyMap<string, (typeof DOCUMENT_HOST_TYPES)[number]> =
+  new Map(DOCUMENT_HOST_TYPES.map((t) => [t.key, t]))
 
 export function isDocumentHostTypeKey(value: string): value is DocumentHostTypeKey {
   return DOCUMENT_HOST_TYPE_BY_KEY.has(value)

@@ -4,6 +4,7 @@ export const DOCUMENT_HOST_CODEBOOK: Readonly<Record<number, string>> = {
   3: 'equipment',
   4: 'vendor_contract',
   5: 'ops_license',
+  6: 'user',
 }
 
 export const EXTERNAL_CREDENTIAL_HOST_CODEBOOK: Readonly<Record<number, string>> = {
@@ -70,6 +71,8 @@ export const AUDIT_RESOURCE_DOMAINS: Readonly<Record<string, string>> = {
   sage_export_allowlist: 'sage_export_allowlist',
   sage_export_publish: 'sage_export_publish',
   scheduled_work_item: 'scheduled_work_item',
+  staff_license: 'staff_license',
+  staff_profile: 'staff_profile',
   user: 'user',
   vendor: 'vendor',
   vendor_contract: 'vendor_contract',

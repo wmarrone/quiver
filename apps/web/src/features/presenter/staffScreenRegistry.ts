@@ -48,7 +48,9 @@ export function buildStaffScreenRegistry(
       throw new Error(`Duplicate staff screen data-source entry key: "${entry.screenKey}"`)
     }
     if (!seenBaseKeys.has(entry.screenKey)) {
-      throw new Error(`Staff screen data-source entry references unknown screen: "${entry.screenKey}"`)
+      throw new Error(
+        `Staff screen data-source entry references unknown screen: "${entry.screenKey}"`,
+      )
     }
     entryByKey.set(entry.screenKey, entry)
   }

@@ -11,6 +11,7 @@ import {
   hostTypeKey,
   statusKey,
 } from '../iwmsReads/documents'
+import { assertStaffDocumentReadable } from '../staff/staffDocumentHost'
 import type { Principal } from '../../types/principal'
 
 export async function logHostFeatureDenial(
@@ -76,10 +77,18 @@ export async function loadDocumentForGet(
     principal.nonclinicalScope,
     hostType,
     row.hostId,
+    row.orgId,
   )
   if (!visible) {
     sendOutOfUnitScopeNotFound(res, 'Document not found')
     return null
+  }
+  if (hostType === 'staff') {
+    const staffDenied = await assertStaffDocumentReadable(dataSource, principal, row.hostId)
+    if (staffDenied != null) {
+      sendProblemResult(res, staffDenied)
+      return null
+    }
   }
   if (statusKey(row.status) === 'stored') return row
   if (pendingAs === 404) {

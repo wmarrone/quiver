@@ -58,7 +58,11 @@ class ConflictRollbackSentinel extends Error {
 
 function isDuplicateEntry(err: unknown): boolean {
   if (typeof err !== 'object' || err == null) return false
-  const e = err as { code?: unknown; errno?: unknown; driverError?: { code?: unknown; errno?: unknown } }
+  const e = err as {
+    code?: unknown
+    errno?: unknown
+    driverError?: { code?: unknown; errno?: unknown }
+  }
   return (
     e.code === MYSQL_DUPLICATE_ENTRY ||
     e.errno === 1062 ||
@@ -155,7 +159,10 @@ async function resolveLiveVisitWithManager(
 
 function readAffectedRows(raw: unknown): number {
   if (raw == null || typeof raw !== 'object') return 0
-  if ('affectedRows' in raw && typeof (raw as { affectedRows: unknown }).affectedRows === 'number') {
+  if (
+    'affectedRows' in raw &&
+    typeof (raw as { affectedRows: unknown }).affectedRows === 'number'
+  ) {
     return (raw as { affectedRows: number }).affectedRows
   }
   if ('affected' in raw && typeof (raw as { affected: unknown }).affected === 'number') {
@@ -196,14 +203,7 @@ async function insertFirstSection(
       `INSERT INTO \`care_visit_workspace\`
          (\`slug\`, \`org_id\`, \`cdr_visit_id\`, \`${cols.dataCol}\`, \`${cols.versionCol}\`, \`updated_by_user_id\`, \`acting_as_user_id\`)
        VALUES (?, ?, ?, ?, 1, ?, ?)`,
-      [
-        newSlug,
-        params.orgId,
-        visitId,
-        jsonPayload,
-        params.actorUserId,
-        params.actingAsUserId,
-      ],
+      [newSlug, params.orgId, visitId, jsonPayload, params.actorUserId, params.actingAsUserId],
     )
   } catch (err) {
     if (isDuplicateEntry(err)) {
@@ -384,9 +384,7 @@ export function createTypeormCareVisitWorkspaceStore(
       )) as Array<Record<string, unknown>>
 
       const truncated = rows.length > CARE_VISIT_WORKSPACE_PRIOR_HOLD_WALK_LIMIT
-      const pageRows = truncated
-        ? rows.slice(0, CARE_VISIT_WORKSPACE_PRIOR_HOLD_WALK_LIMIT)
-        : rows
+      const pageRows = truncated ? rows.slice(0, CARE_VISIT_WORKSPACE_PRIOR_HOLD_WALK_LIMIT) : rows
       const candidates: PriorReferralHoldCandidate[] = pageRows.map((r) => ({
         visitSlug: String(r.visitSlug),
         visitDate: formatDateCell(r.visitAnchorDate, r.visitAnchorAt),

@@ -35,6 +35,12 @@ import {
   type AssignedPracticeScope,
 } from '../featureAccess/resolveAssignedPractices'
 import { readableOpsScope, resolveReadableOpsScopeOrgIds } from '../operational/readableOpsScope'
+import {
+  assertStaffDocumentReadable,
+  listStaffDocumentScopeOrgIds,
+  resolveStaffDocumentHost,
+  resolveStaffDocumentHostById,
+} from '../staff/staffDocumentHost'
 import { readOk, type IwmsReadResult } from './readResult'
 
 export type ListDocumentsQuery = {
@@ -62,7 +68,21 @@ export function isHostFeatureProblem(result: { kind: string }): result is HostFe
 }
 
 function hostFeatureKey(hostType: DocumentHostTypeKey): FeatureKey {
-  return hostType === 'equipment' ? 'operational.equipment.manage' : 'operational.facilities.manage'
+  switch (hostType) {
+    case 'equipment':
+      return 'operational.equipment.manage'
+    case 'staff':
+      return 'operational.staff.manage'
+    case 'org':
+    case 'location':
+    case 'vendor_contract':
+    case 'ops_license':
+      return 'operational.facilities.manage'
+    default: {
+      const _exhaustive: never = hostType
+      throw new Error(`Unknown document host type: ${String(_exhaustive)}`)
+    }
+  }
 }
 
 const FACILITIES_DOCUMENT_HOST_KEYS: readonly DocumentHostTypeKey[] = [
@@ -99,6 +119,17 @@ export async function hostFeatureProblem(
   hostType: DocumentHostTypeKey,
   opts?: { hostOrgId?: number },
 ): Promise<HostFeatureProblem | null> {
+  if (hostType === 'staff' && p.authn?.method === 'assistant_bearer') {
+    return {
+      ...problemResult(
+        403,
+        PROBLEM_TYPES.forbidden,
+        'Access denied',
+        'Staff documents are not accessible via assistant tokens.',
+      ),
+      featureGateReason: 'feature_gate:host:staff:assistant_bearer_forbidden',
+    }
+  }
   const featureKey = hostFeatureKey(hostType)
   const resolver = new FeatureAccessResolver(dataSource, p)
   const evalResult = await resolver.evaluateFeatureGrant(featureKey)
@@ -147,12 +178,11 @@ export async function resolveHost(
   hostSlug: string,
   principal: Principal,
 ): Promise<ResolvedHost | null> {
-  const hostFeatureKeys =
-    hostType === 'equipment'
-      ? (['operational.equipment.manage'] as const)
-      : (['operational.facilities.manage'] as const)
+  if (hostType === 'staff') {
+    return resolveStaffDocumentHost(dataSource, principal, hostSlug)
+  }
   const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal, {
-    featureKeys: hostFeatureKeys,
+    featureKeys: [hostFeatureKey(hostType)],
   })
   if (scopeOrgIds.length === 0) return null
   switch (hostType) {
@@ -354,6 +384,8 @@ export async function resolveHostById(
         orgId: lic.orgId,
       }
     }
+    case 'staff':
+      return resolveStaffDocumentHostById(dataSource, hostId, orgId)
     default:
       return null
   }
@@ -472,13 +504,13 @@ export async function listDocuments(
   const qb = dataSource
     .getRepository(Document)
     .createQueryBuilder('d')
-    .where('d.orgId = :orgId', { orgId: listOrgId })
     .orderBy('d.updatedAt', 'DESC')
   if (!query.includeDeactivated) {
     qb.andWhere('d.deactivatedAt IS NULL')
   }
 
   if (scope === 'org' || (hostTypeQ == null && hostSlugQ == null) || ownerPracticeSlug != null) {
+    qb.andWhere('d.orgId = :orgId', { orgId: listOrgId })
     // Org-wide registry (self or portfolio practice via ownerPracticeSlug)
     if (scope === 'org' || ownerPracticeSlug != null) {
       const restricted = unrestrictedNonclinicalProblem(principal.nonclinicalScope)
@@ -530,9 +562,17 @@ export async function listDocuments(
         principal.nonclinicalScope,
         hostType,
         host.hostId,
+        host.orgId,
       ))
     ) {
       return outOfUnitScopeNotFoundProblem('Host not found')
+    }
+    if (hostType === 'staff') {
+      const staffScopeOrgIds = await listStaffDocumentScopeOrgIds(dataSource, principal)
+      if (staffScopeOrgIds.length === 0) return readOk([])
+      qb.andWhere('d.orgId IN (:...staffScopeOrgIds)', { staffScopeOrgIds })
+    } else {
+      qb.andWhere('d.orgId = :orgId', { orgId: listOrgId })
     }
     qb.andWhere('d.hostType = :ht', { ht: hostDef.code })
     qb.andWhere('d.hostId = :hid', { hid: host.hostId })
@@ -568,7 +608,13 @@ export async function listDocuments(
   for (const d of permittedRows) {
     const ht = hostTypeKey(d.hostType)
     if (
-      !(await hostVisibleInNonclinicalScope(dataSource, principal.nonclinicalScope, ht, d.hostId))
+      !(await hostVisibleInNonclinicalScope(
+        dataSource,
+        principal.nonclinicalScope,
+        ht,
+        d.hostId,
+        d.orgId,
+      ))
     ) {
       continue
     }
@@ -603,9 +649,19 @@ export async function getDocument(
   const featureDenied = await hostFeatureProblem(dataSource, principal, ht, { hostOrgId: d.orgId })
   if (featureDenied != null) return featureDenied
   if (
-    !(await hostVisibleInNonclinicalScope(dataSource, principal.nonclinicalScope, ht, d.hostId))
+    !(await hostVisibleInNonclinicalScope(
+      dataSource,
+      principal.nonclinicalScope,
+      ht,
+      d.hostId,
+      d.orgId,
+    ))
   ) {
     return outOfUnitScopeNotFoundProblem('Document not found')
+  }
+  if (ht === 'staff') {
+    const staffDenied = await assertStaffDocumentReadable(dataSource, principal, d.hostId)
+    if (staffDenied != null) return staffDenied
   }
   const host = await resolveHostById(dataSource, ht, d.hostId, d.orgId)
   if (host == null) {

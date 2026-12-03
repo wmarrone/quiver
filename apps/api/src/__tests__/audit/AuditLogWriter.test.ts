@@ -29,6 +29,25 @@ describe('redactDetails', () => {
       ok: 1,
     })
   })
+
+  it('redacts NPI and license number keys while keeping changed-key lists intact (QVR-152-UNIT-06)', () => {
+    const r = redactDetails({
+      npi: '1234567893',
+      npiNumber: '1234567893',
+      npi_number: '1234567893',
+      licenseNumber: 'AUD-12345',
+      license_number: 'AUD-12345',
+      changed: ['npi', 'licenseNumber'],
+      state: 'TX',
+    })
+    expect(r.npi).toBe('[REDACTED]')
+    expect(r.npiNumber).toBe('[REDACTED]')
+    expect(r.npi_number).toBe('[REDACTED]')
+    expect(r.licenseNumber).toBe('[REDACTED]')
+    expect(r.license_number).toBe('[REDACTED]')
+    expect(r.changed).toEqual(['npi', 'licenseNumber'])
+    expect(r.state).toBe('TX')
+  })
 })
 
 describe('appendOnlyAuditLogGuards', () => {

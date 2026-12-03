@@ -117,6 +117,10 @@ describe('assistant write allowlist', () => {
       '/api/rpt/patient-cohorts/recompute',
       '/api/cdr/sage-export-allowlist',
       '/api/questionnaires/q1/publish',
+      '/api/staff',
+      '/api/staff/uAb12/profile',
+      '/api/staff/uAb12/licenses',
+      '/api/staff/uAb12/licenses/lic1',
     ]) {
       expect(isNeverAgentPath(path), path).toBe(true)
       for (const method of ['POST', 'PATCH', 'PUT', 'DELETE']) {

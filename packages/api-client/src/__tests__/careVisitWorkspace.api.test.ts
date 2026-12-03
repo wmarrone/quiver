@@ -47,10 +47,13 @@ describe('careVisitWorkspace api-client', () => {
       priorReferralHoldUnknown: false,
     }
     server.use(
-      http.get(`${baseUrl}/api/cdr/patients/${PATIENT}/visits/${VISIT}/workspace`, ({ request }) => {
-        expect(request.headers.get('X-Org-Context')).toBe('clinic-a')
-        return HttpResponse.json(payload)
-      }),
+      http.get(
+        `${baseUrl}/api/cdr/patients/${PATIENT}/visits/${VISIT}/workspace`,
+        ({ request }) => {
+          expect(request.headers.get('X-Org-Context')).toBe('clinic-a')
+          return HttpResponse.json(payload)
+        },
+      ),
     )
     const client = new ApiClient({ baseUrl, defaultTimeoutMs: 0 })
     const res = await client.careVisitWorkspace.get(PATIENT, VISIT, 'clinic-a')

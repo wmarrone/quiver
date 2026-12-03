@@ -46,6 +46,7 @@ export type ProblemResult = {
   type: string
   title: string
   detail?: string
+  extensions?: Record<string, unknown>
   scopeDenial?: true
 }
 
@@ -54,12 +55,20 @@ export function problemResult(
   type: string,
   title: string,
   detail?: string,
+  extensions?: Record<string, unknown>,
 ): ProblemResult {
-  return { kind: 'problem', status, type, title, ...(detail != null ? { detail } : {}) }
+  return {
+    kind: 'problem',
+    status,
+    type,
+    title,
+    ...(detail != null ? { detail } : {}),
+    ...(extensions != null ? { extensions } : {}),
+  }
 }
 
 export function sendProblemResult(res: Response, problem: ProblemResult): void {
-  sendProblem(res, problem.status, problem.type, problem.title, problem.detail)
+  sendProblem(res, problem.status, problem.type, problem.title, problem.detail, problem.extensions)
 }
 
 export function sendProblem(
