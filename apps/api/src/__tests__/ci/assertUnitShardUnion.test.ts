@@ -249,7 +249,7 @@ describe('unit shard union', () => {
     }
     expect(apiPackage.scripts.test).toBe('vitest run')
     expect(apiPackage.scripts['test:coverage']).toBe(
-      'vitest run --coverage src/http/contentDisposition.test.ts src/cdr/adapters/suno/__tests__/stimulusSignalOutput.test.ts src/cdr/adapters/suno/__tests__/audgWeberMasking.test.ts src/services/cdr/__tests__/audgBackfillAccounting.test.ts src/jobs/clinical-measures-backfill/__tests__/args.test.ts src/services/cdr/__tests__/clinicalMeasuresBackfillGate.test.ts src/services/arrowSpeechIndex/__tests__/asiMeasureExtract.test.ts src/services/arrowSpeechIndex/__tests__/asiEngine.test.ts src/services/arrowSpeechIndex/__tests__/siiEngine.test.ts src/cdr/adapters/suno/__tests__/audgComfortLevels.test.ts src/cdr/adapters/suno/__tests__/audiogramDisplayKeyBoundary.test.ts',
+      'vitest run --coverage src/http/contentDisposition.test.ts src/cdr/adapters/suno/__tests__/stimulusSignalOutput.test.ts src/cdr/adapters/suno/__tests__/audgWeberMasking.test.ts src/services/cdr/__tests__/audgBackfillAccounting.test.ts src/jobs/clinical-measures-backfill/__tests__/args.test.ts src/services/cdr/__tests__/clinicalMeasuresBackfillGate.test.ts src/services/arrowSpeechIndex/__tests__/asiMeasureExtract.test.ts src/services/arrowSpeechIndex/__tests__/asiEngine.test.ts src/services/arrowSpeechIndex/__tests__/siiEngine.test.ts src/cdr/adapters/suno/__tests__/audgComfortLevels.test.ts src/cdr/adapters/suno/__tests__/audiogramDisplayKeyBoundary.test.ts src/services/workflows/__tests__/assignableDefinitionGuard.test.ts',
     )
     expect(apiPackage.scripts['test:coverage']).not.toContain('--shard')
     expect(turbo.tasks.test.dependsOn).toEqual(['^build', 'test:coverage'])

@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import type { RequestHandler } from 'express'
+import type { ErrorRequestHandler, RequestHandler } from 'express'
 import type { DataSource } from 'typeorm'
 import { DEFAULT_KIOSK_IDLE_MS } from '@quiver/types'
 import { WORKFLOW_AUDIT_ACTIONS } from '../audit/workflowAuditActions'
@@ -21,6 +21,10 @@ import {
   saveItemDraft,
   submitGuestItem,
 } from '../services/guest/guestPacketService'
+import {
+  assertAssignmentDefinitionsAssignable,
+  NonAssignableDefinitionError,
+} from '../services/workflows/assignableDefinitionGuard'
 import { consentQuestions } from '../services/consent/consentDocumentService'
 import {
   assertConsentSeen,
@@ -119,6 +123,16 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
     if (!featureOn) {
       sendGuestLinkInvalid(res)
       return
+    }
+
+    try {
+      await assertAssignmentDefinitionsAssignable(dataSource, assignment.id)
+    } catch (error) {
+      if (error instanceof NonAssignableDefinitionError) {
+        sendGuestLinkInvalid(res)
+        return
+      }
+      throw error
     }
 
     const claimed = await tryIncrementGrantUse(dataSource, grant.id, clientIpFromRequest(req))
@@ -737,6 +751,14 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
     res.clearCookie(getGuestSessionCookieName(), { ...sessionCookieConfig, path: '/' })
     res.status(204).end()
   }) as RequestHandler)
+
+  r.use(((err, _req, res, next) => {
+    if (err instanceof NonAssignableDefinitionError) {
+      sendProblem(res, 409, PROBLEM_TYPES.conflict, err.message)
+      return
+    }
+    next(err)
+  }) as ErrorRequestHandler)
 
   return r
 }

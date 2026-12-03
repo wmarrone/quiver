@@ -34,6 +34,7 @@ const cdrPatientLiveDetailSchema = z
     policies: z.array(z.unknown()),
     measures: z.array(z.unknown()),
     rawPayloadAccess: z.enum(['granted', 'denied']),
+    patientIntakeViewEnabled: z.boolean().optional(),
   })
   .passthrough()
 

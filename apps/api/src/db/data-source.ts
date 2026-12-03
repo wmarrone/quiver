@@ -254,6 +254,7 @@ import { CareVisitWorkspace1745645100145 } from '../migrations/1745645100145-Car
 import { CdrVisitWindowSupport1745645100146 } from '../migrations/1745645100146-CdrVisitWindowSupport'
 import { StaffLicensureAndProfile1745645100147 } from '../migrations/1745645100147-StaffLicensureAndProfile'
 import { OperationalStaffManageFeature1745645100148 } from '../migrations/1745645100148-OperationalStaffManageFeature'
+import { WorkflowDefinitionAssignable1745645100149 } from '../migrations/1745645100149-WorkflowDefinitionAssignable'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -593,6 +594,7 @@ export const AppDataSource = new DataSource({
     CdrVisitWindowSupport1745645100146,
     StaffLicensureAndProfile1745645100147,
     OperationalStaffManageFeature1745645100148,
+    WorkflowDefinitionAssignable1745645100149,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

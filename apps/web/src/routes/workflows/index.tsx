@@ -14,6 +14,7 @@ import {
   policyNeedsSubjectPatient,
   WorkflowSubjectPatientField,
 } from '@/components/workflows/WorkflowSubjectPatientField'
+import { selectStaffPickerDefinitions } from '@/lib/workflows/staffPickerDefinitions'
 import { useMemo, useState } from 'react'
 import { formatDate } from '@/lib/format'
 
@@ -45,19 +46,13 @@ export default function WorkflowsAssignmentsRoute() {
     queryFn: () => client.workflows.listDefinitions(),
   })
 
-  const definitionOptions = useMemo(() => {
-    const fromApi = definitions.data?.definitions ?? []
-    const seen = new Set(fromApi.map((d) => d.slug))
-    const stubs = Object.values(STUB_WORKFLOW_DEFINITION_SLUGS)
-      .filter((slug) => !seen.has(slug))
-      .map((slug) => ({
-        slug,
-        version: 1,
-        title: slug,
-        isPhi: false,
-      }))
-    return [...fromApi, ...stubs]
-  }, [definitions.data?.definitions])
+  const definitionOptions = useMemo(
+    () =>
+      selectStaffPickerDefinitions(definitions.data?.definitions ?? [], {
+        includeStubFallbacks: true,
+      }),
+    [definitions.data?.definitions],
+  )
 
   const needsPatient = policyNeedsSubjectPatient(verificationPolicy)
 

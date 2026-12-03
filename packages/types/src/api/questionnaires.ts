@@ -12,6 +12,8 @@ export type QuestionnaireCatalogEntry = {
   title: string
   status: WorkflowDefinitionStatus
   isPhi: boolean
+  /** False for render-only definitions that cannot be assigned or sent via guest links or kiosk. */
+  isAssignable?: boolean
   ownerOrgId: number | null
   metadata?: QuestionnaireSchema['metadata']
   createdAt: string

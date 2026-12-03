@@ -56,6 +56,7 @@ export default defineConfig({
         'src/services/arrowSpeechIndex/asiConfig.ts',
         'src/services/arrowSpeechIndex/asiBandConfig.ts',
         'src/services/arrowSpeechIndex/asiThirdOctaveConfig.ts',
+        'src/services/workflows/assignableDefinitionGuard.ts',
       ],
       thresholds: {
         perFile: true,

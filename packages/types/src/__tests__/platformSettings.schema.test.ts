@@ -30,6 +30,13 @@ describe('platformSettingsCatalog defaults', () => {
     expect(PLATFORM_SETTING_BY_KEY.get('suno.visitWindowRefreshEnabled')?.defaultValue).toBe(true)
     expect(PLATFORM_SETTING_BY_KEY.get('suno.visitWindowRefreshEnabled')?.envVar).toBeNull()
     expect(PLATFORM_SETTING_BY_KEY.get('workQueue.maxConcurrentHeavy')?.defaultValue).toBe(1)
+    expect(PLATFORM_SETTING_BY_KEY.get('platform.patient_intake_view_enabled')).toMatchObject({
+      group: 'platform',
+      field: 'patientIntakeViewEnabled',
+      valueKind: 'boolean',
+      defaultValue: false,
+      envVar: null,
+    })
   })
 
   it('QVR-247-AC1: exposes no visit-window duration or cadence tuning keys in PLATFORM_SETTING_KEYS', () => {
@@ -86,6 +93,7 @@ describe('putPlatformSettingsRequestSchema', () => {
       assistantMcpIpPerMinute: 300,
       documentsReaperEnabled: true,
       careVisitWorkspace: false,
+      patientIntakeViewEnabled: false,
     },
   }
 
@@ -228,6 +236,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
         careVisitWorkspace: false,
+        patientIntakeViewEnabled: false,
       },
       sources: {
         'suno.apiBaseUrl': 'default',
@@ -259,6 +268,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'platform.assistant_mcp_ip_per_minute': 'default',
         'platform.documents_reaper_enabled': 'default',
         'platform.care_visit_workspace': 'default',
+        'platform.patient_intake_view_enabled': 'default',
       },
       rejectedSources: {},
     })
@@ -301,6 +311,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
         careVisitWorkspace: false,
+        patientIntakeViewEnabled: false,
       },
       sources: {
         'suno.apiBaseUrl': 'default',
@@ -332,6 +343,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'platform.assistant_mcp_ip_per_minute': 'default',
         'platform.documents_reaper_enabled': 'default',
         'platform.care_visit_workspace': 'default',
+        'platform.patient_intake_view_enabled': 'default',
       },
       rejectedSources: {},
     })
@@ -374,6 +386,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
         careVisitWorkspace: false,
+        patientIntakeViewEnabled: false,
       },
       sources: {
         'suno.apiBaseUrl': 'terraform',

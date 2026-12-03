@@ -167,7 +167,8 @@ function readEnvOverride(key: PlatformSettingKey): ScalarValue | BullseyeDefault
       return undefined
     }
     case 'platform.care_visit_workspace':
-      // DB-only rollout gate (BH268P-1): zero env override in any environment.
+    case 'platform.patient_intake_view_enabled':
+      // DB-only gates (`envVar: null` in catalog; BH268P-1 / QVR-45): zero env override in any environment.
       return undefined
     default: {
       const _exhaustive: never = key
@@ -219,6 +220,7 @@ function payloadToFlat(
     'platform.assistant_mcp_ip_per_minute': payload.platform.assistantMcpIpPerMinute,
     'platform.documents_reaper_enabled': payload.platform.documentsReaperEnabled,
     'platform.care_visit_workspace': payload.platform.careVisitWorkspace,
+    'platform.patient_intake_view_enabled': payload.platform.patientIntakeViewEnabled,
   }
 }
 
@@ -273,6 +275,7 @@ function flatToPayload(
       assistantMcpIpPerMinute: Number(values['platform.assistant_mcp_ip_per_minute']),
       documentsReaperEnabled: values['platform.documents_reaper_enabled'] === true,
       careVisitWorkspace: values['platform.care_visit_workspace'] === true,
+      patientIntakeViewEnabled: values['platform.patient_intake_view_enabled'] === true,
     },
   }
 }
@@ -353,6 +356,24 @@ export class PlatformSettingsService {
       if (env !== undefined) return env
       const row = await this.dataSource.getRepository(PlatformSetting).findOne({
         where: { settingKey: 'platform.assistant_mcp_operator' },
+      })
+      if (row != null && typeof row.valueJson === 'boolean') return row.valueJson
+      return false
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * Patient intake viewer kill switch (QVR-45 / BH45P-2, unified DB-only shape
+   * with QVR-268). Never reads an environment variable; uncached direct DB read;
+   * defaults to `false` and fails closed (`false`) if the DB read throws or the
+   * stored value is not a boolean.
+   */
+  async getPatientIntakeViewEnabled(): Promise<boolean> {
+    try {
+      const row = await this.dataSource.getRepository(PlatformSetting).findOne({
+        where: { settingKey: 'platform.patient_intake_view_enabled' },
       })
       if (row != null && typeof row.valueJson === 'boolean') return row.valueJson
       return false

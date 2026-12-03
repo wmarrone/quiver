@@ -1,0 +1,22 @@
+/**
+ * React Query key factory for the patient intake chart view (QVR-45).
+ * Mirrors `noahDeletedQueryKeys.ts` so cache entries are scoped by org,
+ * `X-Org-Context`, clinical practice, and patient slug, and are cleared by
+ * `resetAllQueries` on org switch, practice switch, and logout.
+ */
+export function patientIntakeChartKey(input: {
+  orgSlug: string | null
+  xOrgContext: string | null
+  practiceKey: string | null
+  patientSlug: string
+}): readonly unknown[] {
+  return [
+    'cdr',
+    'patientIntake',
+    'chart',
+    input.orgSlug,
+    input.xOrgContext,
+    input.practiceKey,
+    input.patientSlug,
+  ]
+}

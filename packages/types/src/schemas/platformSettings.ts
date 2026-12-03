@@ -94,6 +94,7 @@ const platformSettingsGroupSchema = z
     assistantMcpUserPerMinute: z.number().int().min(0),
     assistantMcpIpPerMinute: z.number().int().min(0),
     documentsReaperEnabled: z.boolean(),
+    patientIntakeViewEnabled: z.boolean(),
     careVisitWorkspace: z.boolean(),
   })
   .strict()

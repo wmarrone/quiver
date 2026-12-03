@@ -149,6 +149,7 @@ function toFormValues(data: PlatformSettingsMetaPayload): FormInput {
       assistantMcpIpPerMinute: Number(data.platform.assistantMcpIpPerMinute),
       documentsReaperEnabled: data.platform.documentsReaperEnabled !== false,
       careVisitWorkspace: data.platform.careVisitWorkspace === true,
+      patientIntakeViewEnabled: data.platform.patientIntakeViewEnabled === true,
     },
   }
 }
@@ -236,6 +237,7 @@ export default function AdminPlatformSettingsRoute() {
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
         careVisitWorkspace: false,
+        patientIntakeViewEnabled: false,
       },
     },
   })
@@ -287,8 +289,9 @@ export default function AdminPlatformSettingsRoute() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Platform settings</h1>
         <p className="text-muted-foreground mt-1 text-sm">
-          Global operational tunables. Changes apply to running API tasks within about 60 seconds.
-          Environment variables still win when set (break-glass override).
+          Global operational tunables and kill switches. Changes apply to running API tasks within
+          about 60 seconds. Keys marked DB only ignore environment variables so changes remain
+          audited here; other keys allow break-glass environment overrides.
         </p>
       </div>
 
@@ -344,6 +347,9 @@ export default function AdminPlatformSettingsRoute() {
                                 ) : (
                                   <Badge variant="outline">Default</Badge>
                                 )}
+                                {catalog.envVar == null ? (
+                                  <Badge variant="secondary">DB only</Badge>
+                                ) : null}
                               </div>
                               <FieldDescription>{catalog.helpText}</FieldDescription>
                               {envOverridden && catalog.envVar != null ? (

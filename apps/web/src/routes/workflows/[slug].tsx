@@ -17,6 +17,7 @@ import {
   policyNeedsSubjectPatient,
   WorkflowSubjectPatientField,
 } from '@/components/workflows/WorkflowSubjectPatientField'
+import { selectStaffPickerDefinitions } from '@/lib/workflows/staffPickerDefinitions'
 import { JsonCodeBlock } from '@quiver/core-ui/components/json-code-block'
 import { useEffect, useMemo, useState } from 'react'
 
@@ -62,7 +63,10 @@ export default function WorkflowAssignmentDetailRoute() {
 
   const addableDefinitions = useMemo(() => {
     const existing = new Set((detail.data?.items ?? []).map((i) => i.definitionSlug))
-    return (definitions.data?.definitions ?? []).filter((d) => !existing.has(d.slug))
+    return selectStaffPickerDefinitions(definitions.data?.definitions ?? [], {
+      includeStubFallbacks: false,
+      excludeSlugs: existing,
+    })
   }, [definitions.data?.definitions, detail.data?.items])
 
   const invalidate = () =>

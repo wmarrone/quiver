@@ -189,6 +189,8 @@ export type CdrPatientLiveDetailResponse = {
   measures: CdrPatientMeasureItem[]
   latestCapture: CdrSourceCaptureSummary | null
   rawPayloadAccess: 'granted' | 'denied'
+  /** Global DB-only kill switch (`platform.patient_intake_view_enabled`). Absent on older APIs. */
+  patientIntakeViewEnabled?: boolean
 }
 
 export type CdrPatientMergedDetailResponse = {
