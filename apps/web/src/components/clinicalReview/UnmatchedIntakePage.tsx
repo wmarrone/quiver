@@ -90,37 +90,50 @@ export function UnmatchedIntakePage({ nowMs }: { nowMs?: number }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {data.items.map((row) => (
-                    <tr key={row.snapshotSlug} className="align-top">
-                      <td className="py-3 pr-4">
-                        <div className="font-medium">{row.submittedName ?? '—'}</div>
-                        {row.submittedEmail != null && row.submittedEmail.length > 0 ? (
-                          <div className="text-muted-foreground text-xs">{row.submittedEmail}</div>
-                        ) : null}
-                      </td>
-                      <td className="whitespace-nowrap py-3 pr-4">
-                        {formatDateTime(row.submittedAt)}
-                      </td>
-                      <td className="whitespace-nowrap py-3 pr-4">
-                        {formatWaitingDuration(row.originalSubmittedAt, nowMs)}
-                      </td>
-                      <td className="py-3 pr-4">
-                        <div className="font-medium">{UNMATCHED_REASON_LABELS[row.reason]}</div>
-                        {row.reason === 'missing_patient_id' ? (
-                          <p className="text-muted-foreground mt-1 text-xs">
-                            {UNMATCHED_MISSING_PATIENT_ID_HINT}
-                          </p>
-                        ) : null}
-                        {row.retryExpired ? (
-                          <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">
-                            {UNMATCHED_RETRY_EXPIRED_HINT}
-                          </p>
-                        ) : null}
-                      </td>
-                      <td className="py-3 pr-4 font-mono text-xs">{row.sunoSubmissionId}</td>
-                      <td className="py-3 font-mono text-xs">{row.sunoPatientId ?? '—'}</td>
-                    </tr>
-                  ))}
+                  {data.items.map((row) => {
+                    const wasRevisedInSuno =
+                      row.snapshotVersion > 1 || row.submittedAt !== row.originalSubmittedAt
+                    return (
+                      <tr key={row.snapshotSlug} className="align-top">
+                        <td className="py-3 pr-4">
+                          <div className="font-medium">{row.submittedName ?? '—'}</div>
+                          {row.submittedEmail != null && row.submittedEmail.length > 0 ? (
+                            <div className="text-muted-foreground text-xs">
+                              {row.submittedEmail}
+                            </div>
+                          ) : null}
+                        </td>
+                        <td className="whitespace-nowrap py-3 pr-4">
+                          <div>{formatDateTime(row.originalSubmittedAt)}</div>
+                          {wasRevisedInSuno ? (
+                            <div className="text-muted-foreground mt-0.5 text-xs">
+                              Updated in Suno {formatDateTime(row.submittedAt)}
+                            </div>
+                          ) : null}
+                        </td>
+                        <td className="whitespace-nowrap py-3 pr-4">
+                          {formatWaitingDuration(row.originalSubmittedAt, nowMs)}
+                        </td>
+                        <td className="py-3 pr-4">
+                          <div className="font-medium">
+                            {UNMATCHED_REASON_LABELS[row.unmatchedReason]}
+                          </div>
+                          {row.unmatchedReason === 'missing_patient_id' ? (
+                            <p className="text-muted-foreground mt-1 text-xs">
+                              {UNMATCHED_MISSING_PATIENT_ID_HINT}
+                            </p>
+                          ) : null}
+                          {row.retryExpired ? (
+                            <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">
+                              {UNMATCHED_RETRY_EXPIRED_HINT}
+                            </p>
+                          ) : null}
+                        </td>
+                        <td className="py-3 pr-4 font-mono text-xs">{row.sunoSubmissionId}</td>
+                        <td className="py-3 font-mono text-xs">{row.sunoPatientId ?? '—'}</td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             </div>

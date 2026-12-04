@@ -10,7 +10,7 @@ import type { ApiRequester } from './client.js'
 import { parseWithSchema } from './parseResponse.js'
 
 export type IntakeAssignmentsApi = {
-  get(orgSlug: string): Promise<OrgIntakeAssignmentResponse>
+  get(orgSlug: string, options?: { signal?: AbortSignal }): Promise<OrgIntakeAssignmentResponse>
   propose(
     orgSlug: string,
     body: ProposeIntakeAssignmentRequest,
@@ -21,10 +21,11 @@ export type IntakeAssignmentsApi = {
 
 export function createIntakeAssignmentsApi(client: ApiRequester): IntakeAssignmentsApi {
   return {
-    async get(orgSlug) {
+    async get(orgSlug, options) {
       const raw = await client.request<unknown>(
         'GET',
         `/api/orgs/${encodeURIComponent(orgSlug)}/intake-assignment`,
+        { signal: options?.signal },
       )
       return parseWithSchema(orgIntakeAssignmentResponseSchema, raw, 'OrgIntakeAssignmentResponse')
     },
