@@ -1,5 +1,8 @@
 import type { DataSource, QueryRunner } from 'typeorm'
-import { appendAuditEvent } from '../audit/AuditLogWriter'
+import {
+  NOAH_ES_EVENT_AUDIT_FAILED_PHRASE,
+  appendNoahEsAuditFailOpen,
+} from './noahEsAuditFailureLog'
 import { noahEsLifecyclePatientAudits } from './noahEsPatientAudit'
 import { isNoahOnlyPatient, noahOnlyPatientColumnSql } from '../cdr/activePatient'
 import { noahSideMeasureOnLocatorSql } from '../cdr/activeMeasure'
@@ -129,7 +132,7 @@ async function withRunner<T>(
   }
 }
 
-async function auditChange(
+export async function auditChange(
   dataSource: DataSource,
   input: { orgId: number; connectionId: number; eventId: string },
   result: LifecycleApplyResult,
@@ -141,15 +144,20 @@ async function auditChange(
     details.movedMeasures = result.movedMeasures
     details.measureKeptOnSource = result.measureKeptOnSource
   }
-  await appendAuditEvent(dataSource, {
-    action: 'noah_es.lifecycle.apply',
-    actorUserId: null,
-    actorOrgId: input.orgId,
-    effectiveOrgId: input.orgId,
-    resourceType: 'noah_es_connection',
-    resourceId: input.connectionId,
-    details,
-    ipAddress: '',
+  await appendNoahEsAuditFailOpen(dataSource, {
+    phrase: NOAH_ES_EVENT_AUDIT_FAILED_PHRASE,
+    event: {
+      action: 'noah_es.lifecycle.apply',
+      actorUserId: null,
+      actorOrgId: input.orgId,
+      effectiveOrgId: input.orgId,
+      resourceType: 'noah_es_connection',
+      resourceId: input.connectionId,
+      details,
+      ipAddress: '',
+    },
+    outcome: result.outcome,
+    noahEsEventId: input.eventId,
   })
   for (const event of noahEsLifecyclePatientAudits({
     orgId: input.orgId,
@@ -160,7 +168,12 @@ async function auditChange(
     movedMeasures: result.movedMeasures,
     measureKeptOnSource: result.measureKeptOnSource,
   })) {
-    await appendAuditEvent(dataSource, event)
+    await appendNoahEsAuditFailOpen(dataSource, {
+      phrase: NOAH_ES_EVENT_AUDIT_FAILED_PHRASE,
+      event,
+      outcome: result.outcome,
+      noahEsEventId: input.eventId,
+    })
   }
 }
 
