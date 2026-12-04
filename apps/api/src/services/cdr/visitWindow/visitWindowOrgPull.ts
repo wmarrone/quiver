@@ -206,6 +206,7 @@ export async function runVisitWindowPullForOrg(
       drainUntilEmpty: false,
       stopOnAuthError: true,
       skipLastSyncUpdateOnAbort: true,
+      excludeKinds: ['intake_submission'],
       signal,
       now: nowFn,
       onHeartbeat: heldLease.onHeartbeat,

@@ -66,6 +66,7 @@ import {
 import { assertOrgEligibleForCdrWrite } from '../cdrAccess'
 import { getOrgEhrBearerTokenPlaintext } from './OrgEhrSecretStore'
 import { upsertCdrSourceCapture } from './CdrCaptureUpsert'
+import { syncOrgIntakeSubmissions } from './intake/CdrIntakeImportService'
 import { stripDeviceCsvOwnedKeys } from './sunoFeed/deviceCsvOwnedKeys'
 import { harvestKindErrorFromException } from './harvestKindError'
 import {
@@ -171,6 +172,7 @@ export type HarvestKind =
   | 'visit'
   | 'device'
   | 'line_item'
+  | 'intake_submission'
   | 'noah_clinical'
 
 export type HarvestMode = 'incremental' | 'full'
@@ -279,6 +281,7 @@ function emptyKindCounts(): KindCounts {
     visit: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
     device: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
     line_item: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
+    intake_submission: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
     noah_clinical: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
   }
 }
@@ -348,8 +351,9 @@ function hashForKind(kind: HarvestKind, payload: unknown): HashResult {
       return hashSunoDeviceV1Payload(payload)
     case 'line_item':
       return hashSunoSaleItemV1Payload(payload)
+    case 'intake_submission':
     case 'noah_clinical':
-      throw new Error('noah_clinical uses dedicated harvest path')
+      throw new Error(`${kind} uses dedicated harvest path`)
   }
 }
 
@@ -412,6 +416,7 @@ export class CdrHarvestService {
       signal?: AbortSignal
       stopOnAuthError?: boolean
       skipLastSyncUpdateOnAbort?: boolean
+      excludeKinds?: readonly HarvestKind[]
       now?: () => Date
     } = {},
   ): Promise<{ runSlug: string }> {
@@ -460,6 +465,7 @@ export class CdrHarvestService {
       signal: options.signal,
       stopOnAuthError: options.stopOnAuthError,
       skipLastSyncUpdateOnAbort: options.skipLastSyncUpdateOnAbort,
+      excludeKinds: options.excludeKinds,
       now: nowFn,
     }
 
@@ -643,6 +649,7 @@ export class CdrHarvestService {
       signal?: AbortSignal
       stopOnAuthError?: boolean
       skipLastSyncUpdateOnAbort?: boolean
+      excludeKinds?: readonly HarvestKind[]
       now?: () => Date
     },
   ): Promise<void> {
@@ -778,6 +785,9 @@ export class CdrHarvestService {
         if (skipResidual && FEED_DRAIN_RESIDUAL_KINDS.has(kind)) {
           continue
         }
+        if (feed?.excludeKinds?.includes(kind)) {
+          continue
+        }
         if (
           shouldSkipUntilPatientCsvGate(kind, connection.patientCsvImportedAt) ||
           shouldSkipDualWriteNullWatermark(mode, kind, nextHarvestState)
@@ -785,7 +795,23 @@ export class CdrHarvestService {
           continue
         }
         try {
-          if (kind === 'appointment_type') {
+          if (kind === 'intake_submission') {
+            const intakeRes = await syncOrgIntakeSubmissions({
+              dataSource: this.deps.dataSource,
+              orgId: org.id,
+              runId: run.id,
+              client,
+              mode,
+              nowFn,
+              signal: feed?.signal,
+              onHeartbeat: heartbeat.tick.bind(heartbeat),
+            })
+            counts.intake_submission.seen += intakeRes.seen
+            counts.intake_submission.created += intakeRes.created
+            counts.intake_submission.written += intakeRes.created
+            counts.intake_submission.unchanged += intakeRes.unchanged
+            counts.intake_submission.skipped += intakeRes.skippedIncomplete
+          } else if (kind === 'appointment_type') {
             await this.harvestAppointmentTypeKind(org, run, client, counts, heartbeat)
           } else if (kind === 'visit') {
             const visitResult = await this.harvestVisitKind(
@@ -2388,6 +2414,7 @@ export class CdrHarvestService {
       }
       case 'device':
       case 'line_item':
+      case 'intake_submission':
       case 'noah_clinical':
         return false
     }

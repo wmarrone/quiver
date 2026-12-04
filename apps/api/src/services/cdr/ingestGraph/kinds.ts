@@ -21,6 +21,7 @@ export type GraphNodeId =
   | 'device'
   | 'noah_clinical'
   | 'sale_item'
+  | 'intake_submission'
 
 /** Harvest runner kinds — excludes `noah_clinical` (dedicated action) and `hearing_aid`. */
 export type HarvestRunnerKind =
@@ -35,6 +36,7 @@ export type HarvestRunnerKind =
   | 'visit'
   | 'device'
   | 'line_item'
+  | 'intake_submission'
 
 export const GRAPH_HARVEST_KIND: Partial<Record<GraphNodeId, HarvestRunnerKind>> = {
   clinic: 'clinic',
@@ -48,6 +50,7 @@ export const GRAPH_HARVEST_KIND: Partial<Record<GraphNodeId, HarvestRunnerKind>>
   appointment: 'visit',
   device: 'device',
   sale_item: 'line_item',
+  intake_submission: 'intake_submission',
 }
 
 export const METADATA_HARVEST_KINDS = [
