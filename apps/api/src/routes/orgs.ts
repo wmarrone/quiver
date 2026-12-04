@@ -13,6 +13,7 @@ import { requirePhiAccess } from '../services/authz/withinOrg'
 import { createOrgLocationEhrController } from '../controllers/orgLocationEhrController'
 import { buildAuthDomainControllerDeps, type MountAuthDomainRoutesDeps } from './authDomains'
 import { createNoahEsOperatorController } from '../controllers/noahEsController'
+import { createOrgIntakeAssignmentController } from '../controllers/orgIntakeAssignmentController'
 import { createProductionNoahEsStack } from '../services/noahEs/noahEsProduction'
 
 /**
@@ -80,6 +81,14 @@ export function createOrgsRouter(
     )
     r.get('/:slug/ehr-connection/runs', operator, ehrC.listRuns)
     r.get('/:slug/ehr-connection/inbound-files', operator, ehrC.listInboundFiles)
+    const intakeAssignC = createOrgIntakeAssignmentController({
+      dataSource,
+      encryptedFields: (d as MountAuthDomainRoutesDeps).encryptedFields,
+    })
+    r.get('/:slug/intake-assignment', operator, intakeAssignC.get)
+    r.post('/:slug/intake-assignment/propose', operator, intakeAssignC.propose)
+    r.put('/:slug/intake-assignment', operator, intakeAssignC.upsert)
+    r.delete('/:slug/intake-assignment', operator, intakeAssignC.remove)
     const noah = createProductionNoahEsStack(d as MountAuthDomainRoutesDeps)
     const noahC = createNoahEsOperatorController(noah.connection, noah.harvest, dataSource)
     r.get('/:slug/noah-es-connection', operator, phi, noahC.get)

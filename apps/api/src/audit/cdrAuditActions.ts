@@ -123,6 +123,16 @@ export const CDR_AUDIT_ACTIONS = {
     read: 'cdr_payment.read',
     list: 'cdr_payment.list',
   },
+  intakeSnapshot: {
+    read: 'cdr_intake_snapshot.read',
+    unmatchedList: 'cdr_intake_snapshot.unmatched_list',
+  },
+  intakeAssignment: {
+    read: 'cdr_intake_assignment.read',
+    propose: 'cdr_intake_assignment.propose',
+    upsert: 'cdr_intake_assignment.upsert',
+    deactivate: 'cdr_intake_assignment.deactivate',
+  },
 } as const
 
 type Leaf<T> = T extends Record<string, infer V> ? V : never

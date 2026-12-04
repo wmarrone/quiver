@@ -15,7 +15,14 @@ import {
   cdrPaymentDetailResponseSchema,
   cdrPaymentListResponseSchema,
   cdrVisitListResponseSchema,
+  patientIntakeChartResponseSchema,
+  patientIntakeForVisitResponseSchema,
   unaidedResultsCounselingDtoSchema,
+  unmatchedIntakeListResponseSchema,
+  type PatientIntakeChartResponse,
+  type PatientIntakeForVisitResponse,
+  type ParsedUnmatchedIntakesListQuery,
+  type UnmatchedIntakeListResponse,
   type CdrAppointmentTypeMappingListResponse,
   type CdrAppointmentTypeMappingRow,
   type CdrClinicalMeasuresSyncRunResponse,
@@ -205,6 +212,22 @@ export type CdrApi = {
     xOrgContext?: string,
     options?: { signal?: AbortSignal },
   ): Promise<UnaidedResultsCounselingDto>
+  getPatientIntake(
+    patientSlug: string,
+    xOrgContext?: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<PatientIntakeChartResponse>
+  getPatientVisitIntake(
+    patientSlug: string,
+    visitSlug: string,
+    xOrgContext?: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<PatientIntakeForVisitResponse>
+  listUnmatchedIntakes(
+    query?: Partial<ParsedUnmatchedIntakesListQuery>,
+    xOrgContext?: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<UnmatchedIntakeListResponse>
   listPatientDevices(
     slug: string,
     query?: CdrPatientDevicesListQuery,
@@ -613,6 +636,39 @@ export function createCdrApi(client: ApiRequester): CdrApi {
         ctx(xOrgContext),
       )
       return parseWithSchema(noahDeletedChartResponseSchema, raw, 'NoahDeletedChartResponse')
+    },
+    async getPatientIntake(patientSlug, xOrgContext, options) {
+      const raw = await client.request<unknown>(
+        'GET',
+        `/api/cdr/patients/${encodeURIComponent(patientSlug)}/intake`,
+        { ...ctx(xOrgContext), ...(options?.signal != null ? { signal: options.signal } : {}) },
+      )
+      return parseWithSchema(patientIntakeChartResponseSchema, raw, 'PatientIntakeChartResponse')
+    },
+    async getPatientVisitIntake(patientSlug, visitSlug, xOrgContext, options) {
+      const raw = await client.request<unknown>(
+        'GET',
+        `/api/cdr/patients/${encodeURIComponent(patientSlug)}/visits/${encodeURIComponent(visitSlug)}/intake`,
+        { ...ctx(xOrgContext), ...(options?.signal != null ? { signal: options.signal } : {}) },
+      )
+      return parseWithSchema(
+        patientIntakeForVisitResponseSchema,
+        raw,
+        'PatientIntakeForVisitResponse',
+      )
+    },
+    async listUnmatchedIntakes(query, xOrgContext, options) {
+      const raw = await client.request<unknown>('GET', '/api/cdr/unmatched-intakes', {
+        ...ctx(xOrgContext),
+        ...(options?.signal != null ? { signal: options.signal } : {}),
+        query: {
+          ...(query?.page != null ? { page: query.page } : {}),
+          ...(query?.limit != null ? { limit: query.limit } : {}),
+          ...(query?.sort != null ? { sort: query.sort } : {}),
+          ...(query?.order != null ? { order: query.order } : {}),
+        },
+      })
+      return parseWithSchema(unmatchedIntakeListResponseSchema, raw, 'UnmatchedIntakeListResponse')
     },
     async getMappingImpact(kind, xOrgContext) {
       const raw = await client.request<unknown>('GET', '/api/cdr/mapping-impact', {
