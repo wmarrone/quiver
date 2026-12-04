@@ -32,7 +32,8 @@ export const dssi11OutcomeSchema = z.discriminatedUnion('status', [
   z
     .object({
       status: z.literal('withheld'),
-      reason: z.enum(['wording_mismatch', 'option_band_mismatch', 'incomplete_items']),
+      // FLO221P-5 / FLO221C-3: withheld is strictly for wording or option-band mismatch, never missing items.
+      reason: z.enum(['wording_mismatch', 'option_band_mismatch']),
       mismatches: z.array(z.string()),
       flaggedForClinicalReview: z.literal(true),
       provenance: dssi11ProvenanceSchema,
@@ -41,7 +42,8 @@ export const dssi11OutcomeSchema = z.discriminatedUnion('status', [
   z
     .object({
       status: z.literal('unavailable'),
-      reason: z.enum(['unverified_mapping', 'not_present']),
+      // FLO221C-3: `missing_items` is provisional until MQ1 confirms partial-response handling.
+      reason: z.enum(['unverified_mapping', 'not_present', 'missing_items']),
     })
     .strict(),
 ])

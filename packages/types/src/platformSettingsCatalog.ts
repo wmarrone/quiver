@@ -382,7 +382,7 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     field: 'patientIntakeViewEnabled',
     label: 'Patient intake view',
     helpText:
-      'When on, staff with clinical review and PHI access can view imported Suno patient intake snapshots on the patient chart. Off by default and treated as off if unreadable. DB-only setting (ignores environment variables). Per-practice rollout uses practice intake form assignments.',
+      'When on, staff with clinical review and PHI access can view imported Suno patient intake snapshots on the patient chart and the Unmatched intake tab. Off by default and treated as off if unreadable. DB-only setting (ignores environment variables). Per-practice rollout uses practice intake form assignments.',
     valueKind: 'boolean',
     defaultValue: false,
     envVar: null,

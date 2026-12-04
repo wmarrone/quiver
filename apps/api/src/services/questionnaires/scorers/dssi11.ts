@@ -41,19 +41,23 @@ function resolveBandPoints(rawValue: unknown, reference: Dssi11PublishedReferenc
 }
 
 /**
- * Direct DSSI-11 evaluator called by the intake projector (Bob item 5, FLO221P-5).
+ * Direct DSSI-11 evaluator called by the intake projector (Bob item 5, FLO221P-5, FLO221C-3).
  *
  * - Returns `unavailable` (`unverified_mapping`) while `DSSI11_PUBLISHED_REFERENCE`
- *   is `null` (MQ1 content gate FLO45P-6) or when the mapping has no DSSI-11 items.
+ *   is `null` (MQ1 content gate FLO45P-6).
+ * - Returns `unavailable` (`not_present`) when the form mapping includes no DSSI-11 items.
  * - Returns `withheld` strictly for wording or option-band mismatches against the
  *   published reference (FLO45-8).
- * - Never returns `withheld` for missing items (FLO221P-5): provisionally emits
- *   `unavailable` (`not_present`) until MQ1 confirms partial-response handling.
+ * - Never returns `withheld` for missing items (FLO221P-5 / FLO221C-3): provisionally emits
+ *   `unavailable` (`missing_items`) until MQ1 confirms partial-response handling.
  */
 export function evaluateDssi11Outcome(input: EvaluateDssi11Input): Dssi11Outcome {
   const reference = input.reference === undefined ? DSSI11_PUBLISHED_REFERENCE : input.reference
-  if (reference == null || input.mapping == null || input.mapping.items.length === 0) {
+  if (reference == null) {
     return { status: 'unavailable', reason: 'unverified_mapping' }
+  }
+  if (input.mapping == null || input.mapping.items.length === 0) {
+    return { status: 'unavailable', reason: 'not_present' }
   }
 
   const provenance = {
@@ -86,13 +90,15 @@ export function evaluateDssi11Outcome(input: EvaluateDssi11Input): Dssi11Outcome
   for (const refItem of reference.items) {
     const mapped = mappingByKey.get(refItem.itemKey)
     if (mapped == null) {
-      return { status: 'unavailable', reason: 'not_present' }
+      // Provisional until MQ1 confirms partial-response handling (FLO221C-3).
+      return { status: 'unavailable', reason: 'missing_items' }
     }
     const rawValue = input.rawAnswersByQuestionId.get(mapped.sourceQuestionId)
     const points = resolveBandPoints(rawValue, reference)
     if (points == null) {
-      // FLO221P-5: never emit `withheld` for missing/blank items; provisionally `unavailable`.
-      return { status: 'unavailable', reason: 'not_present' }
+      // FLO221P-5 / FLO221C-3: never emit `withheld` for missing/blank items;
+      // provisionally emit `missing_items` until MQ1 confirms partial-response handling.
+      return { status: 'unavailable', reason: 'missing_items' }
     }
     total += points
   }

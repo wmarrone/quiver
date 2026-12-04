@@ -112,12 +112,21 @@ describe('evaluateDssi11Outcome (MQ1 gate & FLO221P-5)', () => {
     })
   })
 
-  it('never emits withheld for missing answers; provisionally emits unavailable (FLO221P-5)', () => {
+  it('returns not_present when DSSI-11 is absent from the form mapping', () => {
+    const result = evaluateDssi11Outcome({
+      rawAnswersByQuestionId: new Map(),
+      mapping: null,
+      reference: SYNTHETIC_REFERENCE,
+    })
+    expect(result).toEqual({ status: 'unavailable', reason: 'not_present' })
+  })
+
+  it('never emits withheld for missing answers; provisionally emits unavailable missing_items (FLO221P-5, FLO221C-3)', () => {
     const result = evaluateDssi11Outcome({
       rawAnswersByQuestionId: new Map([['q_dssi_1', 'Always']]),
       mapping: MATCHING_MAPPING,
       reference: SYNTHETIC_REFERENCE,
     })
-    expect(result).toEqual({ status: 'unavailable', reason: 'not_present' })
+    expect(result).toEqual({ status: 'unavailable', reason: 'missing_items' })
   })
 })

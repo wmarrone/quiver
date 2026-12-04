@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest'
+import { PLATFORM_SETTING_BY_KEY } from '../../platformSettingsCatalog.js'
 import {
   ARROW_PATIENT_INTAKE_SLUG,
   DSSI11_PUBLISHED_REFERENCE,
+  DSSI11_UNAVAILABLE_STAFF_MESSAGE,
   UNMATCHED_INTAKE_BANNER,
   UNMATCHED_MISSING_PATIENT_ID_HINT,
   UNMATCHED_REASON_LABELS,
   UNMATCHED_RETRY_EXPIRED_HINT,
   checkDssi11WordingAndBands,
+  dssi11OutcomeSchema,
   importedIntakeSnapshotDtoSchema,
   patientIntakeChartResponseSchema,
   patientIntakeForVisitResponseSchema,
@@ -68,9 +71,35 @@ describe('QVR-221 intake import contracts', () => {
     })
   })
 
-  describe('DSSI-11 published reference gate (FLO45P-6 / MQ1)', () => {
+  describe('DSSI-11 published reference gate (FLO45P-6 / MQ1 / FLO221C-3)', () => {
     it('keeps DSSI11_PUBLISHED_REFERENCE null until MQ1 arrives', () => {
       expect(DSSI11_PUBLISHED_REFERENCE).toBeNull()
+    })
+
+    it('rejects incomplete_items as a withheld reason and accepts provisional missing_items as unavailable (FLO221C-3)', () => {
+      expect(
+        dssi11OutcomeSchema.safeParse({
+          status: 'withheld',
+          reason: 'incomplete_items',
+          mismatches: [],
+          flaggedForClinicalReview: true,
+          provenance: { kind: 'module', moduleName: 'dssi11', moduleVersion: '1.0' },
+        }).success,
+      ).toBe(false)
+
+      expect(
+        dssi11OutcomeSchema.parse({
+          status: 'unavailable',
+          reason: 'missing_items',
+        }),
+      ).toEqual({ status: 'unavailable', reason: 'missing_items' })
+
+      expect(DSSI11_UNAVAILABLE_STAFF_MESSAGE).toBe('DSSI-11 score not available.')
+    })
+
+    it('documents both the patient chart and the Unmatched intake tab on patient_intake_view_enabled helpText (Flo nit)', () => {
+      const def = PLATFORM_SETTING_BY_KEY.get('platform.patient_intake_view_enabled')
+      expect(def?.helpText).toContain('and the Unmatched intake tab')
     })
 
     it('detects wording and option-band mismatches against a synthetic reference', () => {
