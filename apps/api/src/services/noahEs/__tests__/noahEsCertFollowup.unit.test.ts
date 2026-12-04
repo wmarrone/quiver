@@ -39,7 +39,7 @@ import {
 } from '../noahEsLifecycleWriter'
 import type { DataSource } from 'typeorm'
 import { noahEsEventPatientLookupSql } from '../noahEsEventPatientLookup'
-import { handleNoahEsPatientMerged } from '../noahEsPatientMerged'
+import { handleNoahEsPatientMerged, requeueMergePartiesMissing } from '../noahEsPatientMerged'
 import { parseNoahReferenceIds, parseNoahTransmission } from '../noahEsReferenceIds'
 import type { NoahEsEvent } from '../../../entities/NoahEsEvent'
 
@@ -416,7 +416,37 @@ describe('lifecycle coercion and deleted-list clocks', () => {
     })
     expect(equal.outcome).toBe('stale_merge')
     expect(error.mock.calls).toHaveLength(0)
+
+    // N34: strictly newer resend naming the SAME survivor does not log disagreement
+    const sameSurvivor = await applyPatientMerged(queuedDataSource([[source], [source], [tomb]]), {
+      ...base,
+      sourceGuid: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab',
+      survivorGuid: 'BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB',
+      transmissionAt: new Date('2026-10-06T00:00:00Z'),
+      target: 'api',
+    })
+    expect(sameSurvivor.outcome).toBe('already_merged')
+    expect(sameSurvivor.changed).toBe(false)
+    expect(error.mock.calls).toHaveLength(0)
     error.mockRestore()
+  })
+
+  it('requeueMergePartiesMissing is connection-scoped and returns affectedRows', async () => {
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce({ affectedRows: 2 })
+      .mockResolvedValueOnce({ affectedRows: 0 })
+    const now = new Date('2026-10-16T00:00:00Z')
+    const first = await requeueMergePartiesMissing({ query } as never, 42, now)
+    const second = await requeueMergePartiesMissing({ query } as never, 42, now)
+    expect(first).toBe(2)
+    expect(second).toBe(0)
+    expect(query).toHaveBeenCalledTimes(2)
+    const [sql, params] = query.mock.calls[0] as [string, unknown[]]
+    expect(sql).toContain("outcome = 'merge_parties_missing'")
+    expect(sql).toContain('merge_survivor_guid IS NOT NULL')
+    expect(sql).toContain('connection_id = ?')
+    expect(params).toEqual([now, 42])
   })
 
   it('throws when a hop appears between the read and the lock', async () => {
