@@ -31,6 +31,7 @@ export const AUDIT_RESOURCE_DOMAINS: Readonly<Record<string, string>> = {
   cdr_inbound_file: 'cdr_inbound_file',
   cdr_inbound_inbox: 'cdr_inbound_inbox',
   cdr_ingestion_run: 'cdr_ingestion_run',
+  cdr_intake_form_assignment: 'cdr_intake_form_assignment',
   cdr_invoice: 'cdr_invoice',
   cdr_line_item: 'cdr_line_item',
   cdr_patient: 'cdr_patient',

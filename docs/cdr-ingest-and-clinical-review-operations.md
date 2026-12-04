@@ -456,3 +456,14 @@ scripts/cd/run-precompute-task.sh prod <image-uri>
 ```
 
 Verify the org’s May–Jul 2026 invoiced dollars are non-zero and `cdr_line_item.delivered_at` coverage has moved off the pre-fix 57-row floor before treating the dashboard as testable.
+
+## Suno patient intake assignment & unmatched queue
+
+Platform operators manage Suno patient intake connections per practice at **Organizations → <Practice> → Intake assignment** (`/admin/orgs/:slug/intake-assignment`). These operator endpoints are on the never-agent route list and require a non-impersonating platform operator.
+
+1. Enter the practice's Suno form ID (alphanumeric, `_`, `-` only) and click **Fetch schema & propose** to inspect the Suno form definition without reading any patient submissions.
+2. Review and adjust concept mappings against the pinned `arrow-patient-intake` template, header name/email roles, and Section V consent mappings, then click **Save mapping version**. Saving appends a new immutable mapping version; earlier imported snapshots retain the version they were imported under.
+3. Monitor the status badge (**Not connected**, **Active**, or **Drifted**) and the **Recent schema drift findings** card (counts and question IDs only — never patient answers). Saving a new mapping version after drift returns the status to **Active**.
+4. Click **Deactivate assignment** to stop all future Suno form pulls for that practice. Previously imported snapshots and existing **Unmatched intake** rows remain visible to authorized staff while `platform.patient_intake_view_enabled` is enabled.
+
+Staff with `cdr.clinical-review.read` and PHI access view imported snapshots on the patient chart and monitor unlinked submissions on the view-only **Clinical review → Unmatched intake** tab (hidden while `platform.patient_intake_view_enabled` is off). To resolve an unmatched intake, update the patient link in Suno; the submission attaches to the patient chart automatically on the next sync (within the 30-day automatic retry window).
