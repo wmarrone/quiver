@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { ARROW_PATIENT_INTAKE_SLUG, type SunoFormDetails } from '@quiver/types'
+import {
+  ARROW_PATIENT_INTAKE_SLUG,
+  questionnaireSchema,
+  type SunoFormDetails,
+} from '@quiver/types'
 import type { ParsedSunoIntakeSubmission } from '../../../../cdr/adapters/suno/sunoIntakeParser'
-import { detectIntakeDrift } from '../intakeDriftDetector'
+import { createIntakeDriftAccumulator, detectIntakeDrift } from '../intakeDriftDetector'
 import { evaluateIntakeDemographicDiscrepancies } from '../intakeDiscrepancyEvaluator'
 import { proposeIntakeMapping } from '../intakeMappingProposer'
 import { projectIntakeSubmission, type IntakeProjectionMapping } from '../intakeSnapshotProjector'
@@ -176,6 +180,178 @@ describe('QVR-221 pure intake services', () => {
     expect(projected.dssi11Json).toEqual({ status: 'unavailable', reason: 'unverified_mapping' })
     expect(projected.completenessJson.status).toBe('incomplete')
     expect(projected.canonicalAnswersSha256).toHaveLength(64)
+  })
+
+  it('produces raw-answer digest sensitive to consent-only and header-only edits, and invariant to mapping changes (BH221C-1)', () => {
+    const baseSub: ParsedSunoIntakeSubmission = {
+      sunoSubmissionId: 'sub-raw-1',
+      sunoFormId: 'syn_form_1',
+      sunoPatientId: 'pat-1',
+      sunoAppointmentId: null,
+      originalSubmittedAt: new Date('2026-11-10T14:00:00.000Z'),
+      updatedAt: new Date('2026-11-10T14:00:00.000Z'),
+      answers: [
+        { questionId: 'q_fn', label: 'First Name', rawValue: 'Taylor' },
+        { questionId: 'q_ln', label: 'Last Name', rawValue: 'Sample' },
+        { questionId: 'q_email', label: 'Email', rawValue: 'taylor@example.test' },
+        { questionId: 'q_dob', label: 'Date of Birth', rawValue: '1975-06-15' },
+        { questionId: 'q_hipaa', label: 'HIPAA Privacy Notice', rawValue: 'I Agree' },
+        { questionId: 'q_extra', label: 'Favorite Hobby', rawValue: 'Gardening' },
+      ],
+    }
+
+    const pBase = projectIntakeSubmission({ submission: baseSub, mapping: SYNTHETIC_MAPPING })
+
+    // Consent-only change (mapped answersJson is identical, raw consent changed) -> different digest
+    const pConsentChanged = projectIntakeSubmission({
+      submission: {
+        ...baseSub,
+        answers: baseSub.answers.map((a) =>
+          a.questionId === 'q_hipaa' ? { ...a, rawValue: 'I Decline' } : a,
+        ),
+      },
+      mapping: SYNTHETIC_MAPPING,
+    })
+    expect(pConsentChanged.answersJson).toEqual(pBase.answersJson)
+    expect(pConsentChanged.canonicalAnswersSha256).not.toBe(pBase.canonicalAnswersSha256)
+
+    // Header-only change (even when header field is NOT mapped to answersJson) -> different digest
+    const headerOnlyMapping: IntakeProjectionMapping = {
+      ...SYNTHETIC_MAPPING,
+      conceptMappingsJson: SYNTHETIC_MAPPING.conceptMappingsJson.filter(
+        (r) => r.conceptKey !== 'email',
+      ),
+    }
+    const pHeader1 = projectIntakeSubmission({ submission: baseSub, mapping: headerOnlyMapping })
+    const pHeader2 = projectIntakeSubmission({
+      submission: {
+        ...baseSub,
+        answers: baseSub.answers.map((a) =>
+          a.questionId === 'q_email' ? { ...a, rawValue: 'taylor.fixed@example.test' } : a,
+        ),
+      },
+      mapping: headerOnlyMapping,
+    })
+    expect(pHeader2.answersJson).toEqual(pHeader1.answersJson)
+    expect(pHeader2.canonicalAnswersSha256).not.toBe(pHeader1.canonicalAnswersSha256)
+
+    // Same raw submission projected under a DIFFERENT mapping version -> IDENTICAL digest
+    expect(pHeader1.canonicalAnswersSha256).toBe(pBase.canonicalAnswersSha256)
+  })
+
+  it('moves answers that fail template schema validation or type coercion into unmappedAnswersJson instead of dropping them (BH221C-2, Bob B3)', () => {
+    const templateSchema = questionnaireSchema.parse({
+      schemaVersion: 1,
+      sections: [{ id: 'sec_1', title: 'Identity', order: 1 }],
+      questions: [
+        {
+          id: 'dob',
+          sectionId: 'sec_1',
+          order: 1,
+          type: 'date',
+          prompt: 'Date of Birth',
+          required: true,
+        },
+        {
+          id: 'full_name',
+          sectionId: 'sec_1',
+          order: 2,
+          type: 'free_text',
+          prompt: 'Full Name',
+          required: true,
+        },
+      ],
+    })
+
+    const mappingWithNumeric: IntakeProjectionMapping = {
+      ...SYNTHETIC_MAPPING,
+      conceptMappingsJson: [
+        ...SYNTHETIC_MAPPING.conceptMappingsJson,
+        {
+          kind: 'single',
+          conceptKey: 'hearing_aid_age_years',
+          sourceQuestionId: 'q_extra',
+          verificationState: 'unverified',
+          valueTransform: 'number',
+        },
+      ],
+    }
+
+    const submission: ParsedSunoIntakeSubmission = {
+      sunoSubmissionId: 'sub-invalid-typed',
+      sunoFormId: 'syn_form_1',
+      sunoPatientId: 'pat-1',
+      sunoAppointmentId: null,
+      originalSubmittedAt: new Date('2026-11-10T14:00:00.000Z'),
+      updatedAt: new Date('2026-11-10T14:00:00.000Z'),
+      answers: [
+        { questionId: 'q_fn', label: 'First Name', rawValue: 'Taylor' },
+        { questionId: 'q_ln', label: 'Last Name', rawValue: 'Sample' },
+        { questionId: 'q_dob', label: 'Date of Birth', rawValue: 'not-a-date' },
+        { questionId: 'q_extra', label: 'Aid Age', rawValue: 'about three years' },
+      ],
+    }
+
+    const projected = projectIntakeSubmission({
+      submission,
+      mapping: mappingWithNumeric,
+      templateSchema,
+    })
+
+    // Invalid date removed from answersJson AND preserved in unmappedAnswersJson with schema note
+    expect(projected.answersJson.dob).toBeUndefined()
+    expect(projected.answersJson.hearing_aid_age_years).toBeUndefined()
+    expect(projected.answersJson.full_name).toBe('Taylor Sample')
+    expect(projected.unmappedAnswersJson).toEqual(
+      expect.arrayContaining([
+        {
+          sourceKey: 'q_dob',
+          sourceLabel: 'Date of Birth (invalid for schema)',
+          rawValue: 'not-a-date',
+        },
+        {
+          sourceKey: 'q_extra',
+          sourceLabel: 'Favorite Hobby (invalid for schema)',
+          rawValue: 'about three years',
+        },
+      ]),
+    )
+  })
+
+  it('streams drift detection with createIntakeDriftAccumulator matching detectIntakeDrift (Bob SF1)', () => {
+    const submissions: ParsedSunoIntakeSubmission[] = [
+      {
+        sunoSubmissionId: 'sub-s1',
+        sunoFormId: 'syn_form_1',
+        sunoPatientId: 'pat-1',
+        sunoAppointmentId: null,
+        originalSubmittedAt: new Date('2026-11-10T14:00:00.000Z'),
+        updatedAt: new Date('2026-11-10T14:00:00.000Z'),
+        answers: [
+          { questionId: 'q_fn', label: null, rawValue: 'Alex' },
+          { questionId: 'q_unknown_1', label: null, rawValue: 'secret' },
+        ],
+      },
+      {
+        sunoSubmissionId: 'sub-s2',
+        sunoFormId: 'syn_form_1',
+        sunoPatientId: 'pat-2',
+        sunoAppointmentId: null,
+        originalSubmittedAt: new Date('2026-11-10T15:00:00.000Z'),
+        updatedAt: new Date('2026-11-10T15:00:00.000Z'),
+        answers: [
+          { questionId: 'q_fn', label: null, rawValue: 'Sam' },
+          { questionId: 'q_ln', label: null, rawValue: 'Sample' },
+          { questionId: 'q_dob', label: null, rawValue: '1980-01-01' },
+          { questionId: 'q_phone', label: null, rawValue: '555-010-1000' },
+          { questionId: 'q_hipaa', label: null, rawValue: 'I Agree' },
+        ],
+      },
+    ]
+
+    const acc = createIntakeDriftAccumulator(SYNTHETIC_MAPPING)
+    for (const s of submissions) acc.recordSubmission(s)
+    expect(acc.finalize()).toEqual(detectIntakeDrift({ mapping: SYNTHETIC_MAPPING, submissions }))
   })
 
   it('proposes mappings purely from labels/types with zero hardcoded form IDs', () => {

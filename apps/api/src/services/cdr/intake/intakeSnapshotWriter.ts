@@ -88,9 +88,18 @@ async function writeOnceInTransaction(
     now: input.now,
   })
 
-  // Bob item 1: version bump is strictly driven by canonicalAnswersSha256 difference,
-  // independent of raw_payload, hash_version, and header_roles_json.
-  if (latest != null && latest.canonicalAnswersSha256 === input.projected.canonicalAnswersSha256) {
+  // BH221C-1 / Bob B1:
+  // 1) A payload whose Suno revision time (`updatedAt`) is not newer than the latest
+  //    stored version (`sunoUpdatedAt`) is stale and treated as unchanged (never cuts v+1).
+  // 2) An identical raw-answer digest (`canonicalAnswersSha256`) is idempotent and unchanged.
+  // A genuine A -> B -> A revert with T3 > T2 has both a newer `updatedAt` and a differing
+  // digest against v2 (B), so it still cuts v3.
+  const isStaleRevision =
+    latest != null && input.submission.updatedAt.getTime() <= latest.sunoUpdatedAt.getTime()
+  const isIdenticalDigest =
+    latest != null && latest.canonicalAnswersSha256 === input.projected.canonicalAnswersSha256
+
+  if (latest != null && (isStaleRevision || isIdenticalDigest)) {
     if (linkResolution.patientId != null) {
       await linkSubmissionVersionsToPatient(manager, {
         orgId: input.orgId,
@@ -133,6 +142,7 @@ async function writeOnceInTransaction(
     submittedEmail: input.projected.submittedEmail,
     originalSubmittedAt,
     submittedAt,
+    sunoUpdatedAt: input.submission.updatedAt,
     importedAt: input.now,
     answersJson: input.projected.answersJson,
     sectionVerificationJson: input.projected.sectionVerificationJson,

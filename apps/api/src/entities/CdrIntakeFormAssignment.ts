@@ -40,9 +40,6 @@ export class CdrIntakeFormAssignment {
   @Column({ type: 'bigint', nullable: true, name: 'active_mapping_version_id' })
   activeMappingVersionId!: string | null
 
-  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'last_drift_detected_at' })
-  lastDriftDetectedAt!: Date | null
-
   @Column({ type: 'int', nullable: true, name: 'created_by_user_id' })
   createdByUserId!: number | null
 

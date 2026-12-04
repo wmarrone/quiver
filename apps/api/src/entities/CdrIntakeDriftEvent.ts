@@ -21,6 +21,7 @@ import { Org } from './Org'
 @Entity('cdr_intake_drift_event')
 @Index('UQ_cdr_intake_drift_event_slug', ['slug'], { unique: true })
 @Index('IX_cdr_intake_drift_event_org_detected', ['orgId', 'detectedAt'])
+@Index('IX_cdr_intake_drift_event_mapping_detected', ['mappingVersionId', 'detectedAt'])
 export class CdrIntakeDriftEvent {
   @PrimaryGeneratedColumn({ type: 'bigint' })
   id!: string

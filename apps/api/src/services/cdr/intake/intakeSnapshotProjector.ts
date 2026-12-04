@@ -20,7 +20,7 @@ import {
   type SunoFormDetails,
 } from '@quiver/types'
 import type { ParsedSunoIntakeSubmission } from '../../../cdr/adapters/suno/sunoIntakeParser'
-import { computeCanonicalAnswersSha256 } from '../../../cdr/adapters/suno/sunoIntakeSubmissionHashRecipe'
+import { computeCanonicalRawAnswersSha256 } from '../../../cdr/adapters/suno/sunoIntakeSubmissionHashRecipe'
 import { evaluateDssi11Outcome } from '../../questionnaires/scorers/dssi11'
 import { validateIntakeSnapshotWriteColumns } from './intakeSnapshotWriteSchemas'
 
@@ -214,17 +214,32 @@ export function projectIntakeSubmission(input: {
 
   const answersJson: Record<string, unknown> = {}
   const conceptVerificationJson: Record<string, IntakeVerificationState> = {}
+  const sourceQuestionIdsByConcept = new Map<string, string[]>()
+  const invalidForSchemaQuestionIds = new Set<string>()
 
   for (const rule of mapping.conceptMappingsJson) {
     conceptVerificationJson[rule.conceptKey] = rule.verificationState
     if (rule.kind === 'single') {
       consumedQuestionIds.add(rule.sourceQuestionId)
-      const transformed = transformSingleValue(rawByQuestionId.get(rule.sourceQuestionId), rule)
+      const prev = sourceQuestionIdsByConcept.get(rule.conceptKey) ?? []
+      prev.push(rule.sourceQuestionId)
+      sourceQuestionIdsByConcept.set(rule.conceptKey, prev)
+
+      const rawValue = rawByQuestionId.get(rule.sourceQuestionId)
+      const transformed = transformSingleValue(rawValue, rule)
       if (transformed != null) {
         answersJson[rule.conceptKey] = transformed
+      } else if (asNonEmptyString(rawValue) != null) {
+        // BH221C-2 / Bob B3: keep unparseable non-empty values in unmappedAnswers rather than dropping them.
+        invalidForSchemaQuestionIds.add(rule.sourceQuestionId)
       }
     } else {
-      for (const qid of rule.sourceQuestionIds) consumedQuestionIds.add(qid)
+      const prev = sourceQuestionIdsByConcept.get(rule.conceptKey) ?? []
+      for (const qid of rule.sourceQuestionIds) {
+        consumedQuestionIds.add(qid)
+        prev.push(qid)
+      }
+      sourceQuestionIdsByConcept.set(rule.conceptKey, prev)
       const combined = combineCompositeValues(
         rule.sourceQuestionIds.map((qid) => asNonEmptyString(rawByQuestionId.get(qid))),
         rule.combiner,
@@ -238,11 +253,14 @@ export function projectIntakeSubmission(input: {
   if (input.templateSchema != null) {
     const check = validateImportedIntakeAnswers(input.templateSchema, answersJson)
     if (!check.ok) {
-      // Drop values that fail the stamped template's item-type schema into unmappedAnswers
-      // rather than silently writing invalid typed answers to the canonical map.
+      // BH221C-2 / Bob B3: move values that fail the stamped template's item-type schema
+      // into unmappedAnswersJson so no answered source question is silently dropped.
       for (const err of check.errors) {
         if (err.questionId !== '_unknown' && err.questionId in answersJson) {
           delete answersJson[err.questionId]
+          for (const sourceQid of sourceQuestionIdsByConcept.get(err.questionId) ?? []) {
+            invalidForSchemaQuestionIds.add(sourceQid)
+          }
         }
       }
     }
@@ -320,12 +338,19 @@ export function projectIntakeSubmission(input: {
 
   const unmappedAnswersJson: IntakeUnmappedAnswer[] = []
   for (const answer of submission.answers) {
-    if (consumedQuestionIds.has(answer.questionId)) continue
+    const isInvalidForSchema = invalidForSchemaQuestionIds.has(answer.questionId)
+    if (consumedQuestionIds.has(answer.questionId) && !isInvalidForSchema) continue
     const rawStr = asNonEmptyString(answer.rawValue)
     if (rawStr == null) continue
+    const baseLabel = labelByQuestionId.get(answer.questionId) ?? answer.label ?? null
+    const sourceLabel = isInvalidForSchema
+      ? baseLabel != null
+        ? `${baseLabel} (invalid for schema)`
+        : 'Invalid for schema'
+      : baseLabel
     unmappedAnswersJson.push({
       sourceKey: answer.questionId,
-      sourceLabel: labelByQuestionId.get(answer.questionId) ?? answer.label ?? null,
+      sourceLabel,
       rawValue: rawStr,
     })
   }
@@ -355,7 +380,7 @@ export function projectIntakeSubmission(input: {
     submittedName,
     submittedEmail,
     answersJson,
-    canonicalAnswersSha256: computeCanonicalAnswersSha256(answersJson),
+    canonicalAnswersSha256: computeCanonicalRawAnswersSha256(submission.answers),
     ...validated,
   }
 }

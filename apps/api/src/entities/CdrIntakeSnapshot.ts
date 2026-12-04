@@ -89,6 +89,9 @@ export class CdrIntakeSnapshot {
   @Column({ type: 'datetime', precision: 3, name: 'submitted_at' })
   submittedAt!: Date
 
+  @Column({ type: 'datetime', precision: 3, name: 'suno_updated_at' })
+  sunoUpdatedAt!: Date
+
   @Column({ type: 'datetime', precision: 3, name: 'imported_at' })
   importedAt!: Date
 

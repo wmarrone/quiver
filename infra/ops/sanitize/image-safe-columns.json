@@ -13,7 +13,6 @@
       "created_by_user_id",
       "deleted_at",
       "id",
-      "last_drift_detected_at",
       "org_id",
       "slug",
       "suno_form_id",

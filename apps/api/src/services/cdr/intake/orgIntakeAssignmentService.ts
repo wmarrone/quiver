@@ -84,7 +84,7 @@ export async function getOrgIntakeAssignment(
     }
   }
 
-  const [versions, driftEvents, syncState] = await Promise.all([
+  const [versions, driftEvents, latestActiveDrift, syncState] = await Promise.all([
     dataSource.getRepository(CdrIntakeMappingVersion).find({
       where: { assignmentId: assignment.id, orgId },
       order: { versionNumber: 'DESC' },
@@ -94,6 +94,18 @@ export async function getOrgIntakeAssignment(
       order: { detectedAt: 'DESC' },
       take: 20,
     }),
+    // Bob B2: status comes strictly from drift events tied to the active mapping version,
+    // so a v1 import finishing after the operator saves v2 never marks v2 as drifted.
+    assignment.activeMappingVersionId != null
+      ? dataSource.getRepository(CdrIntakeDriftEvent).findOne({
+          where: {
+            assignmentId: assignment.id,
+            orgId,
+            mappingVersionId: assignment.activeMappingVersionId,
+          },
+          order: { detectedAt: 'DESC' },
+        })
+      : Promise.resolve(null),
     dataSource.getRepository(CdrIntakeSyncState).findOne({ where: { orgId } }),
   ])
 
@@ -103,20 +115,15 @@ export async function getOrgIntakeAssignment(
       ? versions.find((v) => v.id === assignment.activeMappingVersionId) ?? null
       : null
 
-  const hasDriftSinceActive =
-    assignment.lastDriftDetectedAt != null &&
-    (activeVersion == null ||
-      assignment.lastDriftDetectedAt.getTime() >= activeVersion.createdAt.getTime())
-
   return {
-    status: hasDriftSinceActive ? 'drifted' : 'active',
+    status: latestActiveDrift != null ? 'drifted' : 'active',
     assignment: {
       slug: assignment.slug,
       sunoFormId: assignment.sunoFormId,
       sunoFormTitle: assignment.sunoFormTitle,
       activeMappingVersionNumber: activeVersion?.versionNumber ?? null,
       lastSyncedAt: syncState?.lastSyncedAt?.toISOString() ?? null,
-      lastDriftDetectedAt: assignment.lastDriftDetectedAt?.toISOString() ?? null,
+      lastDriftDetectedAt: latestActiveDrift?.detectedAt.toISOString() ?? null,
       createdAt: assignment.createdAt.toISOString(),
       updatedAt: assignment.updatedAt.toISOString(),
     },
@@ -259,7 +266,6 @@ export async function upsertOrgIntakeAssignment(
             sunoFormId: payload.sunoFormId,
             sunoFormTitle: payload.sunoFormTitle ?? payload.sourceSchema.title ?? null,
             activeMappingVersionId: null,
-            lastDriftDetectedAt: null,
             createdByUserId: input.actorUserId,
             updatedByUserId: input.actorUserId,
             deletedAt: null,

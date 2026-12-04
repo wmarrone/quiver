@@ -8,6 +8,7 @@ import {
 import { parseSunoFormDetails, parseSunoIntakeSubmission } from '../sunoIntakeParser'
 import {
   computeCanonicalAnswersSha256,
+  computeCanonicalRawAnswersSha256,
   hashSunoIntakeSubmissionV1Payload,
 } from '../sunoIntakeSubmissionHashRecipe'
 
@@ -140,7 +141,7 @@ describe('Suno intake adapter (AC3, BH221P-1, Q221-F5)', () => {
     })
   })
 
-  describe('hash recipe and canonical answers digest', () => {
+  describe('hash recipe and canonical raw answers digest (BH221C-1)', () => {
     it('produces identical digests for equivalent objects regardless of key order', () => {
       const h1 = hashSunoIntakeSubmissionV1Payload({ id: 'sub-1', status: 'completed' })
       const h2 = hashSunoIntakeSubmissionV1Payload({ status: 'completed', id: 'sub-1' })
@@ -152,6 +153,46 @@ describe('Suno intake adapter (AC3, BH221P-1, Q221-F5)', () => {
       expect(d1).not.toBe(
         computeCanonicalAnswersSha256({ full_name: 'Alex Sample', dob: '1980-01-02' }),
       )
+    })
+
+    it('hashes normalized raw answers + consents independently of order, whitespace, or blank fields (BH221C-1)', () => {
+      const base = computeCanonicalRawAnswersSha256([
+        { questionId: 'q_name', rawValue: '  Alex Sample  ' },
+        { questionId: 'q_consent', rawValue: 'I Agree' },
+        { questionId: 'q_multi', rawValue: ['B', 'A'] },
+        { questionId: 'q_empty', rawValue: '   ' },
+      ])
+      const reordered = computeCanonicalRawAnswersSha256([
+        { questionId: 'q_multi', rawValue: ['A', 'B'] },
+        { questionId: 'q_consent', rawValue: 'I Agree' },
+        { questionId: 'q_name', rawValue: 'Alex Sample' },
+      ])
+      expect(base).toBe(reordered)
+
+      // Consent-only change alters digest
+      const consentChanged = computeCanonicalRawAnswersSha256([
+        { questionId: 'q_name', rawValue: 'Alex Sample' },
+        { questionId: 'q_consent', rawValue: 'I Decline' },
+        { questionId: 'q_multi', rawValue: ['A', 'B'] },
+      ])
+      expect(consentChanged).not.toBe(base)
+
+      // Header-only change alters digest
+      const headerChanged = computeCanonicalRawAnswersSha256([
+        { questionId: 'q_name', rawValue: 'Alex Corrected' },
+        { questionId: 'q_consent', rawValue: 'I Agree' },
+        { questionId: 'q_multi', rawValue: ['A', 'B'] },
+      ])
+      expect(headerChanged).not.toBe(base)
+
+      // Unmapped-answer change alters digest
+      const unmappedChanged = computeCanonicalRawAnswersSha256([
+        { questionId: 'q_name', rawValue: 'Alex Sample' },
+        { questionId: 'q_consent', rawValue: 'I Agree' },
+        { questionId: 'q_multi', rawValue: ['A', 'B'] },
+        { questionId: 'q_unmapped', rawValue: 'Added note' },
+      ])
+      expect(unmappedChanged).not.toBe(base)
     })
   })
 })

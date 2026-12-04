@@ -1,16 +1,13 @@
 import { generateSlug, resolveIntakeRenderTemplate } from '@quiver/types'
 import { IsNull, type DataSource } from 'typeorm'
 import type { SunoClient } from '../../../cdr/adapters/suno/SunoClient'
-import {
-  parseSunoIntakeSubmission,
-  type ParsedSunoIntakeSubmission,
-} from '../../../cdr/adapters/suno/sunoIntakeParser'
+import { parseSunoIntakeSubmission } from '../../../cdr/adapters/suno/sunoIntakeParser'
 import { CdrIntakeDriftEvent } from '../../../entities/CdrIntakeDriftEvent'
 import { CdrIntakeFormAssignment } from '../../../entities/CdrIntakeFormAssignment'
 import { CdrIntakeMappingVersion } from '../../../entities/CdrIntakeMappingVersion'
 import { CdrIntakeSyncState } from '../../../entities/CdrIntakeSyncState'
 import { throwIfHarvestSignalAborted } from '../harvestAbortOutcome'
-import { detectIntakeDrift } from './intakeDriftDetector'
+import { createIntakeDriftAccumulator } from './intakeDriftDetector'
 import {
   RETRY_UNLINKED_BATCH_LIMIT_SCHEDULED,
   retryUnlinkedIntakeSnapshots,
@@ -138,7 +135,8 @@ export async function syncOrgIntakeSubmissions(input: {
   let unchanged = 0
   let skippedIncomplete = 0
   let maxUpdatedAt: Date | null = null
-  const completedSubmissions: ParsedSunoIntakeSubmission[] = []
+  // Bob SF1: stream drift detection per submission so memory stays flat across large backfills.
+  const driftAccumulator = createIntakeDriftAccumulator(mapping)
 
   for await (const rawPayload of input.client.listIntakeFormSubmissions(assignment.sunoFormId, {
     updatedSince,
@@ -153,7 +151,7 @@ export async function syncOrgIntakeSubmissions(input: {
     }
 
     const submission = parsed.submission
-    completedSubmissions.push(submission)
+    driftAccumulator.recordSubmission(submission)
     if (maxUpdatedAt == null || submission.updatedAt.getTime() > maxUpdatedAt.getTime()) {
       maxUpdatedAt = submission.updatedAt
     }
@@ -188,31 +186,25 @@ export async function syncOrgIntakeSubmissions(input: {
   throwIfHarvestSignalAborted(input.signal)
 
   let driftDetected = false
-  if (completedSubmissions.length > 0) {
-    const drift = detectIntakeDrift({
-      mapping,
-      submissions: completedSubmissions,
+  const drift = driftAccumulator.finalize()
+  if (drift.submissionsCheckedCount > 0 && drift.hasDrift) {
+    driftDetected = true
+    const detectedAt = nowFn()
+    // Bob B2: importer records drift events bound to `mapping.id` only and NEVER
+    // writes the operator-owned `cdr_intake_form_assignment` row.
+    await input.dataSource.getRepository(CdrIntakeDriftEvent).insert({
+      slug: generateSlug(),
+      orgId: input.orgId,
+      assignmentId: assignment.id,
+      mappingVersionId: mapping.id,
+      ingestionRunId: input.runId,
+      submissionsCheckedCount: drift.submissionsCheckedCount,
+      driftedSubmissionsCount: drift.driftedSubmissionsCount,
+      unknownQuestionIdsJson: drift.unknownQuestionIds,
+      missingQuestionIdsJson: drift.missingQuestionIds,
+      changedOptionQuestionIdsJson: drift.changedOptionQuestionIds,
+      detectedAt,
     })
-    if (drift.hasDrift) {
-      driftDetected = true
-      const detectedAt = nowFn()
-      await input.dataSource.getRepository(CdrIntakeDriftEvent).insert({
-        slug: generateSlug(),
-        orgId: input.orgId,
-        assignmentId: assignment.id,
-        mappingVersionId: mapping.id,
-        ingestionRunId: input.runId,
-        submissionsCheckedCount: drift.submissionsCheckedCount,
-        driftedSubmissionsCount: drift.driftedSubmissionsCount,
-        unknownQuestionIdsJson: drift.unknownQuestionIds,
-        missingQuestionIdsJson: drift.missingQuestionIds,
-        changedOptionQuestionIdsJson: drift.changedOptionQuestionIds,
-        detectedAt,
-      })
-      await input.dataSource.getRepository(CdrIntakeFormAssignment).update(assignment.id, {
-        lastDriftDetectedAt: detectedAt,
-      })
-    }
   }
 
   const retryResult = await retryUnlinkedIntakeSnapshots(input.dataSource, {

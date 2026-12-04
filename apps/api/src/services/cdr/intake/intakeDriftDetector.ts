@@ -81,6 +81,90 @@ function extractStringValues(raw: unknown): string[] {
   return []
 }
 
+export type IntakeDriftAccumulator = {
+  recordSubmission(submission: ParsedSunoIntakeSubmission): void
+  finalize(): IntakeDriftSummary
+}
+
+/**
+ * Streaming non-PHI drift accumulator (Bob SF1 / BH221P-2): inspects one submission at
+ * a time so memory stays O(unique question IDs) regardless of backfill size.
+ */
+export function createIntakeDriftAccumulator(
+  mapping: IntakeDriftCheckMapping,
+): IntakeDriftAccumulator {
+  const knownIds = collectKnownQuestionIds(mapping)
+  const requiredIds = collectRequiredMappedQuestionIds(mapping)
+  const allowedOptions = collectAllowedOptionsByQuestionId(mapping)
+
+  const unknownIds = new Set<string>()
+  const missingIds = new Set<string>()
+  const changedOptionIds = new Set<string>()
+  let submissionsCheckedCount = 0
+  let driftedSubmissionsCount = 0
+
+  return {
+    recordSubmission(submission: ParsedSunoIntakeSubmission): void {
+      submissionsCheckedCount++
+      const seenInSubmission = new Set<string>()
+      let submissionDrifted = false
+
+      for (const answer of submission.answers) {
+        seenInSubmission.add(answer.questionId)
+        if (!knownIds.has(answer.questionId)) {
+          if (sunoQuestionIdSchema.safeParse(answer.questionId).success) {
+            unknownIds.add(answer.questionId)
+            submissionDrifted = true
+          }
+          continue
+        }
+
+        const allowed = allowedOptions.get(answer.questionId)
+        if (allowed != null) {
+          for (const val of extractStringValues(answer.rawValue)) {
+            if (!allowed.has(val.toLowerCase())) {
+              changedOptionIds.add(answer.questionId)
+              submissionDrifted = true
+              break
+            }
+          }
+        }
+      }
+
+      for (const reqId of requiredIds) {
+        if (!seenInSubmission.has(reqId)) {
+          missingIds.add(reqId)
+          submissionDrifted = true
+        }
+      }
+
+      if (submissionDrifted) driftedSubmissionsCount++
+    },
+
+    finalize(): IntakeDriftSummary {
+      const validated = validateIntakeDriftEventWriteColumns({
+        unknownQuestionIdsJson: [...unknownIds].sort(),
+        missingQuestionIdsJson: [...missingIds].sort(),
+        changedOptionQuestionIdsJson: [...changedOptionIds].sort(),
+      })
+
+      const hasDrift =
+        validated.unknownQuestionIdsJson.length > 0 ||
+        validated.missingQuestionIdsJson.length > 0 ||
+        validated.changedOptionQuestionIdsJson.length > 0
+
+      return {
+        hasDrift,
+        submissionsCheckedCount,
+        driftedSubmissionsCount,
+        unknownQuestionIds: validated.unknownQuestionIdsJson,
+        missingQuestionIds: validated.missingQuestionIdsJson,
+        changedOptionQuestionIds: validated.changedOptionQuestionIdsJson,
+      }
+    },
+  }
+}
+
 /**
  * Pure non-PHI drift detector (BH221P-2): emits ONLY counts and strict opaque
  * Suno question IDs — never answer values, labels, or patient fields.
@@ -89,68 +173,9 @@ export function detectIntakeDrift(input: {
   readonly mapping: IntakeDriftCheckMapping
   readonly submissions: readonly ParsedSunoIntakeSubmission[]
 }): IntakeDriftSummary {
-  const knownIds = collectKnownQuestionIds(input.mapping)
-  const requiredIds = collectRequiredMappedQuestionIds(input.mapping)
-  const allowedOptions = collectAllowedOptionsByQuestionId(input.mapping)
-
-  const unknownIds = new Set<string>()
-  const missingIds = new Set<string>()
-  const changedOptionIds = new Set<string>()
-  let driftedSubmissionsCount = 0
-
+  const accumulator = createIntakeDriftAccumulator(input.mapping)
   for (const submission of input.submissions) {
-    const seenInSubmission = new Set<string>()
-    let submissionDrifted = false
-
-    for (const answer of submission.answers) {
-      seenInSubmission.add(answer.questionId)
-      if (!knownIds.has(answer.questionId)) {
-        if (sunoQuestionIdSchema.safeParse(answer.questionId).success) {
-          unknownIds.add(answer.questionId)
-          submissionDrifted = true
-        }
-        continue
-      }
-
-      const allowed = allowedOptions.get(answer.questionId)
-      if (allowed != null) {
-        for (const val of extractStringValues(answer.rawValue)) {
-          if (!allowed.has(val.toLowerCase())) {
-            changedOptionIds.add(answer.questionId)
-            submissionDrifted = true
-            break
-          }
-        }
-      }
-    }
-
-    for (const reqId of requiredIds) {
-      if (!seenInSubmission.has(reqId)) {
-        missingIds.add(reqId)
-        submissionDrifted = true
-      }
-    }
-
-    if (submissionDrifted) driftedSubmissionsCount++
+    accumulator.recordSubmission(submission)
   }
-
-  const validated = validateIntakeDriftEventWriteColumns({
-    unknownQuestionIdsJson: [...unknownIds].sort(),
-    missingQuestionIdsJson: [...missingIds].sort(),
-    changedOptionQuestionIdsJson: [...changedOptionIds].sort(),
-  })
-
-  const hasDrift =
-    validated.unknownQuestionIdsJson.length > 0 ||
-    validated.missingQuestionIdsJson.length > 0 ||
-    validated.changedOptionQuestionIdsJson.length > 0
-
-  return {
-    hasDrift,
-    submissionsCheckedCount: input.submissions.length,
-    driftedSubmissionsCount,
-    unknownQuestionIds: validated.unknownQuestionIdsJson,
-    missingQuestionIds: validated.missingQuestionIdsJson,
-    changedOptionQuestionIds: validated.changedOptionQuestionIdsJson,
-  }
+  return accumulator.finalize()
 }

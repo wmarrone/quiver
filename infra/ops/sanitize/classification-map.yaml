@@ -10066,6 +10066,12 @@ entries:
     identifies: none
     notes: Effective submission or revision timestamp. D5b.
   - table: cdr_intake_snapshot
+    column: suno_updated_at
+    action: keep
+    semantic_role: clinical_chronology
+    identifies: none
+    notes: Suno submission revision timestamp used for monotonic snapshot ordering (Bob B1). D5b.
+  - table: cdr_intake_snapshot
     column: imported_at
     action: keep
     semantic_role: operational_metadata
