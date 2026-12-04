@@ -124,6 +124,8 @@ export const importedIntakeSnapshotDtoSchema = z
   .object({
     snapshotSlug: z.string().min(1),
     patientSlug: z.string().min(1),
+    visitSlug: z.string().min(1).nullable().optional(),
+    snapshotVersion: z.number().int().positive().optional(),
     source: z.literal('suno'),
     sourceFormId: z.string().min(1),
     submittedAt: z.string().min(1),
@@ -155,18 +157,39 @@ export const patientIntakeChartResponseSchema = z.discriminatedUnion('status', [
   z
     .object({
       status: z.literal('not_connected'),
+      assignmentActive: z.boolean().optional(),
       snapshots: z.tuple([]),
     })
     .strict(),
   z
     .object({
       status: z.literal('connected'),
+      assignmentActive: z.boolean().optional(),
       snapshots: z.array(importedIntakeSnapshotDtoSchema),
     })
     .strict(),
 ])
 
 export type PatientIntakeChartResponse = z.infer<typeof patientIntakeChartResponseSchema>
+
+export const patientIntakeForVisitResponseSchema = z.discriminatedUnion('status', [
+  z
+    .object({
+      status: z.literal('not_connected'),
+      assignmentActive: z.boolean().optional(),
+      snapshot: z.null(),
+    })
+    .strict(),
+  z
+    .object({
+      status: z.literal('connected'),
+      assignmentActive: z.boolean().optional(),
+      snapshot: importedIntakeSnapshotDtoSchema.nullable(),
+    })
+    .strict(),
+])
+
+export type PatientIntakeForVisitResponse = z.infer<typeof patientIntakeForVisitResponseSchema>
 
 function selectedAnswerMessage(issues: readonly unknown[]): string {
   for (const issue of issues) {

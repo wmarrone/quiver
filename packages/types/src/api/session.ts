@@ -76,6 +76,8 @@ export type SessionResponse = {
   impersonation: SessionImpersonation | null
   /** Platform-wide Arrow Care visit workspace & Care presenter screens rollout flag (QVR-268). */
   careVisitWorkspaceEnabled?: boolean
+  /** Platform-wide Arrow Care patient intake view rollout flag (QVR-45 / QVR-221). */
+  patientIntakeViewEnabled?: boolean
 }
 
 /** The signed-in user's chosen organization is no longer a live membership. */
