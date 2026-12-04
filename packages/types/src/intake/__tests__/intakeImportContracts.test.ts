@@ -175,7 +175,10 @@ describe('QVR-221 intake import contracts', () => {
         assignmentActive: false,
         snapshots: [],
       })
-      expect(chartRes.assignmentActive).toBe(false)
+      expect(chartRes.status).toBe('not_connected')
+      if (chartRes.status === 'not_connected') {
+        expect(chartRes.assignmentActive).toBe(false)
+      }
 
       const dto = importedIntakeSnapshotDtoSchema.parse({
         snapshotSlug: 'isn_test2',

@@ -95,6 +95,9 @@ const networkAssignedCatalogMockTest =
 const cdrVisitWindowSupportMigrationTest =
   'apps/api/src/__tests__/migrations/cdrVisitWindowSupport.integration.test.ts'
 
+const cdrIntakeImportMigrationTest =
+  'apps/api/src/__tests__/migrations/cdrIntakeImport.integration.test.ts'
+
 const assistantTests = [
   'apps/api/src/services/assistant/__tests__/**/*.test.ts',
   'apps/api/src/routes/__tests__/assistantRoutes.test.ts',
@@ -211,6 +214,7 @@ export default defineConfig({
           networkAccessVisibilityTest,
           networkAssignedCatalogMockTest,
           cdrVisitWindowSupportMigrationTest,
+          cdrIntakeImportMigrationTest,
         ]
       : [
           'tests/integration/**/*.test.ts',
@@ -239,6 +243,7 @@ export default defineConfig({
           networkAccessVisibilityTest,
           networkAssignedCatalogMockTest,
           cdrVisitWindowSupportMigrationTest,
+          cdrIntakeImportMigrationTest,
         ],
     testTimeout: 120_000,
     // Same budget as a test, so a slow rollup beforeAll can finish.
