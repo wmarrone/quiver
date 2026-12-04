@@ -290,7 +290,10 @@ function renderRoute(path = '/definitions') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[path]}>
+      {/* Default router navigations are startTransition updates on a message
+          channel. findByText's timer can fire first when the runner is busy,
+          so effect-driven reveals never become visible. Commit in the same turn. */}
+      <MemoryRouter initialEntries={[path]} unstable_useTransitions={false}>
         <Routes>
           <Route element={<RequireAnyFeatureLayout features={DEFINITIONS_FEATURE_KEYS} />}>
             <Route
