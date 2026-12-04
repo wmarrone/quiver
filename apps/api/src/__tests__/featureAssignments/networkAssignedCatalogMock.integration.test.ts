@@ -8,17 +8,15 @@ import {
   type FeatureKey,
 } from '@quiver/types'
 
+import type * as NetworkAssignedCatalogModule from '../../services/featureAccess/networkAssignedCatalog'
+
 vi.mock('../../services/featureAccess/networkAssignedCatalog', async () => {
-  const actual = await vi.importActual<
-    typeof import('../../services/featureAccess/networkAssignedCatalog')
-  >('../../services/featureAccess/networkAssignedCatalog')
+  const actual = await vi.importActual<typeof NetworkAssignedCatalogModule>(
+    '../../services/featureAccess/networkAssignedCatalog',
+  )
   return {
     ...actual,
-    personAssignmentDecision: (
-      key: FeatureKey,
-      orgType: number,
-      isPracticeGroup: boolean,
-    ) => {
+    personAssignmentDecision: (key: FeatureKey, orgType: number, isPracticeGroup: boolean) => {
       if (key === 'marketing.support_lists') {
         const required = orgType === 1 && isPracticeGroup !== true
         return {
