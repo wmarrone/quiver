@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { ARROW_PATIENT_INTAKE_SLUG, EHR_SYSTEM_BY_KEY, generateSlug } from '@quiver/types'
+import {
+  ARROW_PATIENT_INTAKE_SLUG,
+  EHR_SYSTEM_BY_KEY,
+  ORG_TYPE_BY_KEY,
+  generateSlug,
+} from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 import { CdrIntakeFormAssignment } from '../../entities/CdrIntakeFormAssignment'
@@ -41,7 +46,7 @@ describeOrSkip(
         AppDataSource.getRepository(Org).create({
           slug: generateSlug(),
           name: 'Synthetic Intake Integration Org',
-          type: 1,
+          type: ORG_TYPE_BY_KEY.get('aud_practice')!.code,
           ehrSystem: SUNO_EHR_SYSTEM,
           ehrPracticeId: 'syn-prac-221',
         }),

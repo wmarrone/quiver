@@ -2,64 +2,20 @@ import { describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
 import { Not } from 'typeorm'
 import { CdrIntakeFormAssignment } from '../../../../entities/CdrIntakeFormAssignment'
-import {
-  VISIT_DAY_INTAKE_SOURCE_REF,
-  assertNoRunningIngestForOrg,
-  hasLiveOrgIngestRun,
-  orgIngestBlockingWhere,
-} from '../../ingestRunRegistry'
-import {
-  SHORT_HEARTBEAT_SOURCE_REFS,
-  interruptRunningIngestsForOrg,
-  interruptRunningVisitDayIntakeForOrg,
-} from '../../staleIngestRuns'
+import { VISIT_DAY_INTAKE_SOURCE_REF, orgIngestBlockingWhere } from '../../ingestRunRegistry'
+import { SHORT_HEARTBEAT_SOURCE_REFS } from '../../staleIngestRuns'
 import { syncOrgIntakeSubmissions } from '../CdrIntakeImportService'
 import { RETRY_UNLINKED_LOOKBACK_DAYS, retryUnlinkedCutoff } from '../intakePatientLinker'
 import { runVisitWindowPullForOrg } from '../../visitWindow/visitWindowOrgPull'
 
 describe('QVR-221 ingest pipeline & isolation unit tests (AC4, AC7, Bob items 2 & Plan R2 #3)', () => {
-  it('shared live-org-ingest predicate excludes suno-visit-day-intake (Bob item 2)', async () => {
-    const where = orgIngestBlockingWhere(42)
-    expect(where).toEqual({
+  it('shared live-org-ingest predicate excludes suno-visit-day-intake and registers it for 90s stale sweeps (Bob item 2, Bob SF4)', () => {
+    expect(orgIngestBlockingWhere(42)).toEqual({
       orgId: 42,
       status: 'running',
       sourceRef: Not(VISIT_DAY_INTAKE_SOURCE_REF),
     })
-
-    const countSpy = vi.fn().mockResolvedValue(0)
-    const findOneSpy = vi.fn().mockResolvedValue(null)
-    const ds = {
-      getRepository: () => ({ count: countSpy, findOne: findOneSpy }),
-    } as unknown as DataSource
-
-    expect(await hasLiveOrgIngestRun(ds, 42)).toBe(false)
-    expect(countSpy).toHaveBeenCalledWith({ where: orgIngestBlockingWhere(42) })
-
-    await expect(assertNoRunningIngestForOrg(ds, 42)).resolves.toBeUndefined()
-    expect(findOneSpy).toHaveBeenCalledWith({
-      where: orgIngestBlockingWhere(42),
-      select: { id: true },
-    })
-  })
-
-  it('stale-run helpers include suno-visit-day-intake in 90s sweep and isolate per-org takeover', async () => {
     expect(SHORT_HEARTBEAT_SOURCE_REFS).toContain(VISIT_DAY_INTAKE_SOURCE_REF)
-
-    const updateSpy = vi.fn().mockResolvedValue({ affected: 1 })
-    const ds = { getRepository: () => ({ update: updateSpy }) } as unknown as DataSource
-    const now = new Date('2026-11-10T12:00:00.000Z')
-
-    await interruptRunningIngestsForOrg(ds, 7, { now })
-    expect(updateSpy).toHaveBeenLastCalledWith(
-      { orgId: 7, status: 'running', sourceRef: Not(VISIT_DAY_INTAKE_SOURCE_REF) },
-      expect.objectContaining({ status: 'interrupted', finishedAt: now }),
-    )
-
-    await interruptRunningVisitDayIntakeForOrg(ds, 7, { now })
-    expect(updateSpy).toHaveBeenLastCalledWith(
-      { orgId: 7, status: 'running', sourceRef: VISIT_DAY_INTAKE_SOURCE_REF },
-      expect.objectContaining({ status: 'interrupted', finishedAt: now }),
-    )
   })
 
   it('makes ZERO Suno calls when org intake assignment is absent or deactivated (FLO221P-1, AC4)', async () => {

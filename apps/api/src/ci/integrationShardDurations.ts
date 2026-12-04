@@ -456,10 +456,40 @@ export const integrationShardSplit: IntegrationShardSplit = {
       ms: 2000,
       shard: 2,
     },
-    // QVR-221 Suno intake import migration & lease integration test (shard 2).
+    // QVR-221 Suno intake import migration, idempotency, org/match, drift, unmatched, Lane B & authz integration tests (shard 2).
     {
       path: 'apps/api/src/__tests__/migrations/cdrIntakeImport.integration.test.ts',
       ms: 2000,
+      shard: 2,
+    },
+    {
+      path: 'tests/integration/cdr/intakeIdempotency.integration.test.ts',
+      ms: 2500,
+      shard: 2,
+    },
+    {
+      path: 'tests/integration/cdr/intakeOrgAndMatch.integration.test.ts',
+      ms: 2000,
+      shard: 2,
+    },
+    {
+      path: 'tests/integration/cdr/intakeDriftAndOperator.integration.test.ts',
+      ms: 2000,
+      shard: 2,
+    },
+    {
+      path: 'tests/integration/cdr/intakeUnmatchedAndAttach.integration.test.ts',
+      ms: 2500,
+      shard: 2,
+    },
+    {
+      path: 'tests/integration/cdr/visitDayIntakePull.integration.test.ts',
+      ms: 2500,
+      shard: 2,
+    },
+    {
+      path: 'tests/integration/cdr/cdrIntakeAuthz.integration.test.ts',
+      ms: 2500,
       shard: 2,
     },
     // QVR-152 staff licensure & renewals integration tests (shard 2).
