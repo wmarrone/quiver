@@ -1,6 +1,7 @@
 import {
   CDR_IMPORT_MECHANISM_BY_KEY,
   requireNoahEsEhrSystem,
+  type NoahEsKnownActivityFailure,
   type NoahEsOperatorStatus,
 } from '@quiver/types'
 import { In, type DataSource } from 'typeorm'
@@ -349,11 +350,10 @@ async function handleBatch(
       continue
     }
     if (event.tenantId == null || input.connection.tenantId == null) {
-      await finishOwned(
+      await finishOwnedFailed(
         deps.dataSource,
         event,
         input.owner,
-        'failed',
         'tenant_mismatch',
         'tenant_mismatch',
         now,
@@ -362,11 +362,10 @@ async function handleBatch(
       continue
     }
     if (event.tenantId.toLowerCase() !== input.connection.tenantId.toLowerCase()) {
-      await finishOwned(
+      await finishOwnedFailed(
         deps.dataSource,
         event,
         input.owner,
-        'failed',
         'tenant_mismatch',
         'tenant_mismatch',
         now,
@@ -400,17 +399,23 @@ async function handleBatch(
                   connectionId: input.connection.id,
                   event,
                 })
-      const failed = outcome === 'merge_parties_missing'
-      await finishOwned(
-        deps.dataSource,
-        event,
-        input.owner,
-        failed ? 'failed' : outcome === 'field_requirements_logged' ? 'ignored' : 'succeeded',
-        outcome,
-        null,
-        now,
-      )
-      bump(input.counts, failed ? 'failed' : 'succeeded')
+      if (outcome === 'merge_parties_missing') {
+        await finishOwnedFailed(
+          deps.dataSource,
+          event,
+          input.owner,
+          'merge_parties_missing',
+          null,
+          now,
+        )
+        bump(input.counts, 'failed')
+      } else if (outcome === 'field_requirements_logged') {
+        await finishOwned(deps.dataSource, event, input.owner, 'ignored', outcome, null, now)
+        bump(input.counts, 'succeeded')
+      } else {
+        await finishOwned(deps.dataSource, event, input.owner, 'succeeded', outcome, null, now)
+        bump(input.counts, 'succeeded')
+      }
       continue
     }
     if (kind !== 'patient' && kind !== 'action' && kind !== 'permissions') {
@@ -467,11 +472,10 @@ async function handleBatch(
       input.connection.apiBaseUrl == null ||
       input.connection.tenantId == null
     ) {
-      await finishOwned(
+      await finishOwnedFailed(
         deps.dataSource,
         event,
         input.owner,
-        'failed',
         'href_rejected',
         'href_rejected',
         now,
@@ -485,11 +489,10 @@ async function handleBatch(
       input.connection.tenantId,
     )
     if (allowed == null) {
-      await finishOwned(
+      await finishOwnedFailed(
         deps.dataSource,
         event,
         input.owner,
-        'failed',
         'href_rejected',
         'href_rejected',
         now,
@@ -498,11 +501,10 @@ async function handleBatch(
       continue
     }
     if (kind === 'action' && noahEsActionSessionFromHref(event.href) == null) {
-      await finishOwned(
+      await finishOwnedFailed(
         deps.dataSource,
         event,
         input.owner,
-        'failed',
         'session_missing',
         'session_missing',
         now,
@@ -513,11 +515,10 @@ async function handleBatch(
     const fetchUrl =
       kind === 'action' ? noahEsActionFetchUrl(allowed.toString()) : allowed.toString()
     if (fetchUrl == null) {
-      await finishOwned(
+      await finishOwnedFailed(
         deps.dataSource,
         event,
         input.owner,
-        'failed',
         'href_rejected',
         'href_rejected',
         now,
@@ -603,11 +604,10 @@ async function applyFetch(
     )
   }
   if (fetched.kind === 'rejected' || fetched.kind === 'token_rejected') {
-    await finishOwned(
+    await finishOwnedFailed(
       deps.dataSource,
       row.event,
       input.owner,
-      'failed',
       'fetch_rejected',
       'fetch_rejected',
       now,
@@ -627,27 +627,26 @@ async function applyFetch(
     if (outcome === 'failed') {
       return retryOwned(deps.dataSource, row.event, input.owner, 'project_failed', null, now)
     }
-    if (outcome === 'guid_missing' || outcome === 'guid_reuse' || outcome === 'chart_refused') {
-      await finishOwned(
+    if (outcome === 'guid_reuse') {
+      await finishOwned(deps.dataSource, row.event, input.owner, 'succeeded', outcome, null, now)
+      return 'succeeded'
+    }
+    if (outcome === 'guid_missing' || outcome === 'chart_refused') {
+      await finishOwnedFailed(deps.dataSource, row.event, input.owner, outcome, outcome, now)
+      return 'failed'
+    }
+    if (outcome === 'ambiguous') {
+      await finishOwnedFailed(
         deps.dataSource,
         row.event,
         input.owner,
-        outcome === 'guid_reuse' ? 'succeeded' : 'failed',
-        outcome,
-        outcome === 'guid_reuse' ? null : outcome,
+        'ambiguous',
+        'ambiguous',
         now,
       )
-      return outcome === 'guid_reuse' ? 'succeeded' : 'failed'
+      return 'ambiguous'
     }
-    await finishOwned(
-      deps.dataSource,
-      row.event,
-      input.owner,
-      outcome === 'ambiguous' ? 'failed' : 'succeeded',
-      outcome,
-      outcome === 'ambiguous' ? 'ambiguous' : null,
-      now,
-    )
+    await finishOwned(deps.dataSource, row.event, input.owner, 'succeeded', outcome, null, now)
     return outcome
   }
   const savedGrant = await deps.connections.readSavedGrant(input.org.slug)
@@ -689,11 +688,10 @@ async function applyFetch(
             input.connection.tenantId,
           )
     if (allowedChart == null) {
-      await finishOwned(
+      await finishOwnedFailed(
         deps.dataSource,
         row.event,
         input.owner,
-        'failed',
         'patient_missing',
         'patient_missing',
         now,
@@ -716,11 +714,10 @@ async function applyFetch(
       return handleForbiddenFetch(deps, input, row, now)
     }
     if (chart.kind !== 'ok') {
-      await finishOwned(
+      await finishOwnedFailed(
         deps.dataSource,
         row.event,
         input.owner,
-        'failed',
         'patient_missing',
         'patient_missing',
         now,
@@ -744,15 +741,7 @@ async function applyFetch(
       projected === 'ambiguous' ||
       projected === 'chart_refused'
     ) {
-      await finishOwned(
-        deps.dataSource,
-        row.event,
-        input.owner,
-        'failed',
-        projected,
-        projected,
-        now,
-      )
+      await finishOwnedFailed(deps.dataSource, row.event, input.owner, projected, projected, now)
       return 'failed'
     }
     const guid = readNoahEsPatientGuid(chart.body)
@@ -775,11 +764,10 @@ async function applyFetch(
     }
   }
   if (patient == null) {
-    await finishOwned(
+    await finishOwnedFailed(
       deps.dataSource,
       row.event,
       input.owner,
-      'failed',
       'patient_missing',
       'patient_missing',
       now,
@@ -876,15 +864,7 @@ async function handleForbiddenFetch(
     await finishOwned(deps.dataSource, row.event, input.owner, 'ignored', 'not_granted', null, now)
     return 'ignored'
   }
-  await finishOwned(
-    deps.dataSource,
-    row.event,
-    input.owner,
-    'failed',
-    'forbidden',
-    'forbidden',
-    now,
-  )
+  await finishOwnedFailed(deps.dataSource, row.event, input.owner, 'forbidden', 'forbidden', now)
   return 'forbidden'
 }
 
@@ -1015,7 +995,7 @@ async function finishPatientRetired(
   owner: Owner,
   now: Date,
 ): Promise<'failed'> {
-  await finishOwned(dataSource, event, owner, 'failed', 'patient_retired', 'patient_retired', now)
+  await finishOwnedFailed(dataSource, event, owner, 'patient_retired', 'patient_retired', now)
   return 'failed'
 }
 
@@ -1029,7 +1009,7 @@ async function retryOwned(
 ): Promise<string> {
   const attempt = event.attempt + 1
   if (attempt >= NOAH_ES_EVENT_ATTEMPT_CAP) {
-    await finishOwned(dataSource, event, owner, 'failed', 'attempt_cap', 'attempt_cap', now)
+    await finishOwnedFailed(dataSource, event, owner, 'attempt_cap', 'attempt_cap', now)
     return 'failed'
   }
   const delay = Math.min(retryAfterMs ?? 1_000, NOAH_ES_RETRY_AFTER_CAP_MS)
@@ -1043,7 +1023,30 @@ async function retryOwned(
   return 'retryable'
 }
 
+async function finishOwnedFailed(
+  dataSource: DataSource,
+  event: NoahEsEvent,
+  owner: Owner,
+  outcome: NoahEsKnownActivityFailure,
+  lastError: string | null,
+  now: Date,
+): Promise<void> {
+  await updateFinishedEvent(dataSource, event, owner, 'failed', outcome, lastError, now)
+}
+
 async function finishOwned(
+  dataSource: DataSource,
+  event: NoahEsEvent,
+  owner: Owner,
+  status: 'succeeded' | 'ignored',
+  outcome: string,
+  lastError: string | null,
+  now: Date,
+): Promise<void> {
+  await updateFinishedEvent(dataSource, event, owner, status, outcome, lastError, now)
+}
+
+async function updateFinishedEvent(
   dataSource: DataSource,
   event: NoahEsEvent,
   owner: Owner,
