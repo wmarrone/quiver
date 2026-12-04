@@ -15,6 +15,7 @@ import { UserOrgMembership } from '../../entities/UserOrgMembership'
 import { canonicalSha256 } from '../assistant/assistantConfirmToken'
 import { diffOrgFeatureOverrides } from '../../util/featureAccessAuditDiff'
 import { replaceOrgFeatureGrantsFromCells, type GrantCell } from './materializeOrgFeatureGrants'
+import { personAssignmentDecision } from './networkAssignedCatalog'
 
 const NETWORK_ORG_TYPE_CODE = ORG_TYPE_BY_KEY.get('network')!.code
 
@@ -353,16 +354,31 @@ export async function previewOrgPracticeGroupOrTypeChange(
     }
   }
 
-  // Assignments revoked whenever a regular Network stops being a regular Network
-  // (either entering a practice group or changing org type), matching orgController.update.
-  const leavingRegularNetwork =
-    org.type === NETWORK_ORG_TYPE_CODE &&
-    !org.isPracticeGroup &&
-    (nextType !== NETWORK_ORG_TYPE_CODE || nextIsPracticeGroup)
+  // Rows reconcilePersonAssignmentsForOrgChange will revoke. A practice-group flip
+  // keeps financial and VCP rows and drops IWMS. A type change drops a row the new hat cannot keep.
+  const hatChanges =
+    org.type !== nextType || org.isPracticeGroup !== nextIsPracticeGroup
   const prunedFeatureAssignments: OrgPracticeGroupOrTypeChangePreview['prunedFeatureAssignments'] =
     []
-  if (leavingRegularNetwork) {
+  if (hatChanges) {
     for (const a of activeAssignments) {
+      const key = (FEATURE_KEYS as readonly string[]).includes(a.featureKey)
+        ? (a.featureKey as (typeof FEATURE_KEYS)[number])
+        : null
+      const drop =
+        key == null ||
+        (() => {
+          const before = personAssignmentDecision(key, org.type, org.isPracticeGroup)
+          const after = personAssignmentDecision(key, nextType, nextIsPracticeGroup)
+          return (
+            !after.applies ||
+            !after.required ||
+            (before.scope === 'practice-list' &&
+              after.scope === 'whole-organization' &&
+              a.allPractices !== true)
+          )
+        })()
+      if (!drop) continue
       prunedFeatureAssignments.push({
         assignmentSlug: a.slug,
         userSlug: a.user?.slug ?? '',

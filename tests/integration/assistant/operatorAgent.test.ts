@@ -1464,15 +1464,25 @@ describeDb('integration: QVR-171 operator agent (MCP & platform monitoring)', ()
       }>
     }
     const typeWarnings = typePreview.body.result.structuredContent.warnings as string[]
-    expect(typeEffects.prunedFeatureAssignments).toEqual([
-      {
-        assignmentSlug: typeAssignment.slug,
-        userSlug: typeUser.slug,
-        featureKey: 'operational.equipment.manage',
-      },
-    ])
+    const prunedKeys = typeEffects.prunedFeatureAssignments.map((row) => row.featureKey)
+    expect(typeEffects.prunedFeatureAssignments).toEqual(
+      expect.arrayContaining([
+        {
+          assignmentSlug: typeAssignment.slug,
+          userSlug: typeUser.slug,
+          featureKey: 'operational.equipment.manage',
+        },
+      ]),
+    )
+    expect(prunedKeys).toContain('financial.dashboard.portfolio')
+    expect(prunedKeys).not.toContain('vcp.calculator')
+    expect(prunedKeys).not.toContain('vcp.planner')
     expect(
-      typeWarnings.some((w) => w.includes('1 per-person feature assignment(s) will be revoked')),
+      typeWarnings.some((w) =>
+        w.includes(
+          `${typeEffects.prunedFeatureAssignments.length} per-person feature assignment(s) will be revoked`,
+        ),
+      ),
     ).toBe(true)
 
     const typeApply = await mcpCall(opConn.access, 'apply_admin_change', {

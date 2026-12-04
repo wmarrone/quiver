@@ -1,6 +1,6 @@
 import request from 'supertest'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { FEATURES, ORG_TYPE_BY_KEY, generateSlug } from '@quiver/types'
+import { FEATURES, ORG_TYPE_BY_KEY, generateSlug, personAssignmentFor, type FeatureKey } from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
 import { AuditLog } from '../../entities/AuditLog'
 import { FeatureDefault } from '../../entities/FeatureDefault'
@@ -215,7 +215,11 @@ describeOrSkip('QVR-261-AC2: PracticeGroupRoles1745645100139 rollout migration',
       expect(adminPrincipal.body.roleKeys).toEqual(['practice_manager'])
       const adminFa = await request(app).get('/api/me/feature-access')
       expect(adminFa.status).toBe(200)
-      expect([...(adminFa.body.features as string[])].sort()).toEqual(adminEnabled)
+      expect([...(adminFa.body.features as string[])].sort()).toEqual(
+        adminEnabled
+          .filter((key) => !personAssignmentFor(key as FeatureKey, NETWORK_TYPE, true).required)
+          .sort(),
+      )
 
       // (1) & (3) Active non-admin derives ['practice_provider'], mirror updated, IWMS stripped.
       const reloadedActiveUser = await AppDataSource.getRepository(User).findOneByOrFail({
@@ -232,6 +236,7 @@ describeOrSkip('QVR-261-AC2: PracticeGroupRoles1745645100139 rollout migration',
         .filter(
           (k) => k !== 'operational.facilities.manage' && k !== 'operational.equipment.manage',
         )
+        .filter((key) => !personAssignmentFor(key as FeatureKey, NETWORK_TYPE, true).required)
         .sort()
       expect([...(memberFa.body.features as string[])].sort()).toEqual(expectedNonAdmin)
 

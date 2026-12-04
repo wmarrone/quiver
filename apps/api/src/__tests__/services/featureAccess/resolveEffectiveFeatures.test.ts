@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
-import type { FeatureKey } from '@quiver/types'
+import { personAssignmentFor, type FeatureKey } from '@quiver/types'
 import { FeatureAccessResolver } from '../../../services/featureAccess/FeatureAccessResolver'
 import * as networkAssignedCatalog from '../../../services/featureAccess/networkAssignedCatalog'
 import { resolveEffectiveFeatures } from '../../../services/featureAccess/resolveEffectiveFeatures'
@@ -19,6 +19,7 @@ vi.mock('../../../services/featureAccess/resolveAssignedPractices', async (impor
   return {
     ...actual,
     loadActiveFeatureAssignments: (..._args: unknown[]) => mockAssignments(),
+    loadActiveFeatureAssignmentsForPrincipal: () => mockAssignments(),
     resolveNetworkActivePracticeIds: (..._args: unknown[]) => mockNetworkPractices(),
   }
 })
@@ -69,6 +70,7 @@ describe('resolveEffectiveFeatures & FeatureAccessResolver', () => {
       effectiveOrgType: 2,
       isCrossOrg: true,
     })
+    mockAssignments.mockResolvedValue(new Map([['financial.dashboard.portfolio', makeEntry(true)]]))
     const access = await resolveEffectiveFeatures(ds, network)
     expect(access.decisions?.['financial.dashboard.practice']?.reason).toBe(
       'org-type-not-applicable',
@@ -126,6 +128,7 @@ describe('resolveEffectiveFeatures & FeatureAccessResolver', () => {
 
   it('advisory: scope-none hides business nav except vcp.calculator', async () => {
     mockRoleEligible.mockResolvedValue(true)
+    mockAssignments.mockResolvedValue(new Map([['vcp.calculator', makeEntry(true)]]))
     const p = testPrincipal({
       userId: 1,
       orgId: 1,
@@ -298,8 +301,13 @@ describe('resolveEffectiveFeatures & FeatureAccessResolver', () => {
   })
 
   it('enforcing: phi-restricted wins before networkAssigned check for a business PHI feature', async () => {
-    vi.spyOn(networkAssignedCatalog, 'isNetworkAssignedCatalogFeature').mockImplementation(
-      (k) => k === 'marketing.support_lists',
+    vi.spyOn(networkAssignedCatalog, 'personAssignmentDecision').mockImplementation(
+      (key, orgType, isPracticeGroup) => {
+        if (key === 'marketing.support_lists') {
+          return { applies: true, required: true, scope: 'practice-list' }
+        }
+        return personAssignmentFor(key, orgType, isPracticeGroup)
+      },
     )
     mockRoleEligible.mockImplementation(async (k) => k === 'marketing.support_lists')
     mockAssignments.mockResolvedValue(new Map())

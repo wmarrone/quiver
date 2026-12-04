@@ -440,6 +440,16 @@ export const integrationShardSplit: IntegrationShardSplit = {
       ms: 2000,
       shard: 2,
     },
+    {
+      path: 'apps/api/src/__tests__/featureAssignments/financialPersonAssignment.integration.test.ts',
+      ms: 4000,
+      shard: 2,
+    },
+    {
+      path: 'apps/api/src/__tests__/featureAssignments/financialPersonAssignmentBackfill.integration.test.ts',
+      ms: 4000,
+      shard: 2,
+    },
     // QVR-268 Arrow Care visit workspace integration test (shard 2).
     {
       path: 'tests/integration/careWorkspace/careVisitWorkspace.integration.test.ts',

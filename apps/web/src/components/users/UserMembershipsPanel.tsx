@@ -1,6 +1,6 @@
 import { AddUserMembershipDialog } from '@/components/users/AddUserMembershipDialog'
 import { ChangeHomeOrgDialog } from '@/components/users/ChangeHomeOrgDialog'
-import { NetworkFeatureAssignmentsSection } from '@/components/users/NetworkFeatureAssignmentsSection'
+import { PersonFeatureAssignmentsSection } from '@/components/users/PersonFeatureAssignmentsSection'
 import { NonclinicalAccessFields } from '@/components/users/NonclinicalAccessFields'
 import {
   useCanAddUserMembership,
@@ -17,10 +17,8 @@ import {
   orgUsesNonclinicalGrants,
   orgUsesPracticeRoles,
   ORG_TYPE_BY_CODE,
-  ORG_TYPE_BY_KEY,
 } from '@quiver/types'
 
-const NETWORK_ORG_TYPE_CODE = ORG_TYPE_BY_KEY.get('network')!.code
 import {
   AlertDialog,
   AlertDialogAction,
@@ -167,8 +165,8 @@ function MembershipRoleFlags({
           onChange={(next) => void saveGrant(next)}
         />
       ) : null}
-      {membership.orgType === NETWORK_ORG_TYPE_CODE && !membership.isPracticeGroup && !inactive ? (
-        <NetworkFeatureAssignmentsSection
+      {!inactive ? (
+        <PersonFeatureAssignmentsSection
           userSlug={userSlug}
           orgSlug={membership.orgSlug}
           orgName={membership.orgName}

@@ -1,13 +1,17 @@
-import { ORG_TYPE_BY_KEY, type FeatureKey } from '@quiver/types'
+import { personAssignmentFor, type FeatureKey } from '@quiver/types'
 import { In, IsNull, type DataSource, type EntityManager } from 'typeorm'
+import { Location } from '../../entities/Location'
 import { UserFeatureAssignment } from '../../entities/UserFeatureAssignment'
 import { UserFeatureAssignmentPractice } from '../../entities/UserFeatureAssignmentPractice'
 import type { Principal } from '../../types/principal'
+import { inScopeLocationIds } from '../authz/resolveNonclinicalScope'
 import { resolveOpsScope } from '../operational/resolveOpsScope'
-import { FeatureAccessResolver } from './FeatureAccessResolver'
-import { isNetworkAssignedCatalogFeature } from './networkAssignedCatalog'
+import { personAssignmentDecision } from './networkAssignedCatalog'
 
-const NETWORK_ORG_TYPE = ORG_TYPE_BY_KEY.get('network')!.code
+const assignmentLoads = new WeakMap<
+  Principal,
+  Promise<Map<FeatureKey, ActiveFeatureAssignmentEntry>>
+>()
 
 type Db = DataSource | EntityManager
 
@@ -21,11 +25,21 @@ export type AssignedPracticeScope =
   | { kind: 'practices'; practiceOrgIds: number[] }
   | { kind: 'none' }
 
+/**
+ * The caller already proved the key is granted. Practice scope must not query the grant store again.
+ */
+export const eligibilityAlreadyGranted = async (): Promise<boolean> => true
+
+export type RoleEligibility = (key: FeatureKey) => Promise<boolean>
+
 export function isRegularNetworkPrincipal(principal: Principal | null | undefined): boolean {
   return (
     principal != null &&
-    principal.orgType === NETWORK_ORG_TYPE &&
-    principal.orgIsPracticeGroup !== true
+    personAssignmentFor(
+      'operational.facilities.manage',
+      principal.orgType,
+      principal.orgIsPracticeGroup === true,
+    ).required
   )
 }
 
@@ -65,6 +79,21 @@ export async function loadActiveFeatureAssignments(
   return result
 }
 
+/**
+ * One assignment read per principal. The feature guard and a later practice-scope
+ * call on the same request share it. A new request builds a new principal.
+ */
+export function loadActiveFeatureAssignmentsForPrincipal(
+  db: Db,
+  principal: Principal,
+): Promise<Map<FeatureKey, ActiveFeatureAssignmentEntry>> {
+  const hit = assignmentLoads.get(principal)
+  if (hit != null) return hit
+  const pending = loadActiveFeatureAssignments(db, principal.userId, principal.orgId)
+  assignmentLoads.set(principal, pending)
+  return pending
+}
+
 export async function resolveNetworkActivePracticeIds(
   db: Db,
   networkOrgId: number,
@@ -74,67 +103,66 @@ export async function resolveNetworkActivePracticeIds(
   return new Set(scope.practices.map((p) => p.id))
 }
 
+function narrowsToPracticeList(principal: Principal, featureKey: FeatureKey): boolean {
+  const decision = personAssignmentDecision(
+    featureKey,
+    principal.orgType,
+    principal.orgIsPracticeGroup === true,
+  )
+  return decision.required && decision.scope === 'practice-list'
+}
+
 /**
- * Resolves the practice scope granted to a principal for a single feature key.
- * Non-regular-network principals and non-`networkAssigned` features return `unrestricted`.
+ * Practice scope for one key. `isRoleEligible` is not called when the key cannot
+ * narrow this hat, so that path does no I/O.
+ *
+ * `unrestricted` means practice scope does not apply: no requested key is a
+ * practice list on this hat, or a granted key is not limited to a practice list.
+ * Callers that have not already granted a key must not treat `unrestricted` as
+ * "this person may see every practice." `none` means a practice-list key was
+ * requested and nothing granted covers a practice.
  */
 export async function resolveAssignedPractices(
   dataSource: DataSource,
   principal: Principal,
   featureKey: FeatureKey,
+  isRoleEligible: RoleEligibility = eligibilityAlreadyGranted,
 ): Promise<AssignedPracticeScope> {
-  return resolveAssignedPracticesForAny(dataSource, principal, [featureKey])
+  return resolveAssignedPracticesForAny(dataSource, principal, [featureKey], isRoleEligible)
 }
 
-/**
- * Resolves the union of practice scopes granted to a principal across any of `featureKeys`
- * that the principal holds.
- *
- * - Non-regular-Network principals → `{ kind: 'unrestricted' }`.
- * - Any granted key in `featureKeys` that is NOT `networkAssigned` → `{ kind: 'unrestricted' }`.
- * - Any granted `networkAssigned` key with `allPractices = true` → `{ kind: 'unrestricted' }`.
- * - Otherwise, the intersection of the unioned assignment practices with active Network practices.
- */
 export async function resolveAssignedPracticesForAny(
   dataSource: DataSource,
   principal: Principal,
   featureKeys: readonly FeatureKey[],
+  isRoleEligible: RoleEligibility,
 ): Promise<AssignedPracticeScope> {
-  if (!isRegularNetworkPrincipal(principal)) {
-    return { kind: 'unrestricted' }
-  }
   if (featureKeys.length === 0) {
     return { kind: 'none' }
   }
-  const hasAnyNetworkAssigned = featureKeys.some((k) => isNetworkAssignedCatalogFeature(k))
-  if (!hasAnyNetworkAssigned) {
+
+  const narrowable = featureKeys.filter((key) => narrowsToPracticeList(principal, key))
+  if (narrowable.length === 0) {
     return { kind: 'unrestricted' }
   }
 
-  const resolver = new FeatureAccessResolver(dataSource, principal)
-  const grantedKeys: FeatureKey[] = []
+  const grantedScoped: FeatureKey[] = []
+  let grantedUnscoped = false
   for (const key of featureKeys) {
-    if (await resolver.isRoleEligible(key)) {
-      grantedKeys.push(key)
-    }
+    if (!(await isRoleEligible(key))) continue
+    if (narrowable.includes(key)) grantedScoped.push(key)
+    else grantedUnscoped = true
   }
-  if (grantedKeys.length === 0) {
+  if (grantedUnscoped) {
+    return { kind: 'unrestricted' }
+  }
+  if (grantedScoped.length === 0) {
     return { kind: 'none' }
   }
 
-  for (const key of grantedKeys) {
-    if (!isNetworkAssignedCatalogFeature(key)) {
-      return { kind: 'unrestricted' }
-    }
-  }
-
-  const assignments = await loadActiveFeatureAssignments(
-    dataSource,
-    principal.userId,
-    principal.orgId,
-  )
+  const assignments = await loadActiveFeatureAssignmentsForPrincipal(dataSource, principal)
   const unionPracticeIds = new Set<number>()
-  for (const key of grantedKeys) {
+  for (const key of grantedScoped) {
     const entry = assignments.get(key)
     if (entry == null) continue
     if (entry.assignment.allPractices) {
@@ -155,4 +183,29 @@ export async function resolveAssignedPracticesForAny(
     return { kind: 'none' }
   }
   return { kind: 'practices', practiceOrgIds: effective }
+}
+
+/**
+ * Location ids the person may read for `featureKey`.
+ * `null` means no practice-list limit (still intersect the caller with nonclinical scope if it returns null).
+ * An empty array means the person has no practice in scope.
+ */
+export async function resolveAssignedLocationIds(
+  dataSource: DataSource,
+  principal: Principal,
+  featureKey: FeatureKey,
+  isRoleEligible: RoleEligibility = eligibilityAlreadyGranted,
+): Promise<number[] | null> {
+  const nonclinical = inScopeLocationIds(principal.nonclinicalScope)
+  const assigned = await resolveAssignedPractices(dataSource, principal, featureKey, isRoleEligible)
+  if (assigned.kind === 'unrestricted') return nonclinical
+  if (assigned.kind === 'none') return []
+  const locs = await dataSource.getRepository(Location).find({
+    where: { orgId: In(assigned.practiceOrgIds), deactivatedAt: IsNull() },
+    select: ['id'],
+  })
+  const assignedIds = locs.map((row) => row.id)
+  if (nonclinical == null) return assignedIds
+  const allowed = new Set(nonclinical)
+  return assignedIds.filter((id) => allowed.has(id))
 }

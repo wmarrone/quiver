@@ -2,6 +2,7 @@ import { KPI_HISTORY_GROUPS, kpiHistoryGroup } from '@quiver/definitions'
 import {
   isPracticeOrgTypeCode,
   kpiHistoryQuery,
+  type FeatureAccessResponse,
   type KpiHistoryQuery,
   type KpiHistoryResponse,
 } from '@quiver/types'
@@ -11,9 +12,34 @@ import {
   isGrantedInAccess,
   resolveEffectiveFeatures,
 } from '../featureAccess/resolveEffectiveFeatures'
+import { resolveAssignedPracticesForAny } from '../featureAccess/resolveAssignedPractices'
 import { parseOrgScopeNodeList } from '../orgScope/buildOrgScopeTree'
 import { referenceWallMonth } from '../vcp/vcpTrailingWindow'
 import type { Principal } from '../../types/principal'
+
+const FINANCIAL_PERSON_KEYS = [
+  'financial.dashboard.practice',
+  'financial.dashboard.portfolio',
+  'vcp.calculator',
+  'vcp.planner',
+] as const
+
+/** Undefined means practice scope does not narrow this request. */
+export async function assignedFinancialPracticeOrgIds(
+  dataSource: DataSource,
+  principal: Principal,
+  access: FeatureAccessResponse,
+): Promise<number[] | undefined> {
+  const scope = await resolveAssignedPracticesForAny(
+    dataSource,
+    principal,
+    FINANCIAL_PERSON_KEYS,
+    async (key) => isGrantedInAccess(access, key),
+  )
+  if (scope.kind === 'unrestricted') return undefined
+  if (scope.kind === 'none') return []
+  return scope.practiceOrgIds
+}
 import {
   decodeKpiHistoryCursor,
   kpiHistoryMacMaterial,
@@ -124,6 +150,7 @@ export async function serveKpiHistory(
     hasPortfolio: isGrantedInAccess(access, 'financial.dashboard.portfolio'),
     nonclinicalScope: principal.nonclinicalScope,
     operatorGrant: isOperator(principal),
+    assignedPracticeOrgIds: await assignedFinancialPracticeOrgIds(dataSource, principal, access),
   })
   const resolved = resolveKpiHistorySelection(membership.catalog, prepared.nodeIds)
   const breakdownNodeIds =

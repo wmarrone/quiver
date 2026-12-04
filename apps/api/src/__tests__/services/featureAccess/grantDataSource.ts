@@ -1,5 +1,6 @@
 import { type DataSource, type EntityTarget } from 'typeorm'
 import { OrgFeatureGrant } from '../../../entities/OrgFeatureGrant'
+import { UserFeatureAssignment } from '../../../entities/UserFeatureAssignment'
 
 function isInOperator(v: unknown): v is { _type: string; _value: unknown[] } {
   return (
@@ -21,8 +22,25 @@ function matchesRoleKey(whereRoleKey: unknown, rowRoleKey: string): boolean {
 
 export type GrantRow = { orgId: number; roleKey: string; featureKey: string; enabled: boolean }
 
-/** In-memory `OrgFeatureGrant` repository for resolver unit tests. */
-export function makeGrantDataSource(grants: GrantRow[]): DataSource {
+export type AssignmentRow = {
+  userId: number
+  orgId: number
+  featureKey: string
+  allPractices: boolean
+  revokedAt?: Date | null
+}
+
+function isNullOperator(v: unknown): boolean {
+  if (v == null || typeof v !== 'object') return false
+  const type = (v as { type?: string; _type?: string }).type ?? (v as { _type?: string })._type
+  return type === 'isNull'
+}
+
+/** In-memory grants and person-assignment rows for resolver unit tests. */
+export function makeGrantDataSource(
+  grants: GrantRow[],
+  assignments: AssignmentRow[] = [],
+): DataSource {
   return {
     getRepository: (e: EntityTarget<object>) => {
       if (e === OrgFeatureGrant) {
@@ -39,6 +57,28 @@ export function makeGrantDataSource(grants: GrantRow[]): DataSource {
               }
               return true
             }),
+        }
+      }
+      if (e === UserFeatureAssignment) {
+        return {
+          find: async (opts: { where: Record<string, unknown> }) =>
+            assignments
+              .filter((row) => {
+                for (const [k, v] of Object.entries(opts.where)) {
+                  if (k === 'revokedAt' && isNullOperator(v)) {
+                    if (row.revokedAt != null) return false
+                    continue
+                  }
+                  if ((row as Record<string, unknown>)[k] !== v) return false
+                }
+                return true
+              })
+              .map((row) => ({
+                id: 1,
+                featureKey: row.featureKey,
+                allPractices: row.allPractices,
+                revokedAt: row.revokedAt ?? null,
+              })),
         }
       }
       throw new Error(`unexpected entity ${String(e)}`)

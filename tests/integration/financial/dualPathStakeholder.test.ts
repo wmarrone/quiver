@@ -9,6 +9,7 @@ import {
   type FeatureKey,
 } from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
+import { grantEligiblePersonFeaturesForTest } from '../../../apps/api/src/__tests__/helpers/grantPersonFeatureForTest'
 import { Location } from '../../../apps/api/src/entities/Location'
 import { OrgFeatureGrant } from '../../../apps/api/src/entities/OrgFeatureGrant'
 import {
@@ -369,6 +370,7 @@ async function seedCaller(orgId: number, local: string): Promise<{ email: string
   })
   const email = `${local}@${domain}`
   const user = await seedUser(AppDataSource, { orgId, email, isAdmin: true })
+  await grantEligiblePersonFeaturesForTest(AppDataSource, user.id, orgId)
   return { email, id: user.id }
 }
 

@@ -9,6 +9,7 @@ import { requireFeature } from '../../services/authz/featureGuards'
 import { requirePhiAccess } from '../../services/authz/withinOrg'
 import { Location } from '../../entities/Location'
 import { Org } from '../../entities/Org'
+import { UserFeatureAssignment } from '../../entities/UserFeatureAssignment'
 import type { FinancialMonthToDateService } from '../../services/financial/financialMonthToDateService'
 import type { PlatformSettingsService } from '../../services/platformSettings/PlatformSettingsService'
 import type { Principal } from '../../types/principal'
@@ -31,6 +32,29 @@ const getLedger = vi.fn()
 const getOpportunityVisits = vi.fn()
 const resolvePracticeOrgs = vi.fn()
 const authorizedFinancialTree = vi.fn()
+
+function portfolioAssignmentDataSource(
+  orgFindOne: () => Promise<unknown>,
+): DataSource {
+  return {
+    getRepository: (entity: unknown) => {
+      if (entity === Org) return { findOne: orgFindOne, find: async () => [] }
+      if (entity === UserFeatureAssignment) {
+        return {
+          find: async () => [
+            {
+              id: 1,
+              featureKey: 'financial.dashboard.portfolio',
+              allPractices: true,
+              revokedAt: null,
+            },
+          ],
+        }
+      }
+      return { findOne: async () => null, find: async () => [] }
+    },
+  } as unknown as DataSource
+}
 
 function grant(keys: string[]) {
   const decisions: Record<string, { granted: boolean; visible: boolean }> = {}
@@ -620,14 +644,7 @@ describe('financial dashboard routes', () => {
   it('loads portfolio month-to-date as the in-graph practice org when practiceSlug is set', async () => {
     grant(['financial.dashboard.portfolio'])
     resolvePracticeOrgs.mockResolvedValue({ orgIds: [20], orgSlugs: ['arrow'] })
-    const ds = {
-      getRepository: (entity: unknown) => {
-        if (entity === Org) {
-          return { findOne: async () => ({ id: 20, slug: 'arrow' }) }
-        }
-        return { findOne: async () => null, find: async () => [] }
-      },
-    } as unknown as DataSource
+    const ds = portfolioAssignmentDataSource(async () => ({ id: 20, slug: 'arrow' }))
     const app = mount(
       testPrincipal({
         userId: 1,
@@ -681,14 +698,7 @@ describe('financial dashboard routes', () => {
   it('includes practiceSlug in ledger audit details without PHI', async () => {
     grant(['financial.dashboard.portfolio'])
     resolvePracticeOrgs.mockResolvedValue({ orgIds: [20], orgSlugs: ['arrow'] })
-    const ds = {
-      getRepository: (entity: unknown) => {
-        if (entity === Org) {
-          return { findOne: async () => ({ id: 20, slug: 'arrow' }) }
-        }
-        return { findOne: async () => null, find: async () => [] }
-      },
-    } as unknown as DataSource
+    const ds = portfolioAssignmentDataSource(async () => ({ id: 20, slug: 'arrow' }))
     const app = mount(
       testPrincipal({
         userId: 1,

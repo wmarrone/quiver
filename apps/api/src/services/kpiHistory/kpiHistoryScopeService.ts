@@ -9,6 +9,21 @@ import {
 } from '../financial/financialDashboardScope'
 import { expandOperatingUnitToLocationIds } from '../operational/expandOperatingUnit'
 import { VcpOrgRollupService, type AuthorizedFinancialTree } from '../vcp/vcpOrgRollupService'
+
+function restrictFinancialTree(
+  tree: AuthorizedFinancialTree,
+  practiceOrgIds: readonly number[],
+): AuthorizedFinancialTree {
+  const allow = new Set(practiceOrgIds)
+  const kept = tree.orgIds
+    .map((id, index) => ({ id, slug: tree.orgSlugs[index] }))
+    .filter((row) => allow.has(row.id))
+  return {
+    ...tree,
+    orgIds: kept.map((row) => row.id),
+    orgSlugs: kept.map((row) => row.slug ?? ''),
+  }
+}
 import { descendantPracticeIds } from './descendantPractices'
 import {
   assembleKpiHistoryCatalog,
@@ -78,13 +93,22 @@ export async function loadKpiHistoryMembership(
     nonclinicalScope: NonclinicalScope
     /** Non-impersonating platform operator admitted to a view outside the home tree. */
     operatorGrant?: boolean
+    /**
+     * Practice org ids the person may see. Omit for no practice-list limit.
+     * An empty list returns an empty catalog.
+     */
+    assignedPracticeOrgIds?: readonly number[]
     rollup?: VcpOrgRollupService
   },
 ): Promise<KpiHistoryMembership> {
   const rollup = input.rollup ?? new VcpOrgRollupService(dataSource)
-  const tree = await rollup.financialTreeForViewer(input.homeOrgId, input.effectiveOrgId, {
+  const loaded = await rollup.financialTreeForViewer(input.homeOrgId, input.effectiveOrgId, {
     operatorGrant: input.operatorGrant === true,
   })
+  const tree =
+    input.assignedPracticeOrgIds == null
+      ? loaded
+      : restrictFinancialTree(loaded, input.assignedPracticeOrgIds)
   const practiceRows =
     tree.orgIds.length === 0
       ? []

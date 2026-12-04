@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FEATURE_KEYS } from '@quiver/types'
+import { FEATURE_KEYS, personAssignmentMode, type FeatureKey } from '@quiver/types'
 import { FeatureAccessResolver } from '../../../services/featureAccess/FeatureAccessResolver'
 import {
   buildFrozenGrantRows,
@@ -7,7 +7,7 @@ import {
   mergeOverride,
 } from '../../../migrations/1745645100070-OrgFeatureGrantFreeze'
 import { testPrincipal } from '../../testPrincipal'
-import { makeGrantDataSource } from './grantDataSource'
+import { makeGrantDataSource, type AssignmentRow } from './grantDataSource'
 
 function rolesForOrgType(orgType: number): readonly string[] {
   if (orgType === 0) {
@@ -101,7 +101,26 @@ describe('freeze backfill resolve', () => {
     }
 
     const frozen = buildFrozenGrantRows(orgs, overrideRows, defaultRows)
-    const ds = makeGrantDataSource(frozen)
+    const seen = new Set<string>()
+    const assignments: AssignmentRow[] = []
+    for (const row of frozen) {
+      if (!row.enabled) continue
+      const org = orgs.find((candidate) => candidate.id === row.orgId)
+      if (org == null) continue
+      const mode = personAssignmentMode(row.featureKey as FeatureKey)
+      const needsRow = mode === 'all-orgs' || (mode === 'regular-network' && org.type === 1)
+      if (!needsRow) continue
+      const slot = `${org.id}|${row.featureKey}`
+      if (seen.has(slot)) continue
+      seen.add(slot)
+      assignments.push({
+        userId: org.id,
+        orgId: org.id,
+        featureKey: row.featureKey,
+        allPractices: true,
+      })
+    }
+    const ds = makeGrantDataSource(frozen, assignments)
     const after = new Set<string>()
     for (const org of orgs) {
       for (const role of rolesForOrgType(org.type)) {

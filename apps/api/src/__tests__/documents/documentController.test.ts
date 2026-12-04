@@ -27,6 +27,7 @@ vi.mock('../../services/featureAccess/FeatureAccessResolver', () => ({
     isFeatureEnabled: (k: string) => mockIsFeatureEnabled(k),
     isRoleEligible: (k: string) => mockIsFeatureEnabled(k),
     evaluateNetworkAssignment: async () => ({ granted: true }),
+    evaluatePersonAssignment: async () => ({ granted: true }),
     evaluateFeatureGrant: async (k: string) => {
       const granted = await mockIsFeatureEnabled(k)
       return granted ? { granted: true } : { granted: false, reason: 'not-granted' }

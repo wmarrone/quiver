@@ -1,5 +1,5 @@
 {
-  "head": "1745645100148",
+  "head": "1745645100149",
   "names": [
     "AddOrgScopedSecretCiphertext1745645100073",
     "AssistantDeactivateToken1745645100132",
@@ -68,6 +68,7 @@
     "ExternalCredential1745645100064",
     "FeatureAccessTables1745644800004",
     "FinancialDashboardFeatures1745645100017",
+    "FinancialPersonAssignmentBackfill1745645100149",
     "FixPlatformDomainPerEnv1745644800005",
     "GuestWorkflowAccessFeature1745645100032",
     "GuestWorkflowPlatform1745645100031",
