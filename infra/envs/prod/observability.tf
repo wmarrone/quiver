@@ -18,6 +18,7 @@ module "observability" {
   target_group_arn_suffix   = module.ecs_alb.target_group_arn_suffix
   ecs_cluster_name          = module.ecs_service.cluster_name
   ecs_service_name          = module.ecs_service.service_name
-  aurora_cluster_identifier = module.aurora.cluster_id
-  aurora_max_connections    = 2000
+  aurora_cluster_identifier  = module.aurora.cluster_id
+  aurora_max_connections     = 2000
+  enable_log_liveness_alarms = true
 }

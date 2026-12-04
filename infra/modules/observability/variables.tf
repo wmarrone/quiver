@@ -62,3 +62,9 @@ variable "aurora_max_connections" {
   type        = number
   default     = 1000
 }
+
+variable "enable_log_liveness_alarms" {
+  description = "Enable API and work-queue CloudWatch log-group liveness alarms (treat_missing_data = breaching). Enable in prod; leave false in idle/test environments."
+  type        = bool
+  default     = false
+}
