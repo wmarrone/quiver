@@ -155,9 +155,15 @@ export const NOAH_ES_ACTIVITY_FAILURES = [
   'tenant_mismatch',
   'grant_refresh_failed',
   'chart_refused',
+  'patient_retired',
+  'href_rejected',
+  'session_missing',
+  'merge_parties_missing',
+  'attempt_cap',
   'other',
 ] as const
 export type NoahEsActivityFailure = (typeof NOAH_ES_ACTIVITY_FAILURES)[number]
+export type NoahEsKnownActivityFailure = Exclude<NoahEsActivityFailure, 'other'>
 
 export type NoahEsActivityPatient = {
   slug: string
@@ -252,6 +258,16 @@ export function noahEsActivityFailureLabel(failure: NoahEsActivityFailure): stri
       return 'Grant refresh failed'
     case 'chart_refused':
       return 'Chart too large to store'
+    case 'patient_retired':
+      return 'Patient chart inactive'
+    case 'href_rejected':
+      return 'Notice link rejected'
+    case 'session_missing':
+      return 'Session not found'
+    case 'merge_parties_missing':
+      return 'Merge parties missing'
+    case 'attempt_cap':
+      return 'Retry limit reached'
     case 'other':
       return 'Failed'
     default: {
