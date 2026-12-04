@@ -746,6 +746,7 @@ export {
   type NoahEsActivityEffect,
   type NoahEsActivityFailure,
   type NoahEsActivityFailureCount,
+  type NoahEsKnownActivityFailure,
   type NoahEsActivityMatchBy,
   type NoahEsActivityNotice,
   type NoahEsActivityNoticeKind,

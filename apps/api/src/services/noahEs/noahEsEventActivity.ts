@@ -1,4 +1,5 @@
 import {
+  NOAH_ES_ACTIVITY_FAILURES,
   isPracticeOrgTypeCode,
   noahEsActivityEffectLabel,
   noahEsActivityFailureLabel,
@@ -13,6 +14,7 @@ import {
   type NoahEsActivityResponse,
   type NoahEsActivitySummary,
   type NoahEsActivityWindow,
+  type NoahEsKnownActivityFailure,
 } from '@quiver/types'
 import type { DataSource } from 'typeorm'
 import type { CdrIngestionRun } from '../../entities/CdrIngestionRun'
@@ -27,17 +29,11 @@ const MATCH_OUTCOMES = ['guid', 'name', 'patient_no'] as const
 const STORED_OUTCOMES = ['measure', 'capture_only'] as const
 const PATIENT_EVENTS = ['PatientCreated', 'PatientUpdated'] as const
 const ACTION_EVENTS = ['ActionCreated', 'ActionUpdated'] as const
-const FAILURES = new Set<string>([
-  'ambiguous',
-  'patient_missing',
-  'guid_missing',
-  'forbidden',
-  'fetch_rejected',
-  'project_failed',
-  'tenant_mismatch',
-  'grant_refresh_failed',
-  'chart_refused',
-])
+const KNOWN_FAILURES: ReadonlyMap<string, NoahEsKnownActivityFailure> = new Map(
+  NOAH_ES_ACTIVITY_FAILURES.filter(
+    (code): code is NoahEsKnownActivityFailure => code !== 'other',
+  ).map((code) => [code, code]),
+)
 
 const WINDOW_MS: Record<NoahEsActivityWindow, number> = {
   '1d': 24 * 60 * 60 * 1000,
@@ -601,7 +597,7 @@ function isMatchOutcome(outcome: string): outcome is NoahEsActivityMatchBy {
 }
 
 function failureCode(outcome: string): NoahEsActivityFailure {
-  return FAILURES.has(outcome) ? (outcome as NoahEsActivityFailure) : 'other'
+  return KNOWN_FAILURES.get(outcome) ?? 'other'
 }
 
 function encodeCursor(createdAt: Date, id: string): string {
