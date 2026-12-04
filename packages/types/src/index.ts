@@ -437,7 +437,10 @@ export {
   FOCUS_SET_IDS,
   FOCUS_SET_SIDES,
   REVIEW_STATUSES,
+  SOURCE_CHANNELS,
+  SOURCE_ORIGINS,
   definitionListItemSchema,
+  definitionSourceBindingSchema,
   definitionsListResponseClientSchema,
   definitionsListResponseSchema,
   focusSetItemSchema,
@@ -447,6 +450,7 @@ export {
   type KpiDefinitionMeta,
   type DefinitionKind,
   type DefinitionListItem,
+  type DefinitionSourceBinding,
   type DefinitionSurface,
   type DefinitionUnit,
   type DefinitionsListResponse,
@@ -455,6 +459,8 @@ export {
   type FocusSetItem,
   type FocusSetSide,
   type ReviewStatus,
+  type SourceChannel,
+  type SourceOrigin,
 } from './api/definitions.js'
 export {
   EHR_SYSTEMS,

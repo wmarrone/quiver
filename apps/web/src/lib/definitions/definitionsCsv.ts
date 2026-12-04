@@ -4,7 +4,11 @@ import {
   focusMembershipsById,
   type DefinitionGraph,
 } from '@quiver/definitions'
-import type { DefinitionListItem, DefinitionsListResponse } from '@quiver/types'
+import type {
+  DefinitionListItem,
+  DefinitionSourceBinding,
+  DefinitionsListResponse,
+} from '@quiver/types'
 
 export const DEFINITIONS_CSV_COLUMNS = [
   'id',
@@ -28,6 +32,7 @@ export const DEFINITIONS_CSV_COLUMNS = [
   'downstreamKpiCount',
   'focusSets',
   'fields',
+  'sources',
   'plainLanguage',
 ] as const
 
@@ -46,6 +51,22 @@ function csvCell(value: string | number | null | undefined): string {
 
 export function definitionsCsvFilename(definitionVersion: number): string {
   return `quiver-metric-definitions-v${definitionVersion}.csv`
+}
+
+function formatSourceBindingForCsv(binding: DefinitionSourceBinding): string {
+  const originLabel =
+    binding.origin === 'suno' ? 'Suno' : binding.origin === 'noah' ? 'NOAH' : 'Quiver config'
+  const detailParts: string[] = []
+  if (binding.feedKind != null && binding.csvColumns != null && binding.csvColumns.length > 0) {
+    detailParts.push(`${binding.feedKind}: ${binding.csvColumns.join(', ')}`)
+  } else if (binding.csvColumns != null && binding.csvColumns.length > 0) {
+    detailParts.push(binding.csvColumns.join(', '))
+  }
+  if (binding.apiFields != null && binding.apiFields.length > 0) {
+    detailParts.push(binding.apiFields.join(', '))
+  }
+  const detail = detailParts.length > 0 ? ` [${detailParts.join(' | ')}]` : ''
+  return `${originLabel} (${binding.channel}): ${binding.area} / ${binding.label}${detail}`
 }
 
 /**
@@ -89,6 +110,11 @@ export function definitionsToCsv(
       downstreamKpiCount,
       focusSetLabels.join('; '),
       item.fields.join('; '),
+      (item.sources ?? []).length > 0
+        ? (item.sources ?? []).map(formatSourceBindingForCsv).join('; ')
+        : item.inputs.length > 0
+          ? 'derived from inputs'
+          : '',
       item.plainLanguage,
     ]
     return values.map(csvCell).join(',')

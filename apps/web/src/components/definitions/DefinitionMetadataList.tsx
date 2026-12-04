@@ -17,7 +17,7 @@ export function DefinitionMetadataList({ item }: { readonly item: DefinitionList
       <dd>{item.effectiveDate}</dd>
       <dt className="text-muted-foreground">Version</dt>
       <dd>{item.version}</dd>
-      <dt className="text-muted-foreground">Fields</dt>
+      <dt className="text-muted-foreground">Quiver API fields</dt>
       <dd className="break-words">{item.fields.length > 0 ? item.fields.join(', ') : 'None'}</dd>
       {item.kpi != null ? (
         <>

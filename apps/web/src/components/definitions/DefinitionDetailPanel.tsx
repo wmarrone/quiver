@@ -6,6 +6,7 @@ import type { DefinitionListItem, DefinitionsListResponse } from '@quiver/types'
 import { X } from 'lucide-react'
 import { DefinitionMetadataList } from './DefinitionMetadataList'
 import { DependencyLinkList } from './DependencyLinkList'
+import { SourceProvenanceSection } from './SourceProvenanceSection'
 import { WhatBreaksSection } from './WhatBreaksSection'
 import {
   FOCUS_BADGE_LABEL,
@@ -187,6 +188,13 @@ function SelectedDefinitionBody({
           {item.plainLanguage}
         </p>
       </div>
+
+      <SourceProvenanceSection
+        item={item}
+        graph={view.graph}
+        visibleIds={view.visibleIds}
+        onSelectNode={(id) => onSelectNode(id)}
+      />
 
       <div className="border-border flex items-baseline gap-2.5 rounded-lg border px-3 py-2.5">
         <span className="text-3xl font-semibold tracking-tight">{impact.kpis.length}</span>

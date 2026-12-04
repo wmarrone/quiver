@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  definitionSourceBindingSchema,
   definitionsListResponseClientSchema,
   definitionsListResponseSchema,
   focusSetItemSchema,
@@ -122,6 +123,52 @@ describe('definitions response schemas', () => {
         rank: 0,
         label: 'Invalid rank',
         ids: [],
+      }).success,
+    ).toBe(false)
+  })
+
+  it('enforces origin/channel pairing, Suno uiContext, and nightly-csv/dual feedKind + csvColumns', () => {
+    expect(
+      definitionSourceBindingSchema.safeParse({
+        origin: 'noah',
+        channel: 'nightly-csv',
+        area: 'Clinical',
+        label: 'AUDG',
+        feedKind: 'appointment',
+        csvColumns: ['appointment_date'],
+      }).success,
+    ).toBe(false)
+
+    expect(
+      definitionSourceBindingSchema.safeParse({
+        origin: 'suno',
+        channel: 'nightly-csv',
+        area: 'Sales → Invoice',
+        label: 'Status',
+        feedKind: 'sale',
+        csvColumns: ['status'],
+      }).success,
+    ).toBe(false)
+
+    expect(
+      definitionSourceBindingSchema.safeParse({
+        origin: 'suno',
+        channel: 'nightly-csv',
+        area: 'Sales → Invoice',
+        label: 'Status',
+        uiContext: 'The Status dropdown at the top of the Invoice form in Suno.',
+      }).success,
+    ).toBe(false)
+
+    expect(
+      definitionSourceBindingSchema.safeParse({
+        origin: 'suno',
+        channel: 'dual',
+        area: 'Schedule → Appointment',
+        label: 'Status',
+        uiContext: 'The Status dropdown on the Appointment form in the Suno Schedule.',
+        feedKind: 'appointment',
+        csvColumns: [],
       }).success,
     ).toBe(false)
   })

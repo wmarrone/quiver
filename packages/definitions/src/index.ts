@@ -8,9 +8,13 @@ export {
   type ChannelAxis,
   type DefinitionEntry,
   type DefinitionKind,
+  type DefinitionSourceBinding,
   type DefinitionUnit,
   type ReviewStatus,
+  type SourceChannel,
+  type SourceOrigin,
 } from './schema.js'
+export { SOURCES_BY_DEFINITION_ID } from './sourcesCatalog.js'
 export { DEFINITION_VERSION } from './version.js'
 export { REMOVED_DEFINITION_IDS, type RemovedDefinitionId } from './removedDefinitionIds.js'
 export { definitionSurfaces } from './surfaces.js'
@@ -82,6 +86,7 @@ export {
   type FocusMembership,
   type FocusSetItemLike,
   type FocusSetLike,
+  type InheritedSourceBinding,
 } from './graph.js'
 export { MAPPING_IMPACT_RULES, computeMappingImpact } from './mappingImpact.js'
 export { NOT_YET_REFLECTED } from './clocks.js'
