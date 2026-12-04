@@ -19,8 +19,14 @@ import { resetAllQueries } from '@/lib/resetAppState'
 import { formatDate } from '@/lib/format'
 import type { PatientIntakeChartReader } from '@/hooks/usePatientIntake'
 
+const mockGetPatientIntake = vi.fn()
+
 vi.mock('@/providers/ApiClientProvider', () => ({
-  useApiClient: () => ({}),
+  useApiClient: () => ({
+    cdr: {
+      getPatientIntake: (...args: unknown[]) => mockGetPatientIntake(...args),
+    },
+  }),
 }))
 
 let mockXOrgContext: string | undefined = 'org-waterloo'
@@ -502,8 +508,9 @@ describe('PatientIntakeSection (QVR-45-AC3, BH4, AC5, AC6, FLO45P-1..5, Bob R1 #
     expect(disabled.container.textContent).toBe('')
     disabled.unmount()
 
-    // Default pre-QVR-221 reader returns inactive with zero network call (also covers undefined xOrgContext)
+    // Default QVR-221 reader delegates to client.cdr.getPatientIntake
     mockXOrgContext = undefined
+    mockGetPatientIntake.mockResolvedValueOnce({ status: 'not_connected', snapshots: [] })
     const defaultRender = render(
       <QueryClientProvider client={qc}>
         <MemoryRouter>
@@ -511,7 +518,8 @@ describe('PatientIntakeSection (QVR-45-AC3, BH4, AC5, AC6, FLO45P-1..5, Bob R1 #
         </MemoryRouter>
       </QueryClientProvider>,
     )
-    expect(await screen.findByText('Intake import is not yet active.')).toBeInTheDocument()
+    expect(await screen.findByText('Intake not connected')).toBeInTheDocument()
+    expect(mockGetPatientIntake).toHaveBeenCalledWith('pat_synthetic_01', undefined)
     defaultRender.unmount()
 
     // Scored DSSI-11, complete intake, null header, sectionVerification unverified, empty consents, null sourceLabel
@@ -578,5 +586,35 @@ describe('PatientIntakeSection (QVR-45-AC3, BH4, AC5, AC6, FLO45P-1..5, Bob R1 #
     await screen.findByText('Section V — Consents')
     expect(screen.queryByText(/Additional imported answers/)).not.toBeInTheDocument()
     emptyUnmappedRender.unmount()
+  })
+
+  it('QVR-221 FLO221P-2 / Bob L1: shows Updated in Suno badge only when snapshotVersion > 1', async () => {
+    const revisedV2 = buildGoldenSnapshot({
+      snapshotSlug: 'snap_v2',
+      snapshotVersion: 2,
+      submittedAt: '2026-11-28T15:00:00.000Z',
+    })
+    const initialV1 = buildGoldenSnapshot({
+      snapshotSlug: 'snap_v1',
+      snapshotVersion: 1,
+      submittedAt: '2026-11-20T15:00:00.000Z',
+    })
+
+    renderSection(
+      vi.fn().mockResolvedValue({
+        status: 'connected',
+        assignmentActive: true,
+        snapshots: [revisedV2, initialV1],
+      }),
+    )
+
+    expect(await screen.findByText('Updated in Suno')).toBeInTheDocument()
+    const picker = screen.getByLabelText('Intake submission') as HTMLSelectElement
+    expect(picker.options[0]?.textContent).toContain('Updated in Suno')
+    expect(picker.options[1]?.textContent).not.toContain('Updated in Suno')
+
+    const user = userEvent.setup()
+    await user.selectOptions(picker, '1')
+    expect(screen.queryByText('Updated in Suno')).not.toBeInTheDocument()
   })
 })

@@ -48,6 +48,7 @@ export function IntakeSnapshotHeader({
 }: IntakeSnapshotHeaderProps) {
   const latest = allSnapshots[0]
   const isOlderSnapshot = selectedIndex > 0 && latest != null
+  const isUpdatedInSuno = (snapshot.snapshotVersion ?? 1) > 1
   const missingLabels = snapshot.completeness.missingRequired.map((item) => item.label)
 
   return (
@@ -58,6 +59,7 @@ export function IntakeSnapshotHeader({
             <p className="text-base font-medium">As of {formatDate(snapshot.submittedAt)}</p>
             <Badge variant="outline">Read-only</Badge>
             <Badge variant="secondary">Imported from Suno</Badge>
+            {isUpdatedInSuno ? <Badge variant="outline">Updated in Suno</Badge> : null}
           </div>
           <p className="text-muted-foreground mt-1 text-xs">
             Imported {formatDateTime(snapshot.importedAt)} · Source: Suno form{' '}
@@ -89,6 +91,7 @@ export function IntakeSnapshotHeader({
               {allSnapshots.map((item, index) => (
                 <option key={item.snapshotSlug} value={String(index)}>
                   Submitted {formatDate(item.submittedAt)}
+                  {(item.snapshotVersion ?? 1) > 1 ? ' · Updated in Suno' : ''}
                   {index === 0 ? ' (latest)' : ''}
                 </option>
               ))}

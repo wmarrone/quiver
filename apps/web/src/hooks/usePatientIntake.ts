@@ -16,16 +16,13 @@ export type PatientIntakeChartReader = (
 ) => Promise<PatientIntakeChartResponse>
 
 /**
- * Default pre-QVR-221 reader. Returns `{ status: 'inactive', snapshots: [] }`
- * without issuing an HTTP request so QVR-45 ships safely ahead of QVR-221.
- * QVR-221 replaces this one function body with
- * `(client, slug, xOrgContext) => client.cdr.getPatientIntake(slug, xOrgContext)`
- * and removes the `'inactive'` branch.
+ * Default chart-level patient intake reader backed by `GET /api/cdr/patients/:slug/intake`.
  */
-export const defaultPatientIntakeReader: PatientIntakeChartReader = async () => ({
-  status: 'inactive',
-  snapshots: [],
-})
+export const defaultPatientIntakeReader: PatientIntakeChartReader = (
+  client,
+  patientSlug,
+  xOrgContext,
+) => client.cdr.getPatientIntake(patientSlug, xOrgContext)
 
 /**
  * Chart-level patient intake snapshots query (QVR-45 / Bob R1 #5).
