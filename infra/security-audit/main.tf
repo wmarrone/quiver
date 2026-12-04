@@ -228,6 +228,31 @@ data "aws_iam_policy_document" "central_cmk" {
     }
   }
 
+  # EventBridge rules (such as the NOAH ES audit alarm tamper alert) publish
+  # to KMS-encrypted SNS topics as events.amazonaws.com. Without this grant,
+  # EventBridge delivery to oncall-${env} is silently denied by KMS.
+  statement {
+    sid    = "AllowEventBridgeEncryptSnsForWorkloadAccounts"
+    effect = "Allow"
+
+    principals {
+      type        = "Service"
+      identifiers = ["events.amazonaws.com"]
+    }
+
+    actions = [
+      "kms:GenerateDataKey*",
+      "kms:Decrypt",
+    ]
+    resources = ["*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = local.service_principal_workload_account_ids
+    }
+  }
+
   # CloudFront fetching an SSE-KMS-encrypted S3 origin via Origin Access
   # Control needs kms:Decrypt as the CloudFront service principal — the
   # AllowHipaaProdWorkloads grant above only covers user-side kms:ViaService

@@ -651,11 +651,53 @@ describe('NOAH ES event drain', () => {
       expect(pass.updates).toContainEqual(
         expect.objectContaining({ status: 'succeeded', outcome: 'capture_only', lastError: null }),
       )
-      expect(
-        error.mock.calls.some((call) => String(call[0]).includes('NOAH ES event audit failed')),
-      ).toBe(true)
+      const auditFailureCall = error.mock.calls.find(
+        (call) => call[0] === 'NOAH ES event audit failed',
+      )
+      expect(auditFailureCall).toBeDefined()
+      const parsedFailure = JSON.parse(String(auditFailureCall?.[1])) as Record<string, unknown>
+      expect(parsedFailure).toEqual({
+        action: 'noah_es.action.write',
+        resourceType: 'cdr_patient',
+        resourceId: 1,
+        actorOrgId: 4,
+        outcome: 'capture_only',
+        noahEsEventId: '1',
+        requestId: expect.stringMatching(/^[0-9a-f]{16}$/),
+        errorName: 'Error',
+      })
     } finally {
       write.mockRestore()
+      vi.mocked(appendAuditEvent).mockReset()
+      vi.mocked(appendAuditEvent).mockResolvedValue(undefined)
+      error.mockRestore()
+    }
+  })
+
+  it('logs the structured failure record when a connection fetch audit throws', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.mocked(appendAuditEvent).mockImplementation(async (_dataSource, event) => {
+      if (event.action === 'noah_es.event.fetch') throw new RangeError('db timeout')
+    })
+    try {
+      const pass = harness([event()])
+      await pass.run()
+      const auditFailureCall = error.mock.calls.find(
+        (call) => call[0] === 'NOAH ES event audit failed',
+      )
+      expect(auditFailureCall).toBeDefined()
+      const parsedFailure = JSON.parse(String(auditFailureCall?.[1])) as Record<string, unknown>
+      expect(parsedFailure).toEqual({
+        action: 'noah_es.event.fetch',
+        resourceType: 'noah_es_connection',
+        resourceId: 7,
+        actorOrgId: 4,
+        outcome: 'action',
+        noahEsEventId: '1',
+        requestId: expect.stringMatching(/^[0-9a-f]{16}$/),
+        errorName: 'RangeError',
+      })
+    } finally {
       vi.mocked(appendAuditEvent).mockReset()
       vi.mocked(appendAuditEvent).mockResolvedValue(undefined)
       error.mockRestore()
@@ -670,14 +712,20 @@ describe('NOAH ES event drain', () => {
       expect.anything(),
       expect.objectContaining({
         action: 'noah_es.event.fetch',
-        details: { outcome: 'action' },
+        details: expect.objectContaining({
+          outcome: 'action',
+          requestId: expect.stringMatching(/^[0-9a-f]{16}$/),
+        }),
       }),
     )
     expect(appendAuditEvent).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
         action: 'noah_es.event.fetch',
-        details: { outcome: 'patient' },
+        details: expect.objectContaining({
+          outcome: 'patient',
+          requestId: expect.stringMatching(/^[0-9a-f]{16}$/),
+        }),
       }),
     )
   })

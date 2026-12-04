@@ -59,6 +59,10 @@ import {
   type NoahEsActionPatientResult,
 } from './noahEsEventPatientLookup'
 import { noahEsActionWriteAudit } from './noahEsPatientAudit'
+import {
+  NOAH_ES_EVENT_AUDIT_FAILED_PHRASE,
+  appendNoahEsAuditFailOpen,
+} from './noahEsAuditFailureLog'
 import { emptyNoahEsHarvestCounts } from './noahEsHarvestLoop'
 import { readNoahEsChartDemographics } from './noahEsPatientDemographics'
 import { readNoahEsPatientGuid } from './noahEsPatientRead'
@@ -436,6 +440,7 @@ async function handleBatch(
           input.org.id,
           'noah_es.event.grant_refresh',
           'grant_refresh',
+          event.id,
         )
         await finishOwned(
           deps.dataSource,
@@ -609,7 +614,14 @@ async function applyFetch(
     )
     return 'failed'
   }
-  await audit(deps.dataSource, input.connection.id, input.org.id, 'noah_es.event.fetch', row.kind)
+  await audit(
+    deps.dataSource,
+    input.connection.id,
+    input.org.id,
+    'noah_es.event.fetch',
+    row.kind,
+    row.event.id,
+  )
   if (row.kind === 'patient') {
     const outcome = await projectPatient(deps, input.org, input.run, fetched.body)
     if (outcome === 'failed') {
@@ -718,6 +730,7 @@ async function applyFetch(
       input.org.id,
       'noah_es.event.fetch',
       'patient',
+      row.event.id,
     )
     const projected = await projectPatient(deps, input.org, input.run, chart.body)
     if (projected === 'failed') {
@@ -775,18 +788,16 @@ async function applyFetch(
   if (written === 'failed') {
     return retryOwned(deps.dataSource, row.event, input.owner, 'project_failed', null, now)
   }
-  try {
-    await appendAuditEvent(
-      deps.dataSource,
-      noahEsActionWriteAudit({
-        orgId: input.org.id,
-        patientId: patient.id,
-        eventId: row.event.id,
-      }),
-    )
-  } catch (err) {
-    console.error('NOAH ES event audit failed', err instanceof Error ? err.name : 'error')
-  }
+  await appendNoahEsAuditFailOpen(deps.dataSource, {
+    phrase: NOAH_ES_EVENT_AUDIT_FAILED_PHRASE,
+    event: noahEsActionWriteAudit({
+      orgId: input.org.id,
+      patientId: patient.id,
+      eventId: row.event.id,
+    }),
+    outcome: written,
+    noahEsEventId: row.event.id,
+  })
   await finishOwned(deps.dataSource, row.event, input.owner, 'succeeded', written, null, now)
   return written
 }
@@ -1057,11 +1068,13 @@ async function audit(
   dataSource: DataSource,
   connectionId: number,
   orgId: number,
-  action: string,
+  action: 'noah_es.event.fetch' | 'noah_es.event.grant_refresh',
   outcome: string,
+  eventId: string,
 ): Promise<void> {
-  try {
-    await appendAuditEvent(dataSource, {
+  await appendNoahEsAuditFailOpen(dataSource, {
+    phrase: NOAH_ES_EVENT_AUDIT_FAILED_PHRASE,
+    event: {
       action,
       actorUserId: null,
       actorOrgId: orgId,
@@ -1072,10 +1085,10 @@ async function audit(
       ipAddress: '127.0.0.1',
       requestPath: '/internal/noah-es-event-drain',
       requestMethod: 'POST',
-    })
-  } catch (err) {
-    console.error('NOAH ES event audit failed', err instanceof Error ? err.name : 'error')
-  }
+    },
+    outcome,
+    noahEsEventId: eventId,
+  })
 }
 
 async function countPending(

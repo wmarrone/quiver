@@ -11,7 +11,10 @@ import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 import { NoahEsConnection } from '../../entities/NoahEsConnection'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { Org } from '../../entities/Org'
-import { appendAuditEvent } from '../audit/AuditLogWriter'
+import {
+  NOAH_ES_HARVEST_AUDIT_FAILED_PHRASE,
+  appendNoahEsAuditFailOpen,
+} from './noahEsAuditFailureLog'
 import { supersedePriorNoahEsCaptures } from '../cdr/CdrCaptureUpsert'
 import { placeNoahEsCapture } from './noahEsCurrentCapture'
 import { writeNoahEsAction } from './noahEsActionWrite'
@@ -232,8 +235,9 @@ export class NoahEsHarvestService {
         grant = await this.deps.connections.readGrantForHarvest(
           orgSlug,
           async (event) => {
-            try {
-              await appendAuditEvent(this.deps.dataSource, {
+            await appendNoahEsAuditFailOpen(this.deps.dataSource, {
+              phrase: NOAH_ES_HARVEST_AUDIT_FAILED_PHRASE,
+              event: {
                 action: event.action,
                 actorUserId: run.actorUserId,
                 actorOrgId: event.actorOrgId,
@@ -248,13 +252,10 @@ export class NoahEsHarvestService {
                 ipAddress: '127.0.0.1',
                 requestPath: '/internal/noah-es-harvest',
                 requestMethod: 'POST',
-              })
-            } catch (auditErr) {
-              console.error(
-                'NOAH ES harvest audit failed',
-                auditErr instanceof Error ? auditErr.name : 'error',
-              )
-            }
+              },
+              outcome: event.outcome,
+              noahEsEventId: null,
+            })
           },
           { trigger },
         )
@@ -615,8 +616,9 @@ export class NoahEsHarvestService {
     action: string,
     status: string,
   ): Promise<void> {
-    try {
-      await appendAuditEvent(this.deps.dataSource, {
+    await appendNoahEsAuditFailOpen(this.deps.dataSource, {
+      phrase: NOAH_ES_HARVEST_AUDIT_FAILED_PHRASE,
+      event: {
         action,
         actorUserId,
         actorOrgId: run.orgId,
@@ -627,10 +629,10 @@ export class NoahEsHarvestService {
         ipAddress: '127.0.0.1',
         requestPath: '/internal/noah-es-harvest',
         requestMethod: 'POST',
-      })
-    } catch (err) {
-      console.error('NOAH ES harvest audit failed', err instanceof Error ? err.name : 'error')
-    }
+      },
+      outcome: status,
+      noahEsEventId: null,
+    })
   }
 }
 
