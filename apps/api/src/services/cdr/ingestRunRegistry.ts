@@ -1,22 +1,8 @@
-import type { DataSource, FindOptionsWhere } from 'typeorm'
-import { Not } from 'typeorm'
+import type { DataSource } from 'typeorm'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
-import { VISIT_DAY_INTAKE_SOURCE_REF } from './staleIngestRuns'
+import { orgIngestBlockingWhere, VISIT_DAY_INTAKE_SOURCE_REF } from './staleIngestRuns'
 
-export { VISIT_DAY_INTAKE_SOURCE_REF }
-
-/**
- * Single shared live-org-ingest blocking predicate (QVR-221, Bob item 2).
- * Excludes Lane B (`suno-visit-day-intake`) so visit-day intake runs never
- * block scheduled harvests, attended Sync Now, or connection UI status.
- */
-export function orgIngestBlockingWhere(orgId: number): FindOptionsWhere<CdrIngestionRun> {
-  return {
-    orgId,
-    status: 'running',
-    sourceRef: Not(VISIT_DAY_INTAKE_SOURCE_REF),
-  }
-}
+export { orgIngestBlockingWhere, VISIT_DAY_INTAKE_SOURCE_REF }
 
 export async function hasLiveOrgIngestRun(dataSource: DataSource, orgId: number): Promise<boolean> {
   const count = await dataSource.getRepository(CdrIngestionRun).count({

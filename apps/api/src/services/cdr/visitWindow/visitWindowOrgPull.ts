@@ -4,7 +4,6 @@ import { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
 import type { Org } from '../../../entities/Org'
 import type { OrgEhrConnection } from '../../../entities/OrgEhrConnection'
 import type { CdrHarvestService } from '../CdrHarvestService'
-import { auditScheduledHarvestOrgTerminals } from '../eligibleAutoSyncConnections'
 import { isHarvestAbortError } from '../harvestAbortOutcome'
 import { OrgIngestBusyError } from '../ingestRunRegistry'
 import { LostOrgIngestLeaseError } from '../orgIngestLease'
@@ -14,6 +13,7 @@ import {
   type VisitWindowSkipReason,
   type VisitWindowTrigger,
 } from './constants'
+import { emitVisitWindowOrgTerminalAudit } from './orgRunLifecycle'
 import { recordVisitWindowAuthFailure } from './schedulingRules'
 
 /**
@@ -72,9 +72,7 @@ async function emitOrgTerminalAudit(
   dataSource: DataSource,
   result: VisitWindowOrgResult,
 ): Promise<void> {
-  await auditScheduledHarvestOrgTerminals(dataSource, [result], {
-    logPrefix: VISIT_WINDOW_LOG_PREFIX,
-  })
+  await emitVisitWindowOrgTerminalAudit(dataSource, result)
 }
 
 function classifyPullError(

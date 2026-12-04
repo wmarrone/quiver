@@ -6,6 +6,7 @@ import {
 } from '@quiver/types'
 import type { ParsedSunoIntakeSubmission } from '../../../../cdr/adapters/suno/sunoIntakeParser'
 import { createIntakeDriftAccumulator, detectIntakeDrift } from '../intakeDriftDetector'
+import { pairLinkedSnapshotRows } from '../cdrIntakeReadService'
 import { evaluateIntakeDemographicDiscrepancies } from '../intakeDiscrepancyEvaluator'
 import { proposeIntakeMapping } from '../intakeMappingProposer'
 import { projectIntakeSubmission, type IntakeProjectionMapping } from '../intakeSnapshotProjector'
@@ -503,5 +504,46 @@ describe('QVR-221 pure intake services', () => {
       ],
     })
     expect(picked?.id).toBe('1')
+  })
+
+  it('pairs linked snapshots strictly by snapshot id and fails when mapping version is missing (Bob SF3)', () => {
+    const snapA = { id: '201', slug: 'snapa1111111111111111111' } as never
+    const snapB = { id: '202', slug: 'snapb2222222222222222222' } as never
+
+    // Reversed raw row order + duplicate raw row still pairs strictly by snapshot id
+    const paired = pairLinkedSnapshotRows(
+      [snapA, snapB],
+      [
+        {
+          snapshot_id_key: '202',
+          mv_version_number: 4,
+          link_visit_id: '88',
+          visit_slug: 'visitb222222222222222222',
+        },
+        {
+          snapshot_id_key: '201',
+          mv_version_number: 2,
+          link_visit_id: null,
+          visit_slug: null,
+        },
+      ],
+    )
+    expect(paired[0]).toEqual({
+      snapshot: snapA,
+      mappingVersionNumber: 2,
+      visitId: null,
+      visitSlug: null,
+    })
+    expect(paired[1]).toEqual({
+      snapshot: snapB,
+      mappingVersionNumber: 4,
+      visitId: '88',
+      visitSlug: 'visitb222222222222222222',
+    })
+
+    // Missing mapping version fails loudly rather than silently returning 1
+    expect(() =>
+      pairLinkedSnapshotRows([snapA], [{ snapshot_id_key: '201', mv_version_number: null }]),
+    ).toThrow(/Missing mapping version/)
   })
 })

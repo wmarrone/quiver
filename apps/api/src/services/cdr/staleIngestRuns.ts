@@ -1,4 +1,4 @@
-import type { DataSource, EntityManager } from 'typeorm'
+import type { DataSource, EntityManager, FindOptionsWhere } from 'typeorm'
 import { In, LessThan, Not } from 'typeorm'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 
@@ -105,6 +105,19 @@ export async function interruptStaleRunningIngests(
 }
 
 /**
+ * Single shared live-org-ingest blocking predicate (QVR-221, Bob item 2 & Bob SF4).
+ * Excludes Lane B (`suno-visit-day-intake`) so visit-day intake runs never
+ * block scheduled harvests, attended Sync Now, connection UI status, or regular lease takeover.
+ */
+export function orgIngestBlockingWhere(orgId: number): FindOptionsWhere<CdrIngestionRun> {
+  return {
+    orgId,
+    status: 'running',
+    sourceRef: Not(VISIT_DAY_INTAKE_SOURCE_REF),
+  }
+}
+
+/**
  * Interrupt leftover `running` rows for one org after taking over that org's
  * expired lease. Do not use a cluster-wide scheduled-source update — overlapping
  * ticks mean another org's harvest may still be live.
@@ -116,7 +129,7 @@ export async function interruptRunningIngestsForOrg(
 ): Promise<number> {
   const now = opts.now ?? new Date()
   const result = await source.getRepository(CdrIngestionRun).update(
-    { orgId, status: 'running', sourceRef: Not(VISIT_DAY_INTAKE_SOURCE_REF) },
+    orgIngestBlockingWhere(orgId),
     {
       status: 'interrupted',
       finishedAt: now,

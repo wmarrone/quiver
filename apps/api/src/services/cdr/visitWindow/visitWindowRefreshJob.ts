@@ -49,6 +49,13 @@ export type VisitWindowTickCounts = {
   singleFlightBusy: number
 }
 
+export type VisitWindowIntakeLaneCounts = {
+  readonly orgs: number
+  readonly succeeded: number
+  readonly failed: number
+  readonly skipped: number
+}
+
 export type VisitWindowTickResult = {
   holder: string | null
   enabled: boolean
@@ -56,6 +63,8 @@ export type VisitWindowTickResult = {
   due: number
   results: VisitWindowOrgResult[]
   counts: VisitWindowTickCounts
+  /** Optional Lane B intake-pull summary alongside Lane A counts (Bob Nit 3). */
+  intakeLaneCounts?: VisitWindowIntakeLaneCounts
 }
 
 export type VisitWindowRefreshJobDeps = {
@@ -222,17 +231,26 @@ async function executeLockedTick(opts: {
     }),
   ])
 
+  let intakeLaneCounts: VisitWindowIntakeLaneCounts | undefined
   if (laneBSettled.status === 'rejected') {
     console.error(`${VISIT_WINDOW_LOG_PREFIX} intake-lane-error`, laneBSettled.reason)
-  } else if (laneBSettled.value.length > 0) {
-    const ok = laneBSettled.value.filter((r) => r.status === 'succeeded').length
+  } else {
+    const succeeded = laneBSettled.value.filter((r) => r.status === 'succeeded').length
     const failed = laneBSettled.value.filter((r) => r.status === 'failed').length
     const skipped = laneBSettled.value.filter(
       (r) => r.status !== 'succeeded' && r.status !== 'failed',
     ).length
-    console.log(
-      `${VISIT_WINDOW_LOG_PREFIX} intake-lane orgs=${laneBSettled.value.length} ok=${ok} failed=${failed} skipped=${skipped}`,
-    )
+    if (laneBSettled.value.length > 0) {
+      intakeLaneCounts = {
+        orgs: laneBSettled.value.length,
+        succeeded,
+        failed,
+        skipped,
+      }
+      console.log(
+        `${VISIT_WINDOW_LOG_PREFIX} intake-lane orgs=${laneBSettled.value.length} ok=${succeeded} failed=${failed} skipped=${skipped}`,
+      )
+    }
   }
 
   if (laneASettled.status === 'rejected') {
@@ -263,6 +281,7 @@ async function executeLockedTick(opts: {
     due: openCandidates.length,
     results: allResults,
     counts,
+    ...(intakeLaneCounts != null ? { intakeLaneCounts } : {}),
   }
 }
 

@@ -38,6 +38,46 @@ async function isAssignmentActiveForOrg(dataSource: DataSource, orgId: number): 
   return count > 0
 }
 
+export type RawLinkedSnapshotRow = {
+  readonly snapshot_id_key?: string | number | null
+  readonly s_id?: string | number | null
+  readonly mv_version_number?: number | string | null
+  readonly link_visit_id?: string | number | null
+  readonly visit_slug?: string | null
+}
+
+/**
+ * Pairs TypeORM `getRawAndEntities()` output strictly by `snapshot.id` and fails
+ * loudly if the joined mapping version row is missing (Bob SF3).
+ */
+export function pairLinkedSnapshotRows(
+  entities: readonly CdrIntakeSnapshot[],
+  rawRows: readonly RawLinkedSnapshotRow[],
+): LoadedPatientSnapshotRow[] {
+  const rawBySnapshotId = new Map<string, RawLinkedSnapshotRow>()
+  for (const raw of rawRows) {
+    const key = raw.snapshot_id_key ?? raw.s_id
+    if (key != null && !rawBySnapshotId.has(String(key))) {
+      rawBySnapshotId.set(String(key), raw)
+    }
+  }
+
+  return entities.map((snapshot) => {
+    const raw = rawBySnapshotId.get(String(snapshot.id))
+    const rawVer = raw?.mv_version_number
+    const parsedVer = rawVer != null ? Number(rawVer) : Number.NaN
+    if (!Number.isInteger(parsedVer) || parsedVer < 1) {
+      throw new Error(`Missing mapping version for intake snapshot ${snapshot.slug}`)
+    }
+    return {
+      snapshot,
+      mappingVersionNumber: parsedVer,
+      visitId: raw?.link_visit_id != null ? String(raw.link_visit_id) : null,
+      visitSlug: raw?.visit_slug != null ? String(raw.visit_slug) : null,
+    }
+  })
+}
+
 async function loadLinkedSnapshotsForPatient(
   dataSource: DataSource,
   orgId: number,
@@ -49,6 +89,7 @@ async function loadLinkedSnapshotsForPatient(
     .leftJoin(CdrIntakeMappingVersion, 'mv', 'mv.id = s.mapping_version_id')
     .leftJoin(CdrVisit, 'v', 'v.id = l.visit_id')
     .select('s')
+    .addSelect('s.id', 'snapshot_id_key')
     .addSelect('mv.version_number', 'mv_version_number')
     .addSelect('l.visit_id', 'link_visit_id')
     .addSelect('v.slug', 'visit_slug')
@@ -59,21 +100,7 @@ async function loadLinkedSnapshotsForPatient(
     .addOrderBy('s.snapshot_version', 'DESC')
     .getRawAndEntities()
 
-  return rows.entities.map((snapshot, idx) => {
-    const raw = rows.raw[idx] as
-      | {
-          mv_version_number?: number | string
-          link_visit_id?: string | null
-          visit_slug?: string | null
-        }
-      | undefined
-    return {
-      snapshot,
-      mappingVersionNumber: Number(raw?.mv_version_number ?? 1),
-      visitId: raw?.link_visit_id != null ? String(raw.link_visit_id) : null,
-      visitSlug: raw?.visit_slug != null ? String(raw.visit_slug) : null,
-    }
-  })
+  return pairLinkedSnapshotRows(rows.entities, rows.raw as RawLinkedSnapshotRow[])
 }
 
 function toSnapshotDto(input: {
@@ -279,6 +306,29 @@ const SORT_COLUMN_BY_KEY: Record<ParsedUnmatchedIntakesListQuery['sort'], string
 }
 
 /**
+ * Single shared subquery selecting the latest snapshot version of every unmatched
+ * Suno submission for an org (excluding any submission with any linked version).
+ * Shared by both the count query and list query so badge count and rows never drift (Bob SF2).
+ */
+function buildUnmatchedSubmissionsSubquery(orgId: number): {
+  readonly sql: string
+  readonly params: readonly [number, number]
+} {
+  return {
+    sql: `
+      SELECT s2.suno_submission_id, MAX(s2.snapshot_version) AS max_ver
+        FROM cdr_intake_snapshot s2
+        JOIN cdr_intake_snapshot_link l2 ON l2.snapshot_id = s2.id
+       WHERE s2.org_id = ?
+         AND l2.org_id = ?
+       GROUP BY s2.suno_submission_id
+      HAVING SUM(CASE WHEN l2.patient_id IS NOT NULL THEN 1 ELSE 0 END) = 0
+    `,
+    params: [orgId, orgId],
+  }
+}
+
+/**
  * Per-submission Unmatched intake queue (FLO221P2-1, FLO221P-1, FLO221P-6, Q221-F2).
  *
  * - Returns ONE row per unmatched Suno submission `(org_id, suno_submission_id)`,
@@ -298,23 +348,14 @@ export async function listUnmatchedIntakesForOrg(
   const now = input.now ?? new Date()
   const cutoff = retryUnlinkedCutoff(now)
   const assignmentActive = await isAssignmentActiveForOrg(dataSource, input.orgId)
+  const unmatchedSubquery = buildUnmatchedSubmissionsSubquery(input.orgId)
 
-  // Per-submission CTE/derived-table: pick the latest snapshot_version per unmatched
-  // submission (excluding any submission that has any linked version).
   const countRows = (await dataSource.query(
     `
     SELECT COUNT(*) AS cnt
-      FROM (
-        SELECT s.suno_submission_id
-          FROM cdr_intake_snapshot s
-          JOIN cdr_intake_snapshot_link l ON l.snapshot_id = s.id
-         WHERE s.org_id = ?
-           AND l.org_id = ?
-         GROUP BY s.suno_submission_id
-        HAVING SUM(CASE WHEN l.patient_id IS NOT NULL THEN 1 ELSE 0 END) = 0
-      ) unmatched_subs
+      FROM (${unmatchedSubquery.sql}) unmatched_subs
     `,
-    [input.orgId, input.orgId],
+    [...unmatchedSubquery.params],
   )) as Array<{ cnt: string | number }>
 
   const total = Number(countRows[0]?.cnt ?? 0)
@@ -360,15 +401,7 @@ export async function listUnmatchedIntakesForOrg(
       l.unmatched_reason AS unmatchedReason
     FROM cdr_intake_snapshot s
     JOIN cdr_intake_snapshot_link l ON l.snapshot_id = s.id
-    JOIN (
-      SELECT s2.suno_submission_id, MAX(s2.snapshot_version) AS max_ver
-        FROM cdr_intake_snapshot s2
-        JOIN cdr_intake_snapshot_link l2 ON l2.snapshot_id = s2.id
-       WHERE s2.org_id = ?
-         AND l2.org_id = ?
-       GROUP BY s2.suno_submission_id
-      HAVING SUM(CASE WHEN l2.patient_id IS NOT NULL THEN 1 ELSE 0 END) = 0
-    ) latest
+    JOIN (${unmatchedSubquery.sql}) latest
       ON latest.suno_submission_id = s.suno_submission_id
      AND latest.max_ver = s.snapshot_version
     WHERE s.org_id = ?
@@ -377,7 +410,7 @@ export async function listUnmatchedIntakesForOrg(
     ORDER BY ${sortCol} ${sortDir}, s.id ASC
     LIMIT ? OFFSET ?
     `,
-    [input.orgId, input.orgId, input.orgId, input.orgId, input.query.limit, offset],
+    [...unmatchedSubquery.params, input.orgId, input.orgId, input.query.limit, offset],
   )) as Array<{
     snapshotSlug: string
     sunoSubmissionId: string

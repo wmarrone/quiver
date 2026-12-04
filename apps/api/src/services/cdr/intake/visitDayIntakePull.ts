@@ -1,16 +1,21 @@
-import { CDR_IMPORT_MECHANISM_BY_KEY, generateSlug } from '@quiver/types'
 import { In, IsNull, Not, type DataSource } from 'typeorm'
 import { SunoAuthError, SunoClient } from '../../../cdr/adapters/suno/SunoClient'
 import { getSunoApiBaseUrl } from '../../../config/env'
-import { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
 import { CdrIntakeFormAssignment } from '../../../entities/CdrIntakeFormAssignment'
 import type { EncryptedFieldService } from '../../crypto/EncryptedFieldService'
 import { HarvestBudgetAbortedError, isHarvestAbortError } from '../harvestAbortOutcome'
-import { registerInFlightIngest, unregisterInFlightIngest } from '../ingestRunRegistry'
+import { unregisterInFlightIngest } from '../ingestRunRegistry'
 import { getOrgEhrBearerTokenPlaintext } from '../OrgEhrSecretStore'
 import { VISIT_DAY_INTAKE_SOURCE_REF } from '../staleIngestRuns'
 import type { OpenVisitWindowCandidate } from '../visitWindow/candidateSelection'
 import { VISIT_WINDOW_LOG_PREFIX } from '../visitWindow/constants'
+import {
+  emitVisitWindowOrgTerminalAudit,
+  finishVisitWindowOrgRun,
+  linkAbortSignal,
+  startVisitWindowOrgRun,
+  touchVisitWindowOrgRunHeartbeat,
+} from '../visitWindow/orgRunLifecycle'
 import { recordVisitWindowAuthFailure } from '../visitWindow/schedulingRules'
 import { syncOrgIntakeSubmissions, type IntakeSyncClient } from './CdrIntakeImportService'
 import { RETRY_UNLINKED_BATCH_LIMIT_VISIT_DAY } from './intakePatientLinker'
@@ -27,12 +32,11 @@ export const INTAKE_VISIT_DAY_MAX_CONCURRENT = 2
 export const VISIT_DAY_INTAKE_BUDGET_MS = 60_000
 export const VISIT_DAY_INTAKE_LAUNCH_RESERVE_MS = 10_000
 
-const API_HARVEST_MECHANISM = CDR_IMPORT_MECHANISM_BY_KEY.get('api_harvest')!.code
-
 export type VisitDayIntakeOrgResult = {
   readonly orgId: number
   readonly orgSlug: string
   readonly status: 'succeeded' | 'failed' | 'skipped' | 'interrupted'
+  readonly runSlug?: string
   readonly skipReason?: 'already-running' | 'time-budget' | 'lost_lease'
   readonly seen?: number
   readonly created?: number
@@ -76,40 +80,28 @@ async function runSingleOrgVisitDayIntake(input: {
     leaseMs,
   })
   if (!acquired) {
-    return {
+    const skipped: VisitDayIntakeOrgResult = {
       orgId: org.id,
       orgSlug: org.slug,
       status: 'skipped',
       skipReason: 'already-running',
     }
+    await emitVisitWindowOrgTerminalAudit(dataSource, {
+      ...skipped,
+      sourceRef: VISIT_DAY_INTAKE_SOURCE_REF,
+    })
+    return skipped
   }
 
-  const runRepo = dataSource.getRepository(CdrIngestionRun)
-  const startedAt = nowFn()
-  const run = await runRepo.save(
-    runRepo.create({
-      slug: generateSlug(),
-      orgId: org.id,
-      ehrSystem: org.ehrSystem,
-      sourceRef: VISIT_DAY_INTAKE_SOURCE_REF,
-      importMechanism: API_HARVEST_MECHANISM,
-      actorUserId: null,
-      status: 'running',
-      startedAt,
-      recordsSeen: 0,
-      recordsWritten: 0,
-      recordsSkipped: 0,
-    }),
-  )
-
-  registerInFlightIngest({ runId: run.id, orgId: org.id, sourceRef: VISIT_DAY_INTAKE_SOURCE_REF })
+  const run = await startVisitWindowOrgRun(dataSource, {
+    orgId: org.id,
+    ehrSystem: org.ehrSystem,
+    sourceRef: VISIT_DAY_INTAKE_SOURCE_REF,
+    startedAt: nowFn(),
+  })
 
   const orgAbort = new AbortController()
-  const onLaneAbort = () => {
-    if (!orgAbort.signal.aborted) orgAbort.abort(laneSignal.reason)
-  }
-  if (laneSignal.aborted) onLaneAbort()
-  else laneSignal.addEventListener('abort', onLaneAbort, { once: true })
+  const unlinkLaneAbort = linkAbortSignal(laneSignal, orgAbort)
 
   let leaseLost = false
   const touchHeartbeat = async () => {
@@ -126,7 +118,7 @@ async function runSingleOrgVisitDayIntake(input: {
       if (!orgAbort.signal.aborted) orgAbort.abort(err)
       throw err
     }
-    await runRepo.update({ id: run.id, status: 'running' }, { updatedAt: now })
+    await touchVisitWindowOrgRunHeartbeat(dataSource, run.id, now)
   }
 
   const renewTimer = setInterval(() => {
@@ -157,58 +149,67 @@ async function runSingleOrgVisitDayIntake(input: {
       onHeartbeat: touchHeartbeat,
     })
 
-    await runRepo.update(
-      { id: run.id },
-      {
-        status: 'succeeded',
-        finishedAt: nowFn(),
-        recordsSeen: syncResult.seen,
-        recordsWritten: syncResult.created,
-        recordsSkipped: syncResult.skippedIncomplete,
-      },
-    )
+    await finishVisitWindowOrgRun(dataSource, run.id, {
+      status: 'succeeded',
+      finishedAt: nowFn(),
+      recordsSeen: syncResult.seen,
+      recordsWritten: syncResult.created,
+      recordsSkipped: syncResult.skippedIncomplete,
+    })
 
-    return {
+    const result: VisitDayIntakeOrgResult = {
       orgId: org.id,
       orgSlug: org.slug,
       status: 'succeeded',
+      runSlug: run.slug,
       seen: syncResult.seen,
       created: syncResult.created,
     }
+    await emitVisitWindowOrgTerminalAudit(dataSource, {
+      ...result,
+      sourceRef: VISIT_DAY_INTAKE_SOURCE_REF,
+    })
+    return result
   } catch (err) {
     const finishedAt = nowFn()
     if (leaseLost || err instanceof LostIntakeVisitDayLeaseError) {
-      await runRepo.update(
-        { id: run.id, status: 'running' },
-        {
-          status: 'interrupted',
-          finishedAt,
-          errorsSummary: { interrupted_reason: 'lost_lease' },
-        },
-      )
-      return {
+      await finishVisitWindowOrgRun(dataSource, run.id, {
+        status: 'interrupted',
+        finishedAt,
+        errorsSummary: { interrupted_reason: 'lost_lease' },
+      })
+      const result: VisitDayIntakeOrgResult = {
         orgId: org.id,
         orgSlug: org.slug,
         status: 'interrupted',
+        runSlug: run.slug,
         skipReason: 'lost_lease',
       }
+      await emitVisitWindowOrgTerminalAudit(dataSource, {
+        ...result,
+        sourceRef: VISIT_DAY_INTAKE_SOURCE_REF,
+      })
+      return result
     }
 
     if (isHarvestAbortError(err, orgAbort.signal)) {
-      await runRepo.update(
-        { id: run.id, status: 'running' },
-        {
-          status: 'interrupted',
-          finishedAt,
-          errorsSummary: { interrupted_reason: 'time_budget' },
-        },
-      )
-      return {
+      await finishVisitWindowOrgRun(dataSource, run.id, {
+        status: 'interrupted',
+        finishedAt,
+        errorsSummary: { interrupted_reason: 'time_budget' },
+      })
+      const result: VisitDayIntakeOrgResult = {
         orgId: org.id,
         orgSlug: org.slug,
         status: 'skipped',
+        runSlug: run.slug,
         skipReason: 'time-budget',
       }
+      await emitVisitWindowOrgTerminalAudit(dataSource, {
+        ...result,
+        sourceRef: VISIT_DAY_INTAKE_SOURCE_REF,
+      })
+      return result
     }
 
     if (err instanceof SunoAuthError) {
@@ -216,26 +217,29 @@ async function runSingleOrgVisitDayIntake(input: {
     }
 
     const safeName = err instanceof Error ? err.name : 'Error'
-    await runRepo.update(
-      { id: run.id, status: 'running' },
-      {
-        status: 'failed',
-        finishedAt,
-        errorsSummary: { error_type: safeName },
-      },
-    )
+    await finishVisitWindowOrgRun(dataSource, run.id, {
+      status: 'failed',
+      finishedAt,
+      errorsSummary: { error_type: safeName },
+    })
     console.error(
       `${VISIT_WINDOW_LOG_PREFIX} intake-lane org=${org.slug} status=failed errorType=${safeName}`,
     )
-    return {
+    const result: VisitDayIntakeOrgResult = {
       orgId: org.id,
       orgSlug: org.slug,
       status: 'failed',
+      runSlug: run.slug,
       error: safeName,
     }
+    await emitVisitWindowOrgTerminalAudit(dataSource, {
+      ...result,
+      sourceRef: VISIT_DAY_INTAKE_SOURCE_REF,
+    })
+    return result
   } finally {
     clearInterval(renewTimer)
-    laneSignal.removeEventListener('abort', onLaneAbort)
+    unlinkLaneAbort()
     unregisterInFlightIngest(run.id)
     try {
       await releaseIntakeVisitDayLease(dataSource, { orgId: org.id, holder })
@@ -280,11 +284,7 @@ export async function runVisitDayIntakeForDueOrgs(
   const deadlineMs = input.nowFn().getTime() + budgetMs
 
   const laneAbort = new AbortController()
-  const onTickAbort = () => {
-    if (!laneAbort.signal.aborted) laneAbort.abort(input.tickSignal.reason)
-  }
-  if (input.tickSignal.aborted) onTickAbort()
-  else input.tickSignal.addEventListener('abort', onTickAbort, { once: true })
+  const unlinkTickAbort = linkAbortSignal(input.tickSignal, laneAbort)
 
   const laneTimer = setTimeout(() => {
     if (!laneAbort.signal.aborted) laneAbort.abort(new HarvestBudgetAbortedError())
@@ -308,12 +308,17 @@ export async function runVisitDayIntakeForDueOrgs(
       const candidate = eligibleCandidates[idx]!
       const remainingMs = deadlineMs - input.nowFn().getTime()
       if (laneAbort.signal.aborted || remainingMs < launchReserveMs) {
-        results.push({
+        const skipped: VisitDayIntakeOrgResult = {
           orgId: candidate.orgId,
           orgSlug: candidate.org.slug,
           status: 'skipped',
           skipReason: 'time-budget',
+        }
+        await emitVisitWindowOrgTerminalAudit(input.dataSource, {
+          ...skipped,
+          sourceRef: VISIT_DAY_INTAKE_SOURCE_REF,
         })
+        results.push(skipped)
         continue
       }
       const res = await runSingleOrgVisitDayIntake({
@@ -339,6 +344,6 @@ export async function runVisitDayIntakeForDueOrgs(
     return results
   } finally {
     clearTimeout(laneTimer)
-    input.tickSignal.removeEventListener('abort', onTickAbort)
+    unlinkTickAbort()
   }
 }

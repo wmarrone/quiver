@@ -2,7 +2,7 @@ import express from 'express'
 import request from 'supertest'
 import type { DataSource } from 'typeorm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ARROW_PATIENT_INTAKE_SLUG, PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
+import { ARROW_PATIENT_INTAKE_SLUG, ORG_TYPE_BY_KEY, PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
 import { createOrgIntakeAssignmentController } from '../../controllers/orgIntakeAssignmentController'
 import { CdrIntakeFormAssignment } from '../../entities/CdrIntakeFormAssignment'
@@ -24,6 +24,7 @@ vi.mock('../../services/featureAccess/resolveEffectiveFeatures', () => ({
   ) => access.decisions?.[key]?.granted === true || access.features.includes(key),
 }))
 
+const AUD_PRACTICE_TYPE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const ORG_ID = 42
 const ORG_SLUG = 'orgtestslug1234567890123'
 const PATIENT_SLUG = 'aaaaaaaaaaaaaaaaaaaaaaaa'
@@ -149,7 +150,8 @@ describe('QVR-221 CDR intake & org intake-assignment routes (AC4, AC4b, AC5, AC8
           addOrderBy: () => qb,
           getRawAndEntities: vi.fn().mockResolvedValue({
             entities: snapshots,
-            raw: snapshots.map(() => ({
+            raw: snapshots.map((s) => ({
+              snapshot_id_key: s.id,
               mv_version_number: 1,
               link_visit_id: '9001',
               visit_slug: VISIT_SLUG,
@@ -307,7 +309,14 @@ describe('QVR-221 CDR intake & org intake-assignment routes (AC4, AC4b, AC5, AC8
     const dataSource = {
       getRepository: (entity: unknown) => {
         if (entity === Org) {
-          return { findOne: vi.fn().mockResolvedValue({ id: ORG_ID, slug: ORG_SLUG }) }
+          return {
+            findOne: vi.fn().mockResolvedValue({
+              id: ORG_ID,
+              slug: ORG_SLUG,
+              type: AUD_PRACTICE_TYPE,
+              deactivatedAt: null,
+            }),
+          }
         }
         return { findOne: vi.fn().mockResolvedValue(null), find: vi.fn().mockResolvedValue([]) }
       },
@@ -386,5 +395,91 @@ describe('QVR-221 CDR intake & org intake-assignment routes (AC4, AC4b, AC5, AC8
     const auditFailRes = await request(app).delete(`/api/orgs/${ORG_SLUG}/intake-assignment`)
     expect(auditFailRes.status).toBe(500)
     expect(auditFailRes.headers['content-type']).toContain('application/problem+json')
+  })
+
+  it('rejects non-practice or deactivated orgs with 422 on all intake-assignment routes (BH221C-3)', async () => {
+    const sunoSpy = vi.fn()
+    let orgRecord: { id: number; slug: string; type: number; deactivatedAt: Date | null } = {
+      id: ORG_ID,
+      slug: ORG_SLUG,
+      type: PLATFORM_ORG_TYPE_CODE, // ineligible non-practice org
+      deactivatedAt: null,
+    }
+    const dataSource = {
+      getRepository: (entity: unknown) => {
+        if (entity === Org) {
+          return { findOne: vi.fn().mockImplementation(async () => orgRecord) }
+        }
+        return { findOne: vi.fn().mockResolvedValue(null), find: vi.fn().mockResolvedValue([]) }
+      },
+    } as unknown as DataSource
+
+    const ctrl = createOrgIntakeAssignmentController({
+      dataSource,
+      encryptedFields: {} as never,
+      createSunoClient: () => ({ getIntakeFormDetails: sunoSpy }),
+    })
+
+    const app = express()
+    app.use(express.json())
+    app.use((req, _res, next) => {
+      req.principal = testPrincipal({
+        userId: 1,
+        orgId: 1,
+        effectiveOrgId: 1,
+        homeOrgType: PLATFORM_ORG_TYPE_CODE,
+        isAdmin: true,
+        homeIsAdmin: true,
+      })
+      req.audit = { log: vi.fn().mockResolvedValue(undefined) } as unknown as AuditLogWriter
+      next()
+    })
+    const op = requireOperator()
+    app.get('/api/orgs/:slug/intake-assignment', op, ctrl.get)
+    app.post('/api/orgs/:slug/intake-assignment/propose', op, ctrl.propose)
+    app.put('/api/orgs/:slug/intake-assignment', op, ctrl.upsert)
+    app.delete('/api/orgs/:slug/intake-assignment', op, ctrl.remove)
+
+    // Non-practice org -> 422 across all 4 routes
+    for (const res of [
+      await request(app).get(`/api/orgs/${ORG_SLUG}/intake-assignment`),
+      await request(app)
+        .post(`/api/orgs/${ORG_SLUG}/intake-assignment/propose`)
+        .send({ sunoFormId: 'form_100' }),
+      await request(app)
+        .put(`/api/orgs/${ORG_SLUG}/intake-assignment`)
+        .send({
+          sunoFormId: 'form_100',
+          definitionSlug: ARROW_PATIENT_INTAKE_SLUG,
+          definitionVersion: 1,
+          sourceSchemaFingerprint: 'a'.repeat(64),
+          sourceSchema: { formId: 'form_100', title: null, questions: [] },
+          headerRoles: {
+            submittedNameQuestionIds: [],
+            submittedEmailQuestionId: null,
+            ignoredPracticeQuestionIds: [],
+          },
+          conceptMappings: [],
+          consentMappings: [],
+          sectionVerification: { '1': 'verified', '2': 'verified', '3': 'verified', '4': 'verified' },
+          dssi11Mapping: null,
+        }),
+      await request(app).delete(`/api/orgs/${ORG_SLUG}/intake-assignment`),
+    ]) {
+      expect(res.status).toBe(422)
+      expect(res.body.type).toBe('/problems/cdr-org-not-eligible')
+    }
+    expect(sunoSpy).not.toHaveBeenCalled()
+
+    // Deactivated practice org -> also 422
+    orgRecord = {
+      id: ORG_ID,
+      slug: ORG_SLUG,
+      type: AUD_PRACTICE_TYPE,
+      deactivatedAt: new Date('2026-10-01T00:00:00.000Z'),
+    }
+    const deactivatedRes = await request(app).get(`/api/orgs/${ORG_SLUG}/intake-assignment`)
+    expect(deactivatedRes.status).toBe(422)
+    expect(deactivatedRes.body.type).toBe('/problems/cdr-org-not-eligible')
   })
 })

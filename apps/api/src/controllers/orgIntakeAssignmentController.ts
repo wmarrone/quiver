@@ -8,8 +8,10 @@ import type { DataSource } from 'typeorm'
 import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
 import { SunoAuthError, SunoClientError, SunoError } from '../cdr/adapters/suno/SunoClient'
 import { Org } from '../entities/Org'
+import { problems } from '../middleware/problemFactories'
 import { PROBLEM_TYPES, sendInternalProblem, sendProblem } from '../middleware/problemJson'
 import { AuditUnavailableError, requireAuditLog } from '../services/audit/requireAuditLog'
+import { assertOrgEligibleForCdrWrite, CdrOrgNotEligibleError } from '../services/cdrAccess'
 import {
   deactivateOrgIntakeAssignment,
   getOrgIntakeAssignment,
@@ -34,8 +36,23 @@ export function createOrgIntakeAssignmentController(deps: OrgIntakeAssignmentCon
   readonly upsert: RequestHandler
   readonly remove: RequestHandler
 } {
-  async function loadOrg(slug: string): Promise<Org | null> {
-    return deps.dataSource.getRepository(Org).findOne({ where: { slug } })
+  async function loadEligibleOrg(slug: string, res: Response): Promise<Org | null> {
+    const org = await deps.dataSource.getRepository(Org).findOne({ where: { slug } })
+    if (org == null) {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+      return null
+    }
+    // BH221C-3: enforce active HIPAA CE practice eligibility on all intake-assignment routes.
+    try {
+      await assertOrgEligibleForCdrWrite(deps.dataSource, org.id)
+    } catch (err) {
+      if (err instanceof CdrOrgNotEligibleError) {
+        problems.cdrOrgNotEligible(res)
+        return null
+      }
+      throw err
+    }
+    return org
   }
 
   return {
@@ -47,11 +64,8 @@ export function createOrgIntakeAssignmentController(deps: OrgIntakeAssignmentCon
       }
       const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
       if (slug == null) return
-      const org = await loadOrg(slug)
-      if (org == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
-        return
-      }
+      const org = await loadEligibleOrg(slug, res)
+      if (org == null) return
 
       try {
         const body = await getOrgIntakeAssignment(deps.dataSource, org.id)
@@ -91,11 +105,8 @@ export function createOrgIntakeAssignmentController(deps: OrgIntakeAssignmentCon
         return
       }
 
-      const org = await loadOrg(slug)
-      if (org == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
-        return
-      }
+      const org = await loadEligibleOrg(slug, res)
+      if (org == null) return
 
       try {
         await requireAuditLog(
@@ -155,11 +166,8 @@ export function createOrgIntakeAssignmentController(deps: OrgIntakeAssignmentCon
         return
       }
 
-      const org = await loadOrg(slug)
-      if (org == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
-        return
-      }
+      const org = await loadEligibleOrg(slug, res)
+      if (org == null) return
 
       try {
         // Fail-closed audit BEFORE mutating (BH221P-2).
@@ -213,11 +221,8 @@ export function createOrgIntakeAssignmentController(deps: OrgIntakeAssignmentCon
       const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
       if (slug == null) return
 
-      const org = await loadOrg(slug)
-      if (org == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
-        return
-      }
+      const org = await loadEligibleOrg(slug, res)
+      if (org == null) return
 
       try {
         await requireAuditLog(
