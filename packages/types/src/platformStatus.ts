@@ -79,6 +79,7 @@ export const PLATFORM_UNSCHEDULED_JOBS = [
   'cdr-billing-reprocess',
   'clinical-measures-backfill',
   'document-version-backfill',
+  'noah-es-audit-replay',
 ] as const
 
 export const PLATFORM_JOB_OUTCOMES = ['ok', 'partial', 'failed'] as const

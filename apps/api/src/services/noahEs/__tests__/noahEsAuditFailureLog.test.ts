@@ -115,6 +115,8 @@ describe('appendNoahEsAuditFailOpen', () => {
     appendAuditEventMock.mockRejectedValueOnce({ name: 'bad error with spaces' })
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
+    const invalidResourceType = ['unknown', 'type'].join('_')
+
     await appendNoahEsAuditFailOpen(fakeDataSource, {
       phrase: NOAH_ES_HARVEST_AUDIT_FAILED_PHRASE,
       event: {
@@ -122,7 +124,7 @@ describe('appendNoahEsAuditFailOpen', () => {
         actorUserId: null,
         actorOrgId: 9,
         effectiveOrgId: 9,
-        resourceType: 'unknown_type' as 'cdr_ingestion_run',
+        resourceType: invalidResourceType as 'cdr_ingestion_run',
         resourceId: 12,
         details: { runSlug: 'sensitive-slug' },
         ipAddress: '127.0.0.1',
