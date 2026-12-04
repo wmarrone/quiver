@@ -3,6 +3,11 @@ import {
   resolveSunoPaginationUrl,
   type SunoPaginatedResponse,
 } from './sunoPagination.js'
+import {
+  buildSunoIntakeFormDetailsPath,
+  buildSunoIntakeSubmissionsPath,
+  buildSunoIntakeSubmissionsQuery,
+} from './sunoIntakeEndpoints.js'
 import { sunoRequestContextFromUrl, type SunoRequestContext } from './sunoRequestContext.js'
 import { parseRetryAfterMs, rateLimitBackoffMs, serverBackoffMs } from './sunoRetry.js'
 
@@ -464,6 +469,22 @@ export class SunoClient {
   ): AsyncIterable<unknown> {
     const path = `/v1/patients/${encodeURIComponent(patientEhrId)}/noah-sessions/`
     yield* this.paginate(path, options?.pageSize)
+  }
+
+  /** GET-only Suno intake form metadata (BH221P-1, Q221-M1). */
+  async getIntakeFormDetails(formId: string): Promise<unknown> {
+    const path = buildSunoIntakeFormDetailsPath(formId)
+    return this.requestJson<unknown>(this.buildUrl(path))
+  }
+
+  /** GET-only paginated completed Suno intake form submissions (BH221P-1, Q221-F5, Q221-M1). */
+  async *listIntakeFormSubmissions(
+    formId: string,
+    options?: { pageSize?: number; updatedSince?: Date },
+  ): AsyncIterable<unknown> {
+    const path = buildSunoIntakeSubmissionsPath(formId)
+    const query = buildSunoIntakeSubmissionsQuery({ updatedSince: options?.updatedSince })
+    yield* this.paginate(path, options?.pageSize, query)
   }
 
   private buildIncrementalQuery(updatedSince?: Date): Record<string, string> {

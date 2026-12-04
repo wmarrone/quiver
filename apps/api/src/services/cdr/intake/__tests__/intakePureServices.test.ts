@@ -1,0 +1,331 @@
+import { describe, expect, it } from 'vitest'
+import { ARROW_PATIENT_INTAKE_SLUG, type SunoFormDetails } from '@quiver/types'
+import type { ParsedSunoIntakeSubmission } from '../../../../cdr/adapters/suno/sunoIntakeParser'
+import { detectIntakeDrift } from '../intakeDriftDetector'
+import { evaluateIntakeDemographicDiscrepancies } from '../intakeDiscrepancyEvaluator'
+import { proposeIntakeMapping } from '../intakeMappingProposer'
+import { projectIntakeSubmission, type IntakeProjectionMapping } from '../intakeSnapshotProjector'
+import {
+  validateIntakeDriftEventWriteColumns,
+  validateIntakeSnapshotWriteColumns,
+} from '../intakeSnapshotWriteSchemas'
+import { resolveVisitEndCutoff, selectSnapshotForVisit } from '../visitEndCutoff'
+
+const SYNTHETIC_FORM: SunoFormDetails = {
+  formId: 'syn_form_1',
+  title: 'Synthetic Intake',
+  questions: [
+    { questionId: 'q_fn', label: 'First Name', fieldType: 'text', required: true, options: [] },
+    { questionId: 'q_ln', label: 'Last Name', fieldType: 'text', required: true, options: [] },
+    { questionId: 'q_email', label: 'Email', fieldType: 'email', required: false, options: [] },
+    { questionId: 'q_dob', label: 'Date of Birth', fieldType: 'date', required: true, options: [] },
+    {
+      questionId: 'q_phone',
+      label: 'Primary Phone',
+      fieldType: 'phone',
+      required: true,
+      options: [],
+    },
+    { questionId: 'q_street', label: 'Street', fieldType: 'text', required: false, options: [] },
+    { questionId: 'q_city', label: 'City', fieldType: 'text', required: false, options: [] },
+    { questionId: 'q_state', label: 'State', fieldType: 'text', required: false, options: [] },
+    { questionId: 'q_zip', label: 'ZIP', fieldType: 'text', required: false, options: [] },
+    {
+      questionId: 'q_hipaa',
+      label: 'HIPAA Privacy Notice',
+      fieldType: 'select',
+      required: true,
+      options: ['I Agree', 'I Decline'],
+    },
+    {
+      questionId: 'q_signer',
+      label: 'Signer Name',
+      fieldType: 'text',
+      required: false,
+      options: [],
+    },
+    {
+      questionId: 'q_extra',
+      label: 'Favorite Hobby',
+      fieldType: 'text',
+      required: false,
+      options: [],
+    },
+  ],
+}
+
+const SYNTHETIC_MAPPING: IntakeProjectionMapping = {
+  definitionSlug: ARROW_PATIENT_INTAKE_SLUG,
+  definitionVersion: 1,
+  sourceSchemaJson: SYNTHETIC_FORM,
+  headerRolesJson: {
+    submittedNameQuestionIds: ['q_fn', 'q_ln'],
+    submittedEmailQuestionId: 'q_email',
+    ignoredPracticeQuestionIds: [],
+  },
+  conceptMappingsJson: [
+    {
+      kind: 'composite',
+      conceptKey: 'full_name',
+      sourceQuestionIds: ['q_fn', 'q_ln'],
+      combiner: 'join_space',
+      verificationState: 'verified',
+    },
+    {
+      kind: 'single',
+      conceptKey: 'email',
+      sourceQuestionId: 'q_email',
+      verificationState: 'verified',
+      valueTransform: 'text',
+    },
+    {
+      kind: 'single',
+      conceptKey: 'dob',
+      sourceQuestionId: 'q_dob',
+      verificationState: 'verified',
+      valueTransform: 'date',
+    },
+    {
+      kind: 'single',
+      conceptKey: 'phone.number',
+      sourceQuestionId: 'q_phone',
+      verificationState: 'verified',
+      valueTransform: 'text',
+    },
+    {
+      kind: 'composite',
+      conceptKey: 'address',
+      sourceQuestionIds: ['q_street', 'q_city', 'q_state', 'q_zip'],
+      combiner: 'address_us',
+      verificationState: 'verified',
+    },
+  ],
+  consentMappingsJson: [
+    {
+      consentKey: 'npp_receipt',
+      sourceQuestionId: 'q_hipaa',
+      signerQuestionId: 'q_signer',
+      proxyRelationshipQuestionId: null,
+      signedDateQuestionId: null,
+      wordingText: 'HIPAA acknowledgement text',
+      agreedValues: ['i agree'],
+      declinedValues: ['i decline'],
+    },
+  ],
+  sectionVerificationJson: {
+    '1': 'verified',
+    '2': 'unverified',
+    '3': 'unverified',
+    '4': 'unverified',
+  },
+  dssi11MappingJson: null,
+}
+
+describe('QVR-221 pure intake services', () => {
+  it('projects synthetic form answers, composites, consents, unmapped, and completeness (AC1)', () => {
+    const submission: ParsedSunoIntakeSubmission = {
+      sunoSubmissionId: 'sub-1',
+      sunoFormId: 'syn_form_1',
+      sunoPatientId: 'pat-1',
+      sunoAppointmentId: 'apt-1',
+      originalSubmittedAt: new Date('2026-11-10T14:00:00.000Z'),
+      updatedAt: new Date('2026-11-10T14:00:00.000Z'),
+      answers: [
+        { questionId: 'q_fn', label: 'First Name', rawValue: 'Taylor' },
+        { questionId: 'q_ln', label: 'Last Name', rawValue: 'Sample' },
+        { questionId: 'q_email', label: 'Email', rawValue: 'taylor@example.test' },
+        { questionId: 'q_dob', label: 'Date of Birth', rawValue: '1975-06-15' },
+        { questionId: 'q_phone', label: 'Primary Phone', rawValue: '555-010-2000' },
+        { questionId: 'q_street', label: 'Street', rawValue: '100 Main St' },
+        { questionId: 'q_city', label: 'City', rawValue: 'Madison' },
+        { questionId: 'q_state', label: 'State', rawValue: 'WI' },
+        { questionId: 'q_zip', label: 'ZIP', rawValue: '53703' },
+        { questionId: 'q_hipaa', label: 'HIPAA Privacy Notice', rawValue: 'I Agree' },
+        { questionId: 'q_signer', label: 'Signer Name', rawValue: 'Taylor Sample' },
+        { questionId: 'q_extra', label: 'Favorite Hobby', rawValue: 'Gardening' },
+      ],
+    }
+
+    const projected = projectIntakeSubmission({ submission, mapping: SYNTHETIC_MAPPING })
+    expect(projected.submittedName).toBe('Taylor Sample')
+    expect(projected.submittedEmail).toBe('taylor@example.test')
+    expect(projected.answersJson).toEqual({
+      full_name: 'Taylor Sample',
+      email: 'taylor@example.test',
+      dob: '1975-06-15',
+      'phone.number': '555-010-2000',
+      address: '100 Main St, Madison, WI 53703',
+    })
+    expect(projected.importedConsentsJson).toEqual([
+      {
+        consentKey: 'npp_receipt',
+        status: 'agreed',
+        effectiveDecision: 'agreed',
+        optedOutByDefault: false,
+        signerName: 'Taylor Sample',
+        proxyRelationship: null,
+        signedDate: '2026-11-10T14:00:00.000Z',
+        source: 'suno',
+        sourceFormId: 'syn_form_1',
+        wordingText: 'HIPAA acknowledgement text',
+      },
+    ])
+    expect(projected.unmappedAnswersJson).toEqual([
+      { sourceKey: 'q_extra', sourceLabel: 'Favorite Hobby', rawValue: 'Gardening' },
+    ])
+    expect(projected.dssi11Json).toEqual({ status: 'unavailable', reason: 'unverified_mapping' })
+    expect(projected.completenessJson.status).toBe('incomplete')
+    expect(projected.canonicalAnswersSha256).toHaveLength(64)
+  })
+
+  it('proposes mappings purely from labels/types with zero hardcoded form IDs', () => {
+    const proposed = proposeIntakeMapping(SYNTHETIC_FORM)
+    expect(proposed.headerRoles.submittedNameQuestionIds).toEqual(['q_fn', 'q_ln'])
+    expect(proposed.headerRoles.submittedEmailQuestionId).toBe('q_email')
+    expect(proposed.conceptMappings.map((r) => r.conceptKey)).toContain('full_name')
+    expect(proposed.consentMappings.map((r) => r.consentKey)).toContain('npp_receipt')
+    expect(proposed.sectionVerification).toEqual({
+      '1': 'unverified',
+      '2': 'unverified',
+      '3': 'unverified',
+      '4': 'unverified',
+    })
+  })
+
+  it('detects unknown, missing-required, and changed-option question IDs with zero PHI', () => {
+    const summary = detectIntakeDrift({
+      mapping: SYNTHETIC_MAPPING,
+      submissions: [
+        {
+          sunoSubmissionId: 'sub-drift',
+          sunoFormId: 'syn_form_1',
+          sunoPatientId: 'pat-1',
+          sunoAppointmentId: null,
+          originalSubmittedAt: new Date('2026-11-10T14:00:00.000Z'),
+          updatedAt: new Date('2026-11-10T14:00:00.000Z'),
+          answers: [
+            { questionId: 'q_fn', label: null, rawValue: 'Taylor' },
+            { questionId: 'q_hipaa', label: null, rawValue: 'Unexpected Option Value' },
+            { questionId: 'q_new_field', label: null, rawValue: 'Secret patient note' },
+          ],
+        },
+      ],
+    })
+
+    expect(summary.hasDrift).toBe(true)
+    expect(summary.unknownQuestionIds).toEqual(['q_new_field'])
+    expect(summary.changedOptionQuestionIds).toEqual(['q_hipaa'])
+    expect(summary.missingQuestionIds).toContain('q_ln')
+    expect(JSON.stringify(summary)).not.toContain('Secret patient note')
+    expect(JSON.stringify(summary)).not.toContain('Unexpected Option Value')
+  })
+
+  it('enforces strict BH221P-2 write schemas rejecting unknown keys and free text', () => {
+    expect(() =>
+      validateIntakeDriftEventWriteColumns({
+        unknownQuestionIdsJson: ['not a valid id with spaces'],
+        missingQuestionIdsJson: [],
+        changedOptionQuestionIdsJson: [],
+      }),
+    ).toThrow()
+
+    expect(() =>
+      validateIntakeSnapshotWriteColumns({
+        sectionVerificationJson: {
+          '1': 'verified',
+          '2': 'verified',
+          '3': 'verified',
+          '4': 'verified',
+          extra: 'bad',
+        },
+        conceptVerificationJson: {},
+        completenessJson: { status: 'complete', missingRequired: [] },
+        dssi11Json: { status: 'unavailable', reason: 'unverified_mapping' },
+        importedConsentsJson: [],
+        unmappedAnswersJson: [],
+      }),
+    ).toThrow()
+  })
+
+  it('computes live demographic discrepancies without duplicating PHI values (FLO221P-3)', () => {
+    const flags = evaluateIntakeDemographicDiscrepancies(
+      {
+        full_name: 'Taylor Sample',
+        dob: '1975-06-15',
+        'phone.number': '(555) 010-9999',
+        email: 'taylor@example.test',
+      },
+      {
+        givenName: 'Taylor',
+        familyName: 'Sample',
+        preferredName: null,
+        displayFullName: null,
+        dateOfBirth: '1975-06-15',
+        phone: '15550102000',
+        email: null,
+        addressLine1: '100 Main St',
+        addressLine2: null,
+        city: 'Madison',
+        state: 'WI',
+        postalCode: '53703',
+      },
+    )
+    expect(flags).toEqual([
+      { conceptKey: 'phone.number', flag: 'differs_from_cdr' },
+      { conceptKey: 'email', flag: 'missing_in_cdr' },
+      { conceptKey: 'address', flag: 'missing_in_intake' },
+    ])
+  })
+
+  it('resolves visit-end cutoff (including clinic TZ end-of-day) and selects visit snapshots (FLO221P-4)', () => {
+    const ended = new Date('2026-11-10T16:30:00.000Z')
+    expect(
+      resolveVisitEndCutoff(
+        {
+          endedAt: ended,
+          scheduledEndAt: null,
+          startedAt: null,
+          scheduledAt: null,
+          visitAnchorAt: null,
+        },
+        'America/Chicago',
+      ),
+    ).toEqual(ended)
+
+    // No endedAt/scheduledEndAt -> end of local calendar day 23:59:59.999 in America/Chicago (CST = UTC-6)
+    const fallbackCutoff = resolveVisitEndCutoff(
+      {
+        endedAt: null,
+        scheduledEndAt: null,
+        startedAt: null,
+        scheduledAt: new Date('2026-11-10T15:00:00.000Z'),
+        visitAnchorAt: null,
+      },
+      'America/Chicago',
+    )
+    expect(fallbackCutoff?.toISOString()).toBe('2026-11-11T05:59:59.999Z')
+
+    // Explicit visit link revised AFTER cutoff falls back to v1 of the linked submission
+    const picked = selectSnapshotForVisit({
+      visitId: '10',
+      cutoff: new Date('2026-11-10T17:00:00.000Z'),
+      snapshots: [
+        {
+          id: '1',
+          sunoSubmissionId: 'sub-a',
+          snapshotVersion: 1,
+          submittedAt: new Date('2026-11-10T18:00:00.000Z'),
+          visitId: '10',
+        },
+        {
+          id: '2',
+          sunoSubmissionId: 'sub-a',
+          snapshotVersion: 2,
+          submittedAt: new Date('2026-11-12T10:00:00.000Z'),
+          visitId: '10',
+        },
+      ],
+    })
+    expect(picked?.id).toBe('1')
+  })
+})
