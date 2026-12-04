@@ -13,7 +13,11 @@ import {
   NOAH_ES_EVENT_AUDIT_FAILED_PHRASE,
   NOAH_ES_HARVEST_AUDIT_FAILED_PHRASE,
 } from '../noahEsAuditFailureLog'
-import { parseNoahEsAuditFailureLine, replayMissedNoahEsAuditEvents } from '../noahEsAuditReplay'
+import {
+  AUDIT_REPLAY_DUPLICATE_LOOKBACK_MS,
+  parseNoahEsAuditFailureLine,
+  replayMissedNoahEsAuditEvents,
+} from '../noahEsAuditReplay'
 
 const NOW = new Date('2026-12-04T12:00:00.000Z')
 
@@ -122,6 +126,10 @@ describe('noahEsAuditReplay', () => {
     expect(summary).toEqual({ replayed: 1, skippedDuplicate: 1, unreplayable: 1 })
     expect(query).toHaveBeenCalledTimes(2)
     expect(String(query.mock.calls[0]?.[0])).toContain('JSON_UNQUOTE(JSON_EXTRACT(details')
+    const queryParams = query.mock.calls[0]?.[1] as unknown[]
+    expect(queryParams[2]).toEqual(
+      new Date(Date.parse('2026-12-01T08:00:00.000Z') - AUDIT_REPLAY_DUPLICATE_LOOKBACK_MS),
+    )
     expect(appendAuditEventMock).toHaveBeenCalledTimes(1)
     expect(appendAuditEventMock).toHaveBeenCalledWith(ds, {
       action: 'noah_es.action.write',

@@ -80,28 +80,28 @@ NOAH ES event-drain, lifecycle, and harvest audit writes stay fail-open so a tra
 
 ### What fired
 
-- **Event audit failure (`NoahEsEventAuditFailed`):** At least one `NOAH ES event audit failed` line was logged in the API or work-queue log group within a 5-minute window (from event fetch, grant-refresh notice, action write, or lifecycle apply).
+- **Event audit failure (`NoahEsEventAuditFailed`):** At least one `NOAH ES event audit failed` line was logged in the API or work-queue log group within a 5-minute window (from event fetch, grant-refresh notice, action write, or lifecycle apply). Note: system grant-refresh callback failures (`NOAH ES grant refresh audit failed`) are **not** covered by these alarms.
 - **Harvest audit failure (`NoahEsHarvestAuditFailed`):** At least one `NOAH ES harvest audit failed` line was logged in the API or work-queue log group within a 5-minute window.
 - **Log-group liveness (`api-log-liveness` / `work-queue-log-liveness`):** Production only. Zero log events arrived in the API or work-queue CloudWatch log group for 1 hour (missing data is treated as breaching), which indicates a broken logging pipeline or stopped task rather than a healthy quiet period.
-- **Alarm tamper (`noah-es-audit-alarm-tamper`):** CloudTrail recorded `DisableAlarmActions`, `DeleteAlarms`, or `PutMetricAlarm` against one of the NOAH ES audit or liveness alarms.
+- **Alarm and filter tamper (`noah-es-audit-alarm-tamper` / `noah-es-audit-filter-tamper`):** CloudTrail recorded `DisableAlarmActions`, `DeleteAlarms`, `PutMetricAlarm`, `PutMetricFilter`, or `DeleteMetricFilter` against one of the NOAH ES audit alarms, liveness alarms, or metric filters.
 
 ### Likely causes
 
 - **Audit failure alarms:** Transient Aurora connectivity or timeout, lock contention, or a constraint/schema error on `audit_log`.
 - **Liveness alarms:** Non-blocking `awslogs` delivery failure, KMS key policy denial on the log group, stopped ECS API service, or paused EventBridge Scheduler for the work-queue task.
-- **Tamper alert:** A **planned Terraform apply** that updates these alarms is an expected cause of `PutMetricAlarm`. Any other change, deletion, or disabled alarm action is unexpected and must be treated as a security/reliability incident.
+- **Tamper alerts:** A **planned Terraform apply** that updates these alarms or metric filters is an expected cause of `PutMetricAlarm` / `PutMetricFilter`. Any other change, deletion, or disabled alarm action is unexpected and must be treated as a security/reliability incident.
 
 ### What to check and how to recover
 
 1. **Inspect CloudWatch logs:** Search the API and work-queue log groups for `"NOAH ES event audit failed"` or `"NOAH ES harvest audit failed"` around the alarm timestamp. Each line includes a JSON record with `action`, `resourceType`, `resourceId`, `actorOrgId`, `outcome`, `noahEsEventId`, `requestId`, and `errorName` (internal numeric IDs and tokens only — no PHI).
 2. **Check database health:** Verify Aurora availability and recent API/work-queue errors so ongoing audit writes are succeeding again.
-3. **Replay missed rows within retention:** Export the affected structured log lines and run the append-only replay job (`apps/api/src/jobs/noah-es-audit-replay/run.ts`) first with `--dry-run`, then without `--dry-run`, well inside the 365-day production CloudWatch log retention window. Replayed rows are inserted through the standard append-only writer with `backfilled: true`, `originalTimestamp`, and `originalRequestId`.
+3. **Replay missed rows within retention:** Export the affected structured log lines and run the one-off admin replay job in the deployed environment (`pnpm --filter @quiver/api noah-es-audit-replay:run:dist -- --file <export.jsonl> --dry-run`, then without `--dry-run`), well inside the 365-day production CloudWatch log retention window. Replayed rows are inserted through the standard append-only writer with `backfilled: true`, `originalTimestamp`, and `originalRequestId`. Note: replayed rows have `actorUserId: null` (so an operator-started harvest run comes back with no actor user on replay).
 4. **Record unreplayable gaps outside CloudWatch:** For any missed rows that cannot be replayed (for example, lines dropped by non-blocking `awslogs` or past retention), create an **external incident record** kept outside CloudWatch containing **count, time window, and cause only — no IDs or PHI**. Replaying rows is not that incident record.
-5. **Handle tamper alerts:** Cross-check the CloudTrail event against recent deploys and Terraform runs. If it was not a planned Terraform apply, re-apply Terraform immediately to restore alarm definitions and `actions_enabled = true`, then investigate who made the change.
+5. **Handle tamper alerts:** Cross-check the CloudTrail event against recent deploys and Terraform runs. If it was not a planned Terraform apply, re-apply Terraform immediately to restore alarm/filter definitions and `actions_enabled = true`, then investigate who made the change.
 6. **Verify subscriptions:** On-call notifications use email subscriptions on the environment's `oncall` SNS topic. An unconfirmed subscription delivers nothing; confirm subscriptions in each environment after any subscriber change.
 
 Do not paste webhook history, patient data, account IDs, ARNs, email addresses, or internal connection/event IDs into email, tickets, or Linear.
 
 ### Who acts
 
-The on-call engineer subscribed to the environment's `oncall` SNS topic (the same topic used by the other NOAH ES alarms) responds first and escalates through the platform on-call escalation path.
+By default (pending final confirmation with Mark, aligned with QVR-165), the on-call engineer subscribed to the environment's `oncall` SNS topic (the same topic used by the other NOAH ES alarms) responds first and escalates through the platform on-call escalation path.

@@ -1,20 +1,20 @@
 import type { DataSource } from 'typeorm'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
 import {
-  NOAH_ES_AUDIT_ACTIONS,
-  NOAH_ES_AUDIT_RESOURCE_TYPES,
   NOAH_ES_EVENT_AUDIT_FAILED_PHRASE,
   NOAH_ES_HARVEST_AUDIT_FAILED_PHRASE,
+  isAllowedNoahEsAuditAction,
+  isAllowedNoahEsAuditResourceType,
+  isValidNoahEsNumericId,
+  isValidNoahEsOutcomeToken,
+  isValidNoahEsRequestId,
   type NoahEsAuditAction,
   type NoahEsAuditResourceType,
 } from './noahEsAuditFailureLog'
 
-const ALLOWED_ACTIONS = new Set<string>(NOAH_ES_AUDIT_ACTIONS)
-const ALLOWED_RESOURCE_TYPES = new Set<string>(NOAH_ES_AUDIT_RESOURCE_TYPES)
-const OUTCOME_TOKEN_PATTERN = /^[a-z0-9_]{1,64}$/
-const NUMERIC_ID_PATTERN = /^\d{1,20}$/
-const REQUEST_ID_PATTERN = /^[0-9a-f]{16}$/
 const RETENTION_WINDOW_MS = 365 * 24 * 60 * 60 * 1000
+/** Look back before the log timestamp so rows that committed before a client timeout are not duplicated. */
+export const AUDIT_REPLAY_DUPLICATE_LOOKBACK_MS = 5 * 60 * 1000
 
 export interface ParsedNoahEsAuditFailureEntry {
   action: NoahEsAuditAction
@@ -75,10 +75,8 @@ export function parseNoahEsAuditFailureLine(
   if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) return null
   const rec = raw as Record<string, unknown>
 
-  if (typeof rec.action !== 'string' || !ALLOWED_ACTIONS.has(rec.action)) return null
-  if (typeof rec.resourceType !== 'string' || !ALLOWED_RESOURCE_TYPES.has(rec.resourceType)) {
-    return null
-  }
+  if (!isAllowedNoahEsAuditAction(rec.action)) return null
+  if (!isAllowedNoahEsAuditResourceType(rec.resourceType)) return null
   if (
     rec.resourceId !== null &&
     (typeof rec.resourceId !== 'number' || !Number.isInteger(rec.resourceId))
@@ -86,18 +84,13 @@ export function parseNoahEsAuditFailureLine(
     return null
   }
   if (typeof rec.actorOrgId !== 'number' || !Number.isInteger(rec.actorOrgId)) return null
-  if (typeof rec.outcome !== 'string' || !OUTCOME_TOKEN_PATTERN.test(rec.outcome)) return null
-  if (
-    rec.noahEsEventId !== null &&
-    (typeof rec.noahEsEventId !== 'string' || !NUMERIC_ID_PATTERN.test(rec.noahEsEventId))
-  ) {
-    return null
-  }
-  if (typeof rec.requestId !== 'string' || !REQUEST_ID_PATTERN.test(rec.requestId)) return null
+  if (!isValidNoahEsOutcomeToken(rec.outcome)) return null
+  if (rec.noahEsEventId !== null && !isValidNoahEsNumericId(rec.noahEsEventId)) return null
+  if (!isValidNoahEsRequestId(rec.requestId)) return null
 
   return {
-    action: rec.action as NoahEsAuditAction,
-    resourceType: rec.resourceType as NoahEsAuditResourceType,
+    action: rec.action,
+    resourceType: rec.resourceType,
     resourceId: rec.resourceId,
     actorOrgId: rec.actorOrgId,
     outcome: rec.outcome,
@@ -112,7 +105,11 @@ async function alreadyRecorded(
   entry: ParsedNoahEsAuditFailureEntry,
 ): Promise<boolean> {
   // Uses IX_audit_resource_type_id_created (resource_type, resource_id, created_at)
-  // before evaluating the MySQL JSON path predicate.
+  // with a 5-minute look-back before the log timestamp so rows that committed
+  // prior to a post-commit timeout are detected and not duplicated.
+  const lookbackStart = new Date(
+    Date.parse(entry.originalTimestamp) - AUDIT_REPLAY_DUPLICATE_LOOKBACK_MS,
+  )
   const rows = (await dataSource.query(
     `SELECT COUNT(*) AS found
       FROM audit_log
@@ -126,7 +123,7 @@ async function alreadyRecorded(
     [
       entry.resourceType,
       entry.resourceId,
-      new Date(entry.originalTimestamp),
+      lookbackStart,
       entry.originalRequestId,
       entry.originalRequestId,
     ],

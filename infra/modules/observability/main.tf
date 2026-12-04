@@ -616,11 +616,20 @@ data "aws_caller_identity" "current" {}
 locals {
   noah_es_audit_alarm_period = 300
 
-  noah_es_audit_guarded_alarm_names = [
-    "${var.name_prefix}-noah-es-event-audit-failed",
-    "${var.name_prefix}-noah-es-harvest-audit-failed",
-    "${var.name_prefix}-api-log-liveness",
-    "${var.name_prefix}-work-queue-log-liveness",
+  noah_es_audit_guarded_alarm_names = concat(
+    [
+      aws_cloudwatch_metric_alarm.noah_es_event_audit_failed.alarm_name,
+      aws_cloudwatch_metric_alarm.noah_es_harvest_audit_failed.alarm_name,
+    ],
+    aws_cloudwatch_metric_alarm.api_log_liveness[*].alarm_name,
+    aws_cloudwatch_metric_alarm.work_queue_log_liveness[*].alarm_name,
+  )
+
+  noah_es_audit_guarded_filter_names = [
+    aws_cloudwatch_log_metric_filter.noah_es_event_audit_failed_api.name,
+    aws_cloudwatch_log_metric_filter.noah_es_event_audit_failed_work_queue.name,
+    aws_cloudwatch_log_metric_filter.noah_es_harvest_audit_failed_api.name,
+    aws_cloudwatch_log_metric_filter.noah_es_harvest_audit_failed_work_queue.name,
   ]
 }
 
@@ -793,6 +802,32 @@ resource "aws_cloudwatch_event_target" "noah_es_audit_alarm_tamper_oncall" {
   arn       = aws_sns_topic.oncall.arn
 }
 
+# Tamper alert for the four CloudWatch log metric filters feeding the audit alarms
+# (BH163C-3): deleting or editing a filter would silence the alarms without tripping
+# liveness or alarm-level tamper detection.
+resource "aws_cloudwatch_event_rule" "noah_es_audit_filter_tamper" {
+  name        = "${var.name_prefix}-noah-es-audit-filter-tamper"
+  description = "Alerts on-call when NOAH ES audit CloudWatch log metric filters are modified or deleted."
+
+  event_pattern = jsonencode({
+    source      = ["aws.logs"]
+    detail-type = ["AWS API Call via CloudTrail"]
+    detail = {
+      eventSource = ["logs.amazonaws.com"]
+      eventName   = ["PutMetricFilter", "DeleteMetricFilter"]
+      requestParameters = {
+        filterName = local.noah_es_audit_guarded_filter_names
+      }
+    }
+  })
+}
+
+resource "aws_cloudwatch_event_target" "noah_es_audit_filter_tamper_oncall" {
+  rule      = aws_cloudwatch_event_rule.noah_es_audit_filter_tamper.name
+  target_id = "oncall-sns"
+  arn       = aws_sns_topic.oncall.arn
+}
+
 data "aws_iam_policy_document" "oncall_topic_policy" {
   statement {
     sid    = "DefaultAccountOwner"
@@ -856,7 +891,10 @@ data "aws_iam_policy_document" "oncall_topic_policy" {
     condition {
       test     = "ArnEquals"
       variable = "aws:SourceArn"
-      values   = [aws_cloudwatch_event_rule.noah_es_audit_alarm_tamper.arn]
+      values   = [
+        aws_cloudwatch_event_rule.noah_es_audit_alarm_tamper.arn,
+        aws_cloudwatch_event_rule.noah_es_audit_filter_tamper.arn,
+      ]
     }
   }
 }

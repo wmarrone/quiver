@@ -132,7 +132,7 @@ async function withRunner<T>(
   }
 }
 
-export async function auditChange(
+async function auditChange(
   dataSource: DataSource,
   input: { orgId: number; connectionId: number; eventId: string },
   result: LifecycleApplyResult,

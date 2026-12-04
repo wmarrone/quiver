@@ -172,6 +172,40 @@ describe('QVR-163 NOAH ES event & harvest audit failure observability', () => {
     expect(rule).toContain('DisableAlarmActions')
     expect(rule).toContain('DeleteAlarms')
     expect(rule).toContain('PutMetricAlarm')
+    expect(observabilityMainTf).toContain(
+      `aws_cloudwatch_metric_alarm.${EVENT_AUDIT_ALARM_NAME}.alarm_name`,
+    )
+    expect(observabilityMainTf).toContain(
+      `aws_cloudwatch_metric_alarm.${HARVEST_AUDIT_ALARM_NAME}.alarm_name`,
+    )
+    expect(observabilityMainTf).toContain(
+      'aws_cloudwatch_metric_alarm.api_log_liveness[*].alarm_name',
+    )
+    expect(observabilityMainTf).toContain(
+      'aws_cloudwatch_metric_alarm.work_queue_log_liveness[*].alarm_name',
+    )
+
+    const filterRule = block(
+      observabilityMainTf,
+      'resource',
+      'aws_cloudwatch_event_rule',
+      'noah_es_audit_filter_tamper',
+    )
+    expect(filterRule).toContain('logs.amazonaws.com')
+    expect(filterRule).toContain('PutMetricFilter')
+    expect(filterRule).toContain('DeleteMetricFilter')
+    expect(observabilityMainTf).toContain(
+      'aws_cloudwatch_log_metric_filter.noah_es_event_audit_failed_api.name',
+    )
+    expect(observabilityMainTf).toContain(
+      'aws_cloudwatch_log_metric_filter.noah_es_event_audit_failed_work_queue.name',
+    )
+    expect(observabilityMainTf).toContain(
+      'aws_cloudwatch_log_metric_filter.noah_es_harvest_audit_failed_api.name',
+    )
+    expect(observabilityMainTf).toContain(
+      'aws_cloudwatch_log_metric_filter.noah_es_harvest_audit_failed_work_queue.name',
+    )
 
     const target = block(
       observabilityMainTf,
@@ -180,6 +214,14 @@ describe('QVR-163 NOAH ES event & harvest audit failure observability', () => {
       'noah_es_audit_alarm_tamper_oncall',
     )
     expect(target).toContain('arn       = aws_sns_topic.oncall.arn')
+
+    const filterTarget = block(
+      observabilityMainTf,
+      'resource',
+      'aws_cloudwatch_event_target',
+      'noah_es_audit_filter_tamper_oncall',
+    )
+    expect(filterTarget).toContain('arn       = aws_sns_topic.oncall.arn')
 
     const policyDoc = block(
       observabilityMainTf,

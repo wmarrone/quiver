@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { DataSource } from 'typeorm'
+import type { DataSource, QueryRunner } from 'typeorm'
 
 const { appendAuditEventMock } = vi.hoisted(() => ({
   appendAuditEventMock: vi.fn(),
@@ -10,54 +10,102 @@ vi.mock('../../audit/AuditLogWriter', () => ({
 }))
 
 import { NOAH_ES_EVENT_AUDIT_FAILED_PHRASE } from '../noahEsAuditFailureLog'
-import { auditChange, type LifecycleApplyResult } from '../noahEsLifecycleWriter'
+import { applyPatientDeleted } from '../noahEsLifecycleWriter'
+import * as patientAudit from '../noahEsPatientAudit'
 
-const fakeDataSource = {} as DataSource
+const GUID = '12345678-1234-1234-1234-1234567890ab'
 
-function changedResult(overrides: Partial<LifecycleApplyResult> = {}): LifecycleApplyResult {
+function buildLifecycleDataSource(options: { alreadyDeleted?: boolean } = {}): DataSource {
+  const qr = {
+    connect: vi.fn(async () => undefined),
+    startTransaction: vi.fn(async () => undefined),
+    commitTransaction: vi.fn(async () => undefined),
+    rollbackTransaction: vi.fn(async () => undefined),
+    release: vi.fn(async () => undefined),
+    query: vi.fn(async (sql: string) => {
+      if (sql.includes('FROM cdr_patient')) {
+        return [
+          {
+            id: 101,
+            ehrSystem: 'noah_es',
+            ehrId: GUID,
+            noahPatientGuid: GUID,
+            noahDeletedAt: options.alreadyDeleted ? new Date('2026-12-01T00:00:00Z') : null,
+            noahMergedIntoPatientId: null,
+            sourceCaptureId: null,
+          },
+        ]
+      }
+      if (sql.includes('FROM noah_es_guid_tombstone')) {
+        return options.alreadyDeleted
+          ? [
+              {
+                noahGuid: GUID,
+                kind: 'deleted',
+                mergedIntoGuid: null,
+                patientId: 101,
+                transmissionAt: new Date('2026-12-01T00:00:00Z'),
+                createdAt: new Date('2026-12-01T00:00:00Z'),
+              },
+            ]
+          : []
+      }
+      if (sql.includes('UPDATE cdr_patient SET noah_deleted_at')) {
+        return { affectedRows: 1 }
+      }
+      return []
+    }),
+  } as unknown as QueryRunner
+
   return {
-    outcome: 'patient_merged',
-    changed: true,
-    patientIds: [101, 202, 303],
-    movedActions: 2,
-    movedMeasures: 1,
-    measureKeptOnSource: 0,
-    ...overrides,
-  }
+    createQueryRunner: () => qr,
+  } as unknown as DataSource
 }
 
-describe('noahEsLifecycleWriter auditChange fail-open', () => {
+describe('noahEsLifecycleWriter fail-open audit via public applyPatientDeleted', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     appendAuditEventMock.mockReset()
   })
 
-  it('writes nothing and logs nothing when changed is false', async () => {
+  it('writes nothing and logs nothing when the lifecycle handler returns changed === false', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const ds = buildLifecycleDataSource({ alreadyDeleted: true })
 
-    await auditChange(
-      fakeDataSource,
-      { orgId: 4, connectionId: 7, eventId: '99' },
-      changedResult({ outcome: 'already_deleted', changed: false, patientIds: [] }),
-    )
+    const result = await applyPatientDeleted(ds, {
+      orgId: 4,
+      connectionId: 7,
+      eventId: '99',
+      guid: GUID,
+      transmissionAt: new Date('2026-12-04T00:00:00Z'),
+    })
 
+    expect(result.changed).toBe(false)
+    expect(result.outcome).toBe('already_deleted')
     expect(appendAuditEventMock).not.toHaveBeenCalled()
     expect(errSpy).not.toHaveBeenCalled()
   })
 
-  it('continues the patient audit loop when the connection audit insert throws', async () => {
+  it('continues the patient audit loop and resolves fail-open when the connection audit insert throws', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     appendAuditEventMock.mockImplementation(async (_ds, event: { resourceType: string }) => {
       if (event.resourceType === 'noah_es_connection') {
         throw new Error('connection audit failed')
       }
     })
+    const ds = buildLifecycleDataSource()
 
-    await expect(
-      auditChange(fakeDataSource, { orgId: 4, connectionId: 7, eventId: '42' }, changedResult()),
-    ).resolves.toBeUndefined()
+    const result = await applyPatientDeleted(ds, {
+      orgId: 4,
+      connectionId: 7,
+      eventId: '42',
+      guid: GUID,
+      transmissionAt: new Date('2026-12-04T00:00:00Z'),
+    })
 
-    expect(appendAuditEventMock).toHaveBeenCalledTimes(4)
+    expect(result.changed).toBe(true)
+    expect(result.outcome).toBe('patient_deleted')
+    expect(appendAuditEventMock).toHaveBeenCalledTimes(2)
     expect(errSpy).toHaveBeenCalledTimes(1)
     const [phrase, payload] = errSpy.mock.calls[0] as [string, string]
     expect(phrase).toBe(NOAH_ES_EVENT_AUDIT_FAILED_PHRASE)
@@ -66,7 +114,7 @@ describe('noahEsLifecycleWriter auditChange fail-open', () => {
       resourceType: 'noah_es_connection',
       resourceId: 7,
       actorOrgId: 4,
-      outcome: 'patient_merged',
+      outcome: 'patient_deleted',
       noahEsEventId: '42',
       requestId: expect.stringMatching(/^[0-9a-f]{16}$/),
       errorName: 'Error',
@@ -75,6 +123,10 @@ describe('noahEsLifecycleWriter auditChange fail-open', () => {
 
   it('logs every failing patient insert and continues remaining patient inserts without rethrowing', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const originalImpl = patientAudit.noahEsLifecyclePatientAudits
+    vi.spyOn(patientAudit, 'noahEsLifecyclePatientAudits').mockImplementationOnce((input) =>
+      originalImpl({ ...input, patientIds: [101, 202, 303] }),
+    )
     appendAuditEventMock.mockImplementation(
       async (_ds, event: { resourceType: string; resourceId: number | null }) => {
         if (
@@ -85,12 +137,19 @@ describe('noahEsLifecycleWriter auditChange fail-open', () => {
         }
       },
     )
+    const ds = buildLifecycleDataSource()
 
-    await expect(
-      auditChange(fakeDataSource, { orgId: 4, connectionId: 7, eventId: '88' }, changedResult()),
-    ).resolves.toBeUndefined()
+    const result = await applyPatientDeleted(ds, {
+      orgId: 4,
+      connectionId: 7,
+      eventId: '88',
+      guid: GUID,
+      transmissionAt: new Date('2026-12-04T00:00:00Z'),
+    })
 
-    // 1 connection + 3 distinct patient rows all attempted
+    expect(result.changed).toBe(true)
+    expect(result.outcome).toBe('patient_deleted')
+    // 1 connection + 3 patient rows all attempted
     expect(appendAuditEventMock).toHaveBeenCalledTimes(4)
     expect(errSpy).toHaveBeenCalledTimes(2)
 
@@ -108,7 +167,7 @@ describe('noahEsLifecycleWriter auditChange fail-open', () => {
         action: 'noah_es.lifecycle.apply',
         resourceType: 'cdr_patient',
         actorOrgId: 4,
-        outcome: 'patient_merged',
+        outcome: 'patient_deleted',
         noahEsEventId: '88',
         errorName: 'RangeError',
       })

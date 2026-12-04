@@ -40,6 +40,26 @@ const NUMERIC_ID_PATTERN = /^\d{1,20}$/
 const ERROR_NAME_PATTERN = /^[A-Za-z0-9_]{1,64}$/
 const REQUEST_ID_PATTERN = /^[0-9a-f]{16}$/
 
+export function isAllowedNoahEsAuditAction(value: unknown): value is NoahEsAuditAction {
+  return typeof value === 'string' && ALLOWED_ACTIONS.has(value)
+}
+
+export function isAllowedNoahEsAuditResourceType(value: unknown): value is NoahEsAuditResourceType {
+  return typeof value === 'string' && ALLOWED_RESOURCE_TYPES.has(value)
+}
+
+export function isValidNoahEsOutcomeToken(value: unknown): value is string {
+  return typeof value === 'string' && OUTCOME_TOKEN_PATTERN.test(value)
+}
+
+export function isValidNoahEsNumericId(value: unknown): value is string {
+  return typeof value === 'string' && NUMERIC_ID_PATTERN.test(value)
+}
+
+export function isValidNoahEsRequestId(value: unknown): value is string {
+  return typeof value === 'string' && REQUEST_ID_PATTERN.test(value)
+}
+
 export interface NoahEsAuditFailureRecord {
   action: NoahEsAuditAction | 'invalid_action'
   resourceType: NoahEsAuditResourceType | 'invalid_resource_type'
