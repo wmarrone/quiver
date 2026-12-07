@@ -89,7 +89,6 @@ async function loadLinkedSnapshotsForPatient(
     .leftJoin(CdrIntakeMappingVersion, 'mv', 'mv.id = s.mapping_version_id')
     .leftJoin(CdrVisit, 'v', 'v.id = l.visit_id')
     .select('s')
-    .addSelect('s.id', 'snapshot_id_key')
     .addSelect('mv.version_number', 'mv_version_number')
     .addSelect('l.visit_id', 'link_visit_id')
     .addSelect('v.slug', 'visit_slug')

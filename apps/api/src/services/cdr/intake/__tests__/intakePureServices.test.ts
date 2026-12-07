@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  ARROW_PATIENT_INTAKE_SLUG,
-  questionnaireSchema,
-  type SunoFormDetails,
-} from '@quiver/types'
+import { ARROW_PATIENT_INTAKE_SLUG, questionnaireSchema, type SunoFormDetails } from '@quiver/types'
 import type { ParsedSunoIntakeSubmission } from '../../../../cdr/adapters/suno/sunoIntakeParser'
 import { createIntakeDriftAccumulator, detectIntakeDrift } from '../intakeDriftDetector'
 import { pairLinkedSnapshotRows } from '../cdrIntakeReadService'
@@ -541,9 +537,16 @@ describe('QVR-221 pure intake services', () => {
       visitSlug: 'visitb222222222222222222',
     })
 
+    // Standard TypeORM `s_id` alias (no custom snapshot_id_key override) pairs cleanly
+    const pairedByDefaultAlias = pairLinkedSnapshotRows(
+      [snapA],
+      [{ s_id: '201', mv_version_number: 3, link_visit_id: null, visit_slug: null }],
+    )
+    expect(pairedByDefaultAlias[0]?.mappingVersionNumber).toBe(3)
+
     // Missing mapping version fails loudly rather than silently returning 1
     expect(() =>
-      pairLinkedSnapshotRows([snapA], [{ snapshot_id_key: '201', mv_version_number: null }]),
+      pairLinkedSnapshotRows([snapA], [{ s_id: '201', mv_version_number: null }]),
     ).toThrow(/Missing mapping version/)
   })
 })
