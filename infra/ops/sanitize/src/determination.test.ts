@@ -121,15 +121,13 @@ describe('determination', () => {
     expect(() =>
       assertDetermined(draftTwenty?.map_sha256 ?? '', 20, determinationPath, 'prod-clone'),
     ).toThrow(/not signed/)
-    const draftTwentyOne = determinations.find((row) => row.map_version === 21)
-    expect(draftTwentyOne?.determiner).toBe('draft')
-    expect(draftTwentyOne?.role).toBe('unsigned')
-    expect(draftTwentyOne?.map_sha256).toBe(
+    const signedTwentyOne = determinations.find((row) => row.map_version === 21)
+    expect(signedTwentyOne?.determiner).toBe('Mark')
+    expect(signedTwentyOne?.role).toBe('privacy officer')
+    expect(signedTwentyOne?.map_sha256).toBe(
       '9da6c2d6967886641389f453f3735be58f92df236fd22975a12667a9798c6928',
     )
-    expect(() =>
-      assertDetermined(draftTwentyOne?.map_sha256 ?? '', 21, determinationPath, 'prod-clone'),
-    ).toThrow(/not signed/)
+    assertDetermined(signedTwentyOne?.map_sha256 ?? '', 21, determinationPath, 'prod-clone')
     const draftTwentyTwo = determinations.find((row) => row.map_version === 22)
     expect(draftTwentyTwo?.determiner).toBe('draft')
     expect(draftTwentyTwo?.role).toBe('unsigned')

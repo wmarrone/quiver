@@ -107,7 +107,7 @@ export type NoahEsEventIngestSummary = {
   oldestPendingAgeSeconds: number | null
 }
 
-/** Why a harvest finished `failed`. Absent on a run that completed or is still going. */
+/** Why a harvest stopped early (`stopped` or `failed`). Absent on a run that completed or is still going. */
 export type NoahEsHarvestStopReason =
   | 'not_connected'
   | 'credentials_rejected'
@@ -155,9 +155,15 @@ export const NOAH_ES_ACTIVITY_FAILURES = [
   'tenant_mismatch',
   'grant_refresh_failed',
   'chart_refused',
+  'patient_retired',
+  'href_rejected',
+  'session_missing',
+  'merge_parties_missing',
+  'attempt_cap',
   'other',
 ] as const
 export type NoahEsActivityFailure = (typeof NOAH_ES_ACTIVITY_FAILURES)[number]
+export type NoahEsKnownActivityFailure = Exclude<NoahEsActivityFailure, 'other'>
 
 export type NoahEsActivityPatient = {
   slug: string
@@ -252,6 +258,16 @@ export function noahEsActivityFailureLabel(failure: NoahEsActivityFailure): stri
       return 'Grant refresh failed'
     case 'chart_refused':
       return 'Chart too large to store'
+    case 'patient_retired':
+      return 'Patient chart inactive'
+    case 'href_rejected':
+      return 'Notice link rejected'
+    case 'session_missing':
+      return 'Session not found'
+    case 'merge_parties_missing':
+      return 'Merge parties missing'
+    case 'attempt_cap':
+      return 'Retry limit reached'
     case 'other':
       return 'Failed'
     default: {
@@ -299,7 +315,7 @@ export function noahEsActivityEffectLabel(
 
 /** Operator harvest card. Statuses match `cdr_ingestion_run`. */
 export type NoahEsHarvestRunSummary = {
-  status: 'running' | 'succeeded' | 'partial' | 'failed' | 'interrupted'
+  status: 'running' | 'succeeded' | 'partial' | 'stopped' | 'failed' | 'interrupted'
   patientsSeen: number
   patientsFailed: number
   actionsCaptured: number

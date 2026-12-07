@@ -1,5 +1,11 @@
 import { In, IsNull, type DataSource, type EntityManager } from 'typeorm'
-import { ORG_TYPE_BY_KEY, PLATFORM_ORG_TYPE_CODE, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
+import {
+  FEATURE_KEYS,
+  ORG_TYPE_BY_KEY,
+  PLATFORM_ORG_TYPE_CODE,
+  RELATIONSHIP_CONTEXT_BY_KEY,
+  type FeatureKey,
+} from '@quiver/types'
 import { Org } from '../../entities/Org'
 import { OrgRelationship } from '../../entities/OrgRelationship'
 import { User } from '../../entities/User'
@@ -8,6 +14,7 @@ import { UserFeatureAssignmentPractice } from '../../entities/UserFeatureAssignm
 import type { Principal } from '../../types/principal'
 import type { AuditLogWriter } from '../audit/AuditLogWriter'
 import { resolveOpsScope } from '../operational/resolveOpsScope'
+import { personAssignmentDecision } from './networkAssignedCatalog'
 import { resolveNetworkActivePracticeIds } from './resolveAssignedPractices'
 
 type Db = DataSource | EntityManager
@@ -48,7 +55,7 @@ export type FeatureAssignmentPruneResult = {
   audits: PrunedFeatureAssignmentAudit[]
 }
 
-/** Upstream regular Networks (`type = 1`, `is_practice_group = false`) reaching `orgId`. */
+/** Upstream Networks and practice groups reaching `orgId`. */
 async function upstreamRegularNetworkIds(db: Db, orgId: number): Promise<number[]> {
   const relRepo = db.getRepository(OrgRelationship)
   const orgRepo = db.getRepository(Org)
@@ -75,7 +82,7 @@ async function upstreamRegularNetworkIds(db: Db, orgId: number): Promise<number[
         select: ['id', 'type', 'isPracticeGroup'],
       })
       if (next == null) continue
-      if (next.type === NETWORK_ORG_TYPE && next.isPracticeGroup !== true) {
+      if (next.type === NETWORK_ORG_TYPE) {
         networkIds.push(next.id)
       }
       queue.push(next.id)
@@ -101,7 +108,7 @@ async function loadSlugMap(
 
 /**
  * Prunes stale `user_feature_assignment_practice` rows for active subset assignments
- * owned by regular Network `networkOrgId`. When a subset assignment drops to zero
+ * owned by a Network or practice group. When a subset assignment drops to zero
  * active practices, auto-revokes it (`revoked_via = 'system'`).
  */
 export async function pruneFeatureAssignmentsForNetwork(
@@ -119,7 +126,7 @@ export async function pruneFeatureAssignmentsForNetwork(
     where: { id: networkOrgId, deactivatedAt: IsNull() },
     select: ['id', 'slug', 'type', 'isPracticeGroup'],
   })
-  if (org == null || org.type !== NETWORK_ORG_TYPE || org.isPracticeGroup === true) {
+  if (org == null || org.type !== NETWORK_ORG_TYPE) {
     return result
   }
 
@@ -271,9 +278,46 @@ export async function pruneFeatureAssignmentsReachedThrough(
   return totals
 }
 
+function isKnownFeatureKey(value: string): value is FeatureKey {
+  return (FEATURE_KEYS as readonly string[]).includes(value)
+}
+
 /**
- * Auto-revoke all active feature assignments owned by `orgId` (e.g., when a regular Network
- * is deactivated, enters practice-group status, or changes org type).
+ * On an org-type or practice-group change, revoke rows the new hat cannot keep.
+ * A key that no longer applies or no longer needs a person row is revoked.
+ * A selected-practice row is revoked when the new hat assigns the whole organization,
+ * so a limited person does not silently widen. Unknown stored keys are revoked.
+ */
+export async function reconcilePersonAssignmentsForOrgChange(
+  db: Db,
+  orgId: number,
+  previous: { type: number; isPracticeGroup: boolean },
+  next: { type: number; isPracticeGroup: boolean },
+  trigger: FeatureAssignmentPruneTrigger,
+): Promise<FeatureAssignmentPruneResult> {
+  const loaded = await db.getRepository(UserFeatureAssignment).find({
+    where: { orgId, revokedAt: IsNull() },
+  })
+  const active = loaded.filter((row) => {
+    if (!isKnownFeatureKey(row.featureKey)) return true
+    const before = personAssignmentDecision(row.featureKey, previous.type, previous.isPracticeGroup)
+    const after = personAssignmentDecision(row.featureKey, next.type, next.isPracticeGroup)
+    if (!after.applies || !after.required) return true
+    if (
+      before.scope === 'practice-list' &&
+      after.scope === 'whole-organization' &&
+      row.allPractices !== true
+    ) {
+      return true
+    }
+    return false
+  })
+  return revokeAssignmentRows(db, orgId, active, trigger)
+}
+
+/**
+ * Auto-revoke all active feature assignments owned by `orgId`
+ * (deactivation, or a membership-wide clear).
  */
 export async function revokeActiveFeatureAssignmentsForOrg(
   db: Db,
@@ -283,6 +327,15 @@ export async function revokeActiveFeatureAssignmentsForOrg(
   const active = await db.getRepository(UserFeatureAssignment).find({
     where: { orgId, revokedAt: IsNull() },
   })
+  return revokeAssignmentRows(db, orgId, active, trigger)
+}
+
+async function revokeAssignmentRows(
+  db: Db,
+  orgId: number,
+  active: UserFeatureAssignment[],
+  trigger: FeatureAssignmentPruneTrigger,
+): Promise<FeatureAssignmentPruneResult> {
   if (active.length === 0) {
     return { prunedPractices: 0, autoRevokedAssignments: 0, audits: [] }
   }
@@ -490,12 +543,7 @@ export async function previewFeatureAssignmentsPrunedByRelationshipRemoval(
     where: { id: rel.sourceOrgId, deactivatedAt: IsNull() },
     select: ['id', 'type', 'isPracticeGroup'],
   })
-  if (
-    self != null &&
-    self.type === NETWORK_ORG_TYPE &&
-    self.isPracticeGroup !== true &&
-    !networkIds.includes(rel.sourceOrgId)
-  ) {
+  if (self != null && self.type === NETWORK_ORG_TYPE && !networkIds.includes(rel.sourceOrgId)) {
     networkIds.push(rel.sourceOrgId)
   }
   networkIds.sort((a, b) => a - b)
@@ -511,7 +559,7 @@ export async function previewFeatureAssignmentsPrunedByRelationshipRemoval(
       where: { id: networkOrgId, deactivatedAt: IsNull() },
       select: ['id', 'slug', 'type', 'isPracticeGroup'],
     })
-    if (org == null || org.type !== NETWORK_ORG_TYPE || org.isPracticeGroup === true) {
+    if (org == null || org.type !== NETWORK_ORG_TYPE) {
       continue
     }
 

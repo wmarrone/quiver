@@ -1,7 +1,7 @@
 {
-  "head": "1745645100150",
+  "head": "1745645100151",
   "names": [
-    "AddCdrIntakeImportTables1745645100150",
+    "AddCdrIntakeImportTables1745645100151",
     "AddOrgScopedSecretCiphertext1745645100073",
     "AssistantDeactivateToken1745645100132",
     "AssistantGrantScopeLevel1745645100130",
@@ -69,6 +69,7 @@
     "ExternalCredential1745645100064",
     "FeatureAccessTables1745644800004",
     "FinancialDashboardFeatures1745645100017",
+    "FinancialPersonAssignmentBackfill1745645100149",
     "FixPlatformDomainPerEnv1745644800005",
     "GuestWorkflowAccessFeature1745645100032",
     "GuestWorkflowPlatform1745645100031",
@@ -163,6 +164,6 @@
     "VcpPlannerFeature1745645100021",
     "VcpPlannerInvoiceAndVisitIndexes1745645100053",
     "VendorContractAndOpsLicense1745645100047",
-    "WorkflowDefinitionAssignable1745645100149"
+    "WorkflowDefinitionAssignable1745645100150"
   ]
 }

@@ -1,4 +1,10 @@
-import type { DefinitionKind, FocusSetId, FocusSetSide, ReviewStatus } from '@quiver/types'
+import type {
+  DefinitionKind,
+  DefinitionSourceBinding,
+  FocusSetId,
+  FocusSetSide,
+  ReviewStatus,
+} from '@quiver/types'
 
 export type FocusSetItemLike = {
   readonly rank: number
@@ -20,6 +26,12 @@ export type DefinitionGraphNode = {
   readonly label: string
   readonly inputs: readonly string[]
   readonly reviewStatus?: ReviewStatus
+  readonly sources?: readonly DefinitionSourceBinding[]
+}
+
+export type InheritedSourceBinding = {
+  readonly source: DefinitionSourceBinding
+  readonly viaIds: readonly string[]
 }
 
 export type FocusItemBadgeStatus = ReviewStatus | 'not-yet-defined'
@@ -48,6 +60,7 @@ export type DefinitionGraph<T extends DefinitionGraphNode> = {
   downstreamOfAny(seedIds: readonly string[]): ReadonlySet<string>
   downstreamImpact(id: string): DownstreamImpact<T>
   provisionalUpstreamOf(id: string): readonly T[]
+  upstreamSourcesOf(id: string): readonly InheritedSourceBinding[]
 }
 
 const REVIEW_STATUS_ORDER: Readonly<Record<ReviewStatus, number>> = {
@@ -168,6 +181,44 @@ export function buildDefinitionGraph<T extends DefinitionGraphNode>(
     return provisional
   }
 
+  function upstreamSourcesOf(id: string): readonly InheritedSourceBinding[] {
+    const upstreamIds = upstreamOf(id)
+    const byKey = new Map<string, { source: DefinitionSourceBinding; viaIds: Set<string> }>()
+
+    for (const candidateId of upstreamIds) {
+      const node = byId.get(candidateId)
+      if (node?.sources == null) continue
+      for (const source of node.sources) {
+        const key = [
+          source.origin,
+          source.area,
+          source.label,
+          source.feedKind ?? '',
+          (source.csvColumns ?? []).join(','),
+          (source.apiFields ?? []).join(','),
+        ].join('\0')
+        const existing = byKey.get(key)
+        if (existing == null) {
+          byKey.set(key, { source, viaIds: new Set([candidateId]) })
+        } else {
+          existing.viaIds.add(candidateId)
+        }
+      }
+    }
+
+    return [...byKey.values()]
+      .map((entry) => ({
+        source: entry.source,
+        viaIds: [...entry.viaIds].sort((a, b) => a.localeCompare(b)),
+      }))
+      .sort(
+        (a, b) =>
+          a.source.origin.localeCompare(b.source.origin) ||
+          a.source.area.localeCompare(b.source.area) ||
+          a.source.label.localeCompare(b.source.label),
+      )
+  }
+
   return {
     byId,
     directInputs,
@@ -177,6 +228,7 @@ export function buildDefinitionGraph<T extends DefinitionGraphNode>(
     downstreamOfAny,
     downstreamImpact,
     provisionalUpstreamOf,
+    upstreamSourcesOf,
   }
 }
 

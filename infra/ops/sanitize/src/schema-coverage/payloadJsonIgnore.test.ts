@@ -68,7 +68,7 @@ describe('scheduled_work_item.payload_json is ignored as a whole column (QVR-216
     expect(children).toEqual([])
     // The current bytes are the unsigned version 22 draft (QVR-221 Suno intake import tables on
     // top of version 21). Mark signs it; until then a prod-clone pack is refused. The
-    // signed version 14 and 15 rows bind to earlier map bytes.
+    // signed version 14, 15, and 21 rows bind to earlier map bytes.
     expect(() => assertDetermined(loaded.mapSha256, 22, determinationPath, 'prod-clone')).toThrow(
       /not signed/,
     )

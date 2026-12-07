@@ -1,4 +1,9 @@
-import { CDR_IMPORT_MECHANISM_BY_KEY, requireNoahEsEhrSystem } from '@quiver/types'
+import {
+  CDR_IMPORT_MECHANISM_BY_KEY,
+  requireNoahEsEhrSystem,
+  type NoahEsKnownActivityFailure,
+  type NoahEsOperatorStatus,
+} from '@quiver/types'
 import { In, type DataSource } from 'typeorm'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 import { NoahEsConnection } from '../../entities/NoahEsConnection'
@@ -19,7 +24,9 @@ import {
 } from '../cdr/orgIngestLease'
 import type { NoahEsEventFetchResult } from './NoahEsApiClient'
 import type { NoahEsHarvestService } from './NoahEsHarvestService'
+import { readNoahEsActionDataType } from './noahEsActionLocator'
 import { writeNoahEsAction } from './noahEsActionWrite'
+import type { NoahEsAuditFn } from './noahEsConnectionService'
 import {
   NOAH_ES_EVENT_ATTEMPT_CAP,
   NOAH_ES_EVENT_DRAIN_MAX_BATCHES,
@@ -52,6 +59,10 @@ import {
   type NoahEsActionPatientResult,
 } from './noahEsEventPatientLookup'
 import { noahEsActionWriteAudit } from './noahEsPatientAudit'
+import {
+  NOAH_ES_EVENT_AUDIT_FAILED_PHRASE,
+  appendNoahEsAuditFailOpen,
+} from './noahEsAuditFailureLog'
 import { emptyNoahEsHarvestCounts } from './noahEsHarvestLoop'
 import { readNoahEsChartDemographics } from './noahEsPatientDemographics'
 import { readNoahEsPatientGuid } from './noahEsPatientRead'
@@ -70,10 +81,53 @@ export type NoahEsEventReadClient = {
   getCurrentDataAccess?: never
 }
 
+const CONNECTED_STATUSES = new Set<NoahEsOperatorStatus>(['connected_full', 'connected_partial'])
+
+export type NoahEsEventGrantSnapshot = {
+  connected: boolean
+  operatorStatus?: NoahEsOperatorStatus
+  grantedDataTypeCodes?: readonly number[]
+}
+
 export type NoahEsEventGrantPort = {
-  readGrantForHarvest(orgSlug: string): Promise<unknown>
+  readGrantForHarvest(
+    orgSlug: string,
+    trigger?: string,
+  ): Promise<NoahEsEventGrantSnapshot | unknown>
+  readSavedGrant(orgSlug: string): Promise<NoahEsEventGrantSnapshot>
 } & {
   refresh?: never
+}
+
+/**
+ * Audit callback for system-initiated grant refreshes (`actorUserId: null` with trigger recorded).
+ */
+export function createNoahEsSystemGrantAudit(
+  dataSource: DataSource,
+  defaultTrigger: string,
+): NoahEsAuditFn {
+  return async (event) => {
+    try {
+      await appendAuditEvent(dataSource, {
+        action: event.action,
+        actorUserId: null,
+        actorOrgId: event.actorOrgId,
+        effectiveOrgId: event.actorOrgId,
+        resourceType: event.resourceType,
+        resourceId: event.resourceId,
+        details: {
+          requestSlug: event.requestSlug,
+          outcome: event.outcome,
+          trigger: event.trigger ?? defaultTrigger,
+        },
+        ipAddress: '127.0.0.1',
+        requestPath: '/internal/noah-es-event-drain',
+        requestMethod: 'POST',
+      })
+    } catch (err) {
+      console.error('NOAH ES grant refresh audit failed', err instanceof Error ? err.name : 'error')
+    }
+  }
 }
 
 export type NoahEsEventHarvestPort = Pick<
@@ -115,6 +169,10 @@ export async function runNoahEsEventPass(deps: {
   if (connection == null || connection.tenantId == null || connection.apiBaseUrl == null) {
     return { outcome: 'not_connected', counts: {} }
   }
+  if (!CONNECTED_STATUSES.has(connection.operatorStatus)) {
+    await ignorePendingEventsForDisconnected(deps.dataSource, connection.id, now())
+    return { outcome: 'not_connected', counts: {} }
+  }
   const org = await deps.dataSource.getRepository(Org).findOne({ where: { id: connection.orgId } })
   if (org == null) return { outcome: 'not_connected', counts: {} }
 
@@ -145,6 +203,7 @@ export async function runNoahEsEventPass(deps: {
   const owner: Owner = { holder: deps.holder, runId: run.id }
   const counts: Record<string, number> = {}
   const tally: { current: NoahEsBreakerTally } = { current: emptyNoahEsBreakerTally() }
+  const forbiddenGrantState: ForbiddenGrantState = { checked: false, snapshot: null }
   let outcome: 'succeeded' | 'partial' | 'interrupted' | 'failed' | 'forbidden_breaker' =
     'succeeded'
   const renewTimer = setInterval(() => {
@@ -185,7 +244,13 @@ export async function runNoahEsEventPass(deps: {
         events: claimed,
         counts,
         tally,
+        forbiddenGrantState,
       })
+      if (stop === 'not_connected') {
+        await ignoreOwnedAndPendingForDisconnected(deps.dataSource, connection.id, owner, now())
+        outcome = 'succeeded'
+        break
+      }
       if (stop === 'forbidden_breaker') {
         outcome = 'forbidden_breaker'
         break
@@ -250,6 +315,11 @@ async function renewOwned(
     .update({ id: owner.runId }, { updatedAt: now })
 }
 
+type ForbiddenGrantState = {
+  checked: boolean
+  snapshot: NoahEsEventGrantSnapshot | null
+}
+
 async function handleBatch(
   deps: {
     dataSource: DataSource
@@ -266,8 +336,9 @@ async function handleBatch(
     events: NoahEsEvent[]
     counts: Record<string, number>
     tally: { current: NoahEsBreakerTally }
+    forbiddenGrantState: ForbiddenGrantState
   },
-): Promise<'continue' | 'token_rejected' | 'interrupted' | 'forbidden_breaker'> {
+): Promise<'continue' | 'token_rejected' | 'interrupted' | 'forbidden_breaker' | 'not_connected'> {
   const now = deps.now?.() ?? new Date()
   const ready: Array<{ event: NoahEsEvent; fetchUrl: string; kind: 'patient' | 'action' }> = []
   for (const event of input.events) {
@@ -279,11 +350,10 @@ async function handleBatch(
       continue
     }
     if (event.tenantId == null || input.connection.tenantId == null) {
-      await finishOwned(
+      await finishOwnedFailed(
         deps.dataSource,
         event,
         input.owner,
-        'failed',
         'tenant_mismatch',
         'tenant_mismatch',
         now,
@@ -292,11 +362,10 @@ async function handleBatch(
       continue
     }
     if (event.tenantId.toLowerCase() !== input.connection.tenantId.toLowerCase()) {
-      await finishOwned(
+      await finishOwnedFailed(
         deps.dataSource,
         event,
         input.owner,
-        'failed',
         'tenant_mismatch',
         'tenant_mismatch',
         now,
@@ -330,17 +399,23 @@ async function handleBatch(
                   connectionId: input.connection.id,
                   event,
                 })
-      const failed = outcome === 'merge_parties_missing'
-      await finishOwned(
-        deps.dataSource,
-        event,
-        input.owner,
-        failed ? 'failed' : outcome === 'field_requirements_logged' ? 'ignored' : 'succeeded',
-        outcome,
-        null,
-        now,
-      )
-      bump(input.counts, failed ? 'failed' : 'succeeded')
+      if (outcome === 'merge_parties_missing') {
+        await finishOwnedFailed(
+          deps.dataSource,
+          event,
+          input.owner,
+          'merge_parties_missing',
+          null,
+          now,
+        )
+        bump(input.counts, 'failed')
+      } else if (outcome === 'field_requirements_logged') {
+        await finishOwned(deps.dataSource, event, input.owner, 'ignored', outcome, null, now)
+        bump(input.counts, 'succeeded')
+      } else {
+        await finishOwned(deps.dataSource, event, input.owner, 'succeeded', outcome, null, now)
+        bump(input.counts, 'succeeded')
+      }
       continue
     }
     if (kind !== 'patient' && kind !== 'action' && kind !== 'permissions') {
@@ -355,13 +430,17 @@ async function handleBatch(
     }
     if (kind === 'permissions') {
       try {
-        await deps.connections.readGrantForHarvest(input.org.slug)
+        const refreshed = await deps.connections.readGrantForHarvest(
+          input.org.slug,
+          'permissions_notice',
+        )
         await audit(
           deps.dataSource,
           input.connection.id,
           input.org.id,
           'noah_es.event.grant_refresh',
           'grant_refresh',
+          event.id,
         )
         await finishOwned(
           deps.dataSource,
@@ -373,6 +452,13 @@ async function handleBatch(
           now,
         )
         bump(input.counts, 'succeeded')
+        input.forbiddenGrantState.checked = false
+        input.forbiddenGrantState.snapshot = null
+        const afterGrant =
+          extractGrantSnapshot(refreshed) ?? (await deps.connections.readSavedGrant(input.org.slug))
+        if (!afterGrant.connected) {
+          return 'not_connected'
+        }
       } catch {
         bump(
           input.counts,
@@ -386,11 +472,10 @@ async function handleBatch(
       input.connection.apiBaseUrl == null ||
       input.connection.tenantId == null
     ) {
-      await finishOwned(
+      await finishOwnedFailed(
         deps.dataSource,
         event,
         input.owner,
-        'failed',
         'href_rejected',
         'href_rejected',
         now,
@@ -404,11 +489,10 @@ async function handleBatch(
       input.connection.tenantId,
     )
     if (allowed == null) {
-      await finishOwned(
+      await finishOwnedFailed(
         deps.dataSource,
         event,
         input.owner,
-        'failed',
         'href_rejected',
         'href_rejected',
         now,
@@ -417,11 +501,10 @@ async function handleBatch(
       continue
     }
     if (kind === 'action' && noahEsActionSessionFromHref(event.href) == null) {
-      await finishOwned(
+      await finishOwnedFailed(
         deps.dataSource,
         event,
         input.owner,
-        'failed',
         'session_missing',
         'session_missing',
         now,
@@ -432,11 +515,10 @@ async function handleBatch(
     const fetchUrl =
       kind === 'action' ? noahEsActionFetchUrl(allowed.toString()) : allowed.toString()
     if (fetchUrl == null) {
-      await finishOwned(
+      await finishOwnedFailed(
         deps.dataSource,
         event,
         input.owner,
-        'failed',
         'href_rejected',
         'href_rejected',
         now,
@@ -455,6 +537,8 @@ async function handleBatch(
   }
   for (const [fetchUrl, group] of groups) {
     if (!isAcceptingNewIngest()) return 'interrupted'
+    const currentGrant = await deps.connections.readSavedGrant(input.org.slug)
+    if (!currentGrant.connected) return 'not_connected'
     await renewOwned(deps, input.org.id, input.owner, now)
     const fetched = await deps.api.fetchEventResource(fetchUrl)
     await renewOwned(deps, input.org.id, input.owner, deps.now?.() ?? new Date())
@@ -462,7 +546,12 @@ async function handleBatch(
     for (const row of group) {
       const code = await applyFetch(deps, input, row, fetched)
       if (code === 'token_rejected') return 'token_rejected'
+      if (code === 'not_connected') {
+        bump(input.counts, 'ignored')
+        return 'not_connected'
+      }
       bump(input.counts, code === 'forbidden' ? 'failed' : code)
+      if (code === 'ignored') continue
       input.tally.current = noteNoahEsEventFetch(
         input.tally.current,
         code === 'forbidden' ? 'forbidden' : 'other',
@@ -487,6 +576,7 @@ async function applyFetch(
     dataSource: DataSource
     api: NoahEsEventReadClient
     harvest: NoahEsEventHarvestPort
+    connections: NoahEsEventGrantPort
     now?: () => Date
   },
   input: {
@@ -494,22 +584,14 @@ async function applyFetch(
     connection: NoahEsConnection
     run: CdrIngestionRun
     owner: Owner
+    forbiddenGrantState: ForbiddenGrantState
   },
   row: { event: NoahEsEvent; kind: 'patient' | 'action' },
   fetched: NoahEsEventFetchResult,
 ): Promise<string> {
   const now = deps.now?.() ?? new Date()
   if (fetched.kind === 'forbidden') {
-    await finishOwned(
-      deps.dataSource,
-      row.event,
-      input.owner,
-      'failed',
-      'forbidden',
-      'forbidden',
-      now,
-    )
-    return 'forbidden'
+    return handleForbiddenFetch(deps, input, row, now)
   }
   if (fetched.kind === 'retryable') {
     return retryOwned(
@@ -522,45 +604,69 @@ async function applyFetch(
     )
   }
   if (fetched.kind === 'rejected' || fetched.kind === 'token_rejected') {
-    await finishOwned(
+    await finishOwnedFailed(
       deps.dataSource,
       row.event,
       input.owner,
-      'failed',
       'fetch_rejected',
       'fetch_rejected',
       now,
     )
     return 'failed'
   }
-  await audit(deps.dataSource, input.connection.id, input.org.id, 'noah_es.event.fetch', row.kind)
+  await audit(
+    deps.dataSource,
+    input.connection.id,
+    input.org.id,
+    'noah_es.event.fetch',
+    row.kind,
+    row.event.id,
+  )
   if (row.kind === 'patient') {
     const outcome = await projectPatient(deps, input.org, input.run, fetched.body)
     if (outcome === 'failed') {
       return retryOwned(deps.dataSource, row.event, input.owner, 'project_failed', null, now)
     }
-    if (outcome === 'guid_missing' || outcome === 'guid_reuse' || outcome === 'chart_refused') {
-      await finishOwned(
+    if (outcome === 'guid_reuse') {
+      await finishOwned(deps.dataSource, row.event, input.owner, 'succeeded', outcome, null, now)
+      return 'succeeded'
+    }
+    if (outcome === 'guid_missing' || outcome === 'chart_refused') {
+      await finishOwnedFailed(deps.dataSource, row.event, input.owner, outcome, outcome, now)
+      return 'failed'
+    }
+    if (outcome === 'ambiguous') {
+      await finishOwnedFailed(
         deps.dataSource,
         row.event,
         input.owner,
-        outcome === 'guid_reuse' ? 'succeeded' : 'failed',
-        outcome,
-        outcome === 'guid_reuse' ? null : outcome,
+        'ambiguous',
+        'ambiguous',
         now,
       )
-      return outcome === 'guid_reuse' ? 'succeeded' : 'failed'
+      return 'ambiguous'
     }
+    await finishOwned(deps.dataSource, row.event, input.owner, 'succeeded', outcome, null, now)
+    return outcome
+  }
+  const savedGrant = await deps.connections.readSavedGrant(input.org.slug)
+  if (!savedGrant.connected) {
     await finishOwned(
       deps.dataSource,
       row.event,
       input.owner,
-      outcome === 'ambiguous' ? 'failed' : 'succeeded',
-      outcome,
-      outcome === 'ambiguous' ? 'ambiguous' : null,
+      'ignored',
+      'practice_not_connected',
+      null,
       now,
     )
-    return outcome
+    return 'not_connected'
+  }
+  const actionDataType = readNoahEsActionDataType(fetched.body)
+  const grantedCodes = savedGrant.grantedDataTypeCodes ?? []
+  if (actionDataType == null || !grantedCodes.includes(actionDataType)) {
+    await finishOwned(deps.dataSource, row.event, input.owner, 'ignored', 'not_granted', null, now)
+    return 'ignored'
   }
   const session = noahEsActionSessionFromHref(row.event.href ?? '')
   const resolved = await findPatient(deps.dataSource, input.org.id, session?.patientId ?? null)
@@ -582,11 +688,10 @@ async function applyFetch(
             input.connection.tenantId,
           )
     if (allowedChart == null) {
-      await finishOwned(
+      await finishOwnedFailed(
         deps.dataSource,
         row.event,
         input.owner,
-        'failed',
         'patient_missing',
         'patient_missing',
         now,
@@ -606,23 +711,13 @@ async function applyFetch(
       )
     }
     if (chart.kind === 'forbidden') {
-      await finishOwned(
-        deps.dataSource,
-        row.event,
-        input.owner,
-        'failed',
-        'forbidden',
-        'forbidden',
-        now,
-      )
-      return 'forbidden'
+      return handleForbiddenFetch(deps, input, row, now)
     }
     if (chart.kind !== 'ok') {
-      await finishOwned(
+      await finishOwnedFailed(
         deps.dataSource,
         row.event,
         input.owner,
-        'failed',
         'patient_missing',
         'patient_missing',
         now,
@@ -635,6 +730,7 @@ async function applyFetch(
       input.org.id,
       'noah_es.event.fetch',
       'patient',
+      row.event.id,
     )
     const projected = await projectPatient(deps, input.org, input.run, chart.body)
     if (projected === 'failed') {
@@ -645,15 +741,7 @@ async function applyFetch(
       projected === 'ambiguous' ||
       projected === 'chart_refused'
     ) {
-      await finishOwned(
-        deps.dataSource,
-        row.event,
-        input.owner,
-        'failed',
-        projected,
-        projected,
-        now,
-      )
+      await finishOwnedFailed(deps.dataSource, row.event, input.owner, projected, projected, now)
       return 'failed'
     }
     const guid = readNoahEsPatientGuid(chart.body)
@@ -676,11 +764,10 @@ async function applyFetch(
     }
   }
   if (patient == null) {
-    await finishOwned(
+    await finishOwnedFailed(
       deps.dataSource,
       row.event,
       input.owner,
-      'failed',
       'patient_missing',
       'patient_missing',
       now,
@@ -701,20 +788,131 @@ async function applyFetch(
   if (written === 'failed') {
     return retryOwned(deps.dataSource, row.event, input.owner, 'project_failed', null, now)
   }
-  try {
-    await appendAuditEvent(
-      deps.dataSource,
-      noahEsActionWriteAudit({
-        orgId: input.org.id,
-        patientId: patient.id,
-        eventId: row.event.id,
-      }),
-    )
-  } catch (err) {
-    console.error('NOAH ES event audit failed', err instanceof Error ? err.name : 'error')
-  }
+  await appendNoahEsAuditFailOpen(deps.dataSource, {
+    phrase: NOAH_ES_EVENT_AUDIT_FAILED_PHRASE,
+    event: noahEsActionWriteAudit({
+      orgId: input.org.id,
+      patientId: patient.id,
+      eventId: row.event.id,
+    }),
+    outcome: written,
+    noahEsEventId: row.event.id,
+  })
   await finishOwned(deps.dataSource, row.event, input.owner, 'succeeded', written, null, now)
   return written
+}
+
+function extractGrantSnapshot(value: unknown): NoahEsEventGrantSnapshot | null {
+  if (value == null || typeof value !== 'object' || Array.isArray(value)) return null
+  const record = value as Record<string, unknown>
+  if (typeof record.connected !== 'boolean') return null
+  const status =
+    typeof record.operatorStatus === 'string'
+      ? (record.operatorStatus as NoahEsOperatorStatus)
+      : undefined
+  const granted = Array.isArray(record.grantedDataTypeCodes)
+    ? record.grantedDataTypeCodes.filter((code): code is number => typeof code === 'number')
+    : undefined
+  return {
+    connected: record.connected,
+    ...(status != null ? { operatorStatus: status } : {}),
+    ...(granted != null ? { grantedDataTypeCodes: granted } : {}),
+  }
+}
+
+async function handleForbiddenFetch(
+  deps: {
+    dataSource: DataSource
+    connections: NoahEsEventGrantPort
+  },
+  input: {
+    org: Org
+    owner: Owner
+    forbiddenGrantState: ForbiddenGrantState
+  },
+  row: { event: NoahEsEvent; kind: 'patient' | 'action' },
+  now: Date,
+): Promise<'not_connected' | 'ignored' | 'forbidden'> {
+  if (!input.forbiddenGrantState.checked) {
+    input.forbiddenGrantState.checked = true
+    try {
+      const refreshed = await deps.connections.readGrantForHarvest(
+        input.org.slug,
+        'event_drain_forbidden',
+      )
+      input.forbiddenGrantState.snapshot =
+        extractGrantSnapshot(refreshed) ?? (await deps.connections.readSavedGrant(input.org.slug))
+    } catch {
+      // Transport or credentials failure: fail closed and keep saved status unchanged.
+      input.forbiddenGrantState.snapshot = null
+    }
+  }
+  const snap = input.forbiddenGrantState.snapshot
+  if (snap != null && !snap.connected) {
+    await finishOwned(
+      deps.dataSource,
+      row.event,
+      input.owner,
+      'ignored',
+      'practice_not_connected',
+      null,
+      now,
+    )
+    return 'not_connected'
+  }
+  if (snap != null && snap.operatorStatus === 'connected_partial') {
+    await finishOwned(deps.dataSource, row.event, input.owner, 'ignored', 'not_granted', null, now)
+    return 'ignored'
+  }
+  await finishOwnedFailed(deps.dataSource, row.event, input.owner, 'forbidden', 'forbidden', now)
+  return 'forbidden'
+}
+
+async function ignorePendingEventsForDisconnected(
+  dataSource: DataSource,
+  connectionId: number,
+  now: Date,
+): Promise<void> {
+  await dataSource.query(
+    `UPDATE noah_es_event
+      SET status = 'ignored',
+          outcome = 'practice_not_connected',
+          last_error = NULL,
+          finished_at = ?,
+          heartbeat_at = ?,
+          claimed_by = NULL,
+          run_id = NULL
+      WHERE connection_id = ?
+        AND (
+          status = 'pending'
+          OR (status = 'running' AND claimed_by IS NOT NULL AND run_id IS NOT NULL)
+        )`,
+    [now, now, connectionId],
+  )
+}
+
+async function ignoreOwnedAndPendingForDisconnected(
+  dataSource: DataSource,
+  connectionId: number,
+  owner: Owner,
+  now: Date,
+): Promise<void> {
+  await dataSource.query(
+    `UPDATE noah_es_event
+      SET status = 'ignored',
+          outcome = 'practice_not_connected',
+          last_error = NULL,
+          finished_at = ?,
+          heartbeat_at = ?,
+          claimed_by = NULL,
+          run_id = NULL
+      WHERE connection_id = ?
+        AND (
+          status = 'pending'
+          OR (status = 'running' AND claimed_by = ? AND run_id = ?)
+        )`,
+    [now, now, connectionId, owner.holder, owner.runId],
+  )
 }
 
 function bump(counts: Record<string, number>, key: string): void {
@@ -797,7 +995,7 @@ async function finishPatientRetired(
   owner: Owner,
   now: Date,
 ): Promise<'failed'> {
-  await finishOwned(dataSource, event, owner, 'failed', 'patient_retired', 'patient_retired', now)
+  await finishOwnedFailed(dataSource, event, owner, 'patient_retired', 'patient_retired', now)
   return 'failed'
 }
 
@@ -811,7 +1009,7 @@ async function retryOwned(
 ): Promise<string> {
   const attempt = event.attempt + 1
   if (attempt >= NOAH_ES_EVENT_ATTEMPT_CAP) {
-    await finishOwned(dataSource, event, owner, 'failed', 'attempt_cap', 'attempt_cap', now)
+    await finishOwnedFailed(dataSource, event, owner, 'attempt_cap', 'attempt_cap', now)
     return 'failed'
   }
   const delay = Math.min(retryAfterMs ?? 1_000, NOAH_ES_RETRY_AFTER_CAP_MS)
@@ -825,7 +1023,30 @@ async function retryOwned(
   return 'retryable'
 }
 
+async function finishOwnedFailed(
+  dataSource: DataSource,
+  event: NoahEsEvent,
+  owner: Owner,
+  outcome: NoahEsKnownActivityFailure,
+  lastError: string | null,
+  now: Date,
+): Promise<void> {
+  await updateFinishedEvent(dataSource, event, owner, 'failed', outcome, lastError, now)
+}
+
 async function finishOwned(
+  dataSource: DataSource,
+  event: NoahEsEvent,
+  owner: Owner,
+  status: 'succeeded' | 'ignored',
+  outcome: string,
+  lastError: string | null,
+  now: Date,
+): Promise<void> {
+  await updateFinishedEvent(dataSource, event, owner, status, outcome, lastError, now)
+}
+
+async function updateFinishedEvent(
   dataSource: DataSource,
   event: NoahEsEvent,
   owner: Owner,
@@ -847,11 +1068,13 @@ async function audit(
   dataSource: DataSource,
   connectionId: number,
   orgId: number,
-  action: string,
+  action: 'noah_es.event.fetch' | 'noah_es.event.grant_refresh',
   outcome: string,
+  eventId: string,
 ): Promise<void> {
-  try {
-    await appendAuditEvent(dataSource, {
+  await appendNoahEsAuditFailOpen(dataSource, {
+    phrase: NOAH_ES_EVENT_AUDIT_FAILED_PHRASE,
+    event: {
       action,
       actorUserId: null,
       actorOrgId: orgId,
@@ -862,10 +1085,10 @@ async function audit(
       ipAddress: '127.0.0.1',
       requestPath: '/internal/noah-es-event-drain',
       requestMethod: 'POST',
-    })
-  } catch (err) {
-    console.error('NOAH ES event audit failed', err instanceof Error ? err.name : 'error')
-  }
+    },
+    outcome,
+    noahEsEventId: eventId,
+  })
 }
 
 async function countPending(

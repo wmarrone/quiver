@@ -2,23 +2,33 @@ import express, { type Express } from 'express'
 import request from 'supertest'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
-  NETWORK_ASSIGNED_FEATURE_KEYS,
   ORG_TYPE_BY_KEY,
   RELATIONSHIP_CONTEXT_BY_KEY,
   generateSlug,
   type FeatureKey,
 } from '@quiver/types'
 
-const TEST_NETWORK_ASSIGNED = new Set<FeatureKey>([
-  ...NETWORK_ASSIGNED_FEATURE_KEYS,
-  'marketing.support_lists',
-  'financial.dashboard.portfolio',
-])
+import type * as NetworkAssignedCatalogModule from '../../services/featureAccess/networkAssignedCatalog'
 
-vi.mock('../../services/featureAccess/networkAssignedCatalog', () => ({
-  isNetworkAssignedCatalogFeature: (key: FeatureKey) => TEST_NETWORK_ASSIGNED.has(key),
-  getNetworkAssignedCatalogFeatureKeys: () => [...TEST_NETWORK_ASSIGNED],
-}))
+vi.mock('../../services/featureAccess/networkAssignedCatalog', async () => {
+  const actual = await vi.importActual<typeof NetworkAssignedCatalogModule>(
+    '../../services/featureAccess/networkAssignedCatalog',
+  )
+  return {
+    ...actual,
+    personAssignmentDecision: (key: FeatureKey, orgType: number, isPracticeGroup: boolean) => {
+      if (key === 'marketing.support_lists') {
+        const required = orgType === 1 && isPracticeGroup !== true
+        return {
+          applies: true,
+          required,
+          scope: required ? 'practice-list' : 'whole-organization',
+        } as const
+      }
+      return actual.personAssignmentDecision(key, orgType, isPracticeGroup)
+    },
+  }
+})
 
 import { AppDataSource } from '../../db/data-source'
 import { Location } from '../../entities/Location'

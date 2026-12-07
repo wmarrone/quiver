@@ -4,10 +4,10 @@ import type { MigrationInterface, QueryRunner } from 'typeorm'
  * Expand-only schema for QVR-221 (Suno intake form import, versioning,
  * drift detection, per-submission unmatched queue, and dedicated visit-day lease).
  *
- * Timestamp 1745645100150 sits strictly after master (148) and QVR-45 (149).
+ * Timestamp 1745645100151 sits strictly after master (149) and QVR-45 (150).
  */
-export class AddCdrIntakeImportTables1745645100150 implements MigrationInterface {
-  name = 'AddCdrIntakeImportTables1745645100150'
+export class AddCdrIntakeImportTables1745645100151 implements MigrationInterface {
+  name = 'AddCdrIntakeImportTables1745645100151'
 
   private async tableExists(queryRunner: QueryRunner, tableName: string): Promise<boolean> {
     const existing = (await queryRunner.query(

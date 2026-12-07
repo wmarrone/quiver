@@ -22,6 +22,7 @@ import { normalizeEvent } from '../NoahEsWebhookService'
 import * as patientLookup from '../noahEsEventPatientLookup'
 import { emptyNoahEsHarvestCounts } from '../noahEsHarvestLoop'
 import * as actionWrite from '../noahEsActionWrite'
+import * as actionDeleted from '../noahEsActionDeleted'
 import * as actionProject from '../../../cdr/adapters/noahEs/noahEsActionProject'
 
 vi.mock('../../cdr/orgIngestLease', async () => {
@@ -140,8 +141,20 @@ function harness(events: NoahEsEvent[], options?: { patient?: CdrPatient | null 
     transaction: async (fn) => fn(dataSource),
     manager: { query: async () => [] },
   }
-  const fetchEventResource = vi.fn(async () => ({ kind: 'ok' as const, body: { actionId: 'a1' } }))
-  const readGrantForHarvest = vi.fn(async () => undefined)
+  const fetchEventResource = vi.fn(async () => ({
+    kind: 'ok' as const,
+    body: { actionId: 'a1', dataTypeCode: 1 },
+  }))
+  const readGrantForHarvest = vi.fn(async () => ({
+    connected: true,
+    operatorStatus: 'connected_full' as const,
+    grantedDataTypeCodes: [1],
+  }))
+  const readSavedGrant = vi.fn(async () => ({
+    connected: true,
+    operatorStatus: 'connected_full' as const,
+    grantedDataTypeCodes: [1],
+  }))
   const openPatient = vi.fn(async () => {
     throw new Error('patient probe')
   })
@@ -149,13 +162,14 @@ function harness(events: NoahEsEvent[], options?: { patient?: CdrPatient | null 
   const runCollapse = vi.fn(async () => 'succeeded' as const)
   const api = { fetchEventResource } as NoahEsEventReadClient
   const harvest = { persistPatient, runCollapse } as NoahEsEventHarvestPort
-  const connections = { readGrantForHarvest, openPatient }
+  const connections = { readGrantForHarvest, readSavedGrant, openPatient }
   return {
     dataSource,
     updates,
     sql,
     fetchEventResource,
     readGrantForHarvest,
+    readSavedGrant,
     openPatient,
     persistPatient,
     runCollapse,
@@ -245,7 +259,7 @@ describe('NOAH ES event drain', () => {
       event({ eventType: 'AppPermissionsUpdated', href: null, resourceId: null }),
     ])
     await pass.run()
-    expect(pass.readGrantForHarvest).toHaveBeenCalledWith('practice')
+    expect(pass.readGrantForHarvest).toHaveBeenCalledWith('practice', 'permissions_notice')
     expect(pass.openPatient).not.toHaveBeenCalled()
     expect(pass.fetchEventResource).not.toHaveBeenCalled()
     expect(appendAuditEvent).toHaveBeenCalledWith(
@@ -377,7 +391,18 @@ describe('NOAH ES event drain', () => {
       },
     )
     const connections = new Proxy(
-      { readGrantForHarvest: vi.fn(async () => undefined) },
+      {
+        readGrantForHarvest: vi.fn(async () => ({
+          connected: true,
+          operatorStatus: 'connected_full' as const,
+          grantedDataTypeCodes: [1],
+        })),
+        readSavedGrant: vi.fn(async () => ({
+          connected: true,
+          operatorStatus: 'connected_full' as const,
+          grantedDataTypeCodes: [1],
+        })),
+      },
       {
         get: (target, prop, receiver) =>
           prop in target ? Reflect.get(target, prop, receiver) : deny,
@@ -519,7 +544,10 @@ describe('NOAH ES event drain', () => {
       settings: { ...settings, collapseThreshold: 1 },
       api: { fetchEventResource: pass.fetchEventResource },
       harvest: { persistPatient: pass.persistPatient, runCollapse: pass.runCollapse } as never,
-      connections: { readGrantForHarvest: pass.readGrantForHarvest } as never,
+      connections: {
+        readGrantForHarvest: pass.readGrantForHarvest,
+        readSavedGrant: pass.readSavedGrant,
+      } as never,
     })
     const marked = pass.sql.find((call) => call.text.includes("status = 'collapsed'"))
     expect(marked?.text).toContain("status = 'pending'")
@@ -553,7 +581,7 @@ describe('NOAH ES event drain', () => {
   it('retries an action for an unknown patient when the chart fetch is retryable', async () => {
     const pass = harness([event()], { patient: null })
     pass.fetchEventResource
-      .mockResolvedValueOnce({ kind: 'ok', body: { actionId: 'a1' } } as never)
+      .mockResolvedValueOnce({ kind: 'ok', body: { actionId: 'a1', dataTypeCode: 1 } } as never)
       .mockResolvedValueOnce({ kind: 'retryable', retryAfterMs: 2_000 } as never)
     await pass.run()
     expect(pass.updates).toContainEqual(
@@ -568,7 +596,7 @@ describe('NOAH ES event drain', () => {
     const guid = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
     const pass = harness([event()], { patient: null })
     pass.fetchEventResource
-      .mockResolvedValueOnce({ kind: 'ok', body: { actionId: 'a1' } } as never)
+      .mockResolvedValueOnce({ kind: 'ok', body: { actionId: 'a1', dataTypeCode: 1 } } as never)
       .mockResolvedValueOnce({
         kind: 'ok',
         body: { patientId: guid, lastName: 'Lovelace' },
@@ -587,7 +615,7 @@ describe('NOAH ES event drain', () => {
     const guid = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
     const pass = harness([event()], { patient: null })
     pass.fetchEventResource
-      .mockResolvedValueOnce({ kind: 'ok', body: { actionId: 'a1' } } as never)
+      .mockResolvedValueOnce({ kind: 'ok', body: { actionId: 'a1', dataTypeCode: 1 } } as never)
       .mockResolvedValueOnce({ kind: 'ok', body: { patientId: guid } } as never)
     pass.persistPatient.mockResolvedValue({ kind: 'refused' } as never)
     await pass.run()
@@ -623,11 +651,53 @@ describe('NOAH ES event drain', () => {
       expect(pass.updates).toContainEqual(
         expect.objectContaining({ status: 'succeeded', outcome: 'capture_only', lastError: null }),
       )
-      expect(
-        error.mock.calls.some((call) => String(call[0]).includes('NOAH ES event audit failed')),
-      ).toBe(true)
+      const auditFailureCall = error.mock.calls.find(
+        (call) => call[0] === 'NOAH ES event audit failed',
+      )
+      expect(auditFailureCall).toBeDefined()
+      const parsedFailure = JSON.parse(String(auditFailureCall?.[1])) as Record<string, unknown>
+      expect(parsedFailure).toEqual({
+        action: 'noah_es.action.write',
+        resourceType: 'cdr_patient',
+        resourceId: 1,
+        actorOrgId: 4,
+        outcome: 'capture_only',
+        noahEsEventId: '1',
+        requestId: expect.stringMatching(/^[0-9a-f]{16}$/),
+        errorName: 'Error',
+      })
     } finally {
       write.mockRestore()
+      vi.mocked(appendAuditEvent).mockReset()
+      vi.mocked(appendAuditEvent).mockResolvedValue(undefined)
+      error.mockRestore()
+    }
+  })
+
+  it('logs the structured failure record when a connection fetch audit throws', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.mocked(appendAuditEvent).mockImplementation(async (_dataSource, event) => {
+      if (event.action === 'noah_es.event.fetch') throw new RangeError('db timeout')
+    })
+    try {
+      const pass = harness([event()])
+      await pass.run()
+      const auditFailureCall = error.mock.calls.find(
+        (call) => call[0] === 'NOAH ES event audit failed',
+      )
+      expect(auditFailureCall).toBeDefined()
+      const parsedFailure = JSON.parse(String(auditFailureCall?.[1])) as Record<string, unknown>
+      expect(parsedFailure).toEqual({
+        action: 'noah_es.event.fetch',
+        resourceType: 'noah_es_connection',
+        resourceId: 7,
+        actorOrgId: 4,
+        outcome: 'action',
+        noahEsEventId: '1',
+        requestId: expect.stringMatching(/^[0-9a-f]{16}$/),
+        errorName: 'RangeError',
+      })
+    } finally {
       vi.mocked(appendAuditEvent).mockReset()
       vi.mocked(appendAuditEvent).mockResolvedValue(undefined)
       error.mockRestore()
@@ -642,14 +712,20 @@ describe('NOAH ES event drain', () => {
       expect.anything(),
       expect.objectContaining({
         action: 'noah_es.event.fetch',
-        details: { outcome: 'action' },
+        details: expect.objectContaining({
+          outcome: 'action',
+          requestId: expect.stringMatching(/^[0-9a-f]{16}$/),
+        }),
       }),
     )
     expect(appendAuditEvent).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
         action: 'noah_es.event.fetch',
-        details: { outcome: 'patient' },
+        details: expect.objectContaining({
+          outcome: 'patient',
+          requestId: expect.stringMatching(/^[0-9a-f]{16}$/),
+        }),
       }),
     )
   })
@@ -730,9 +806,142 @@ describe('NOAH ES event drain', () => {
     expect(pass.fetchEventResource).not.toHaveBeenCalled()
     expect(pass.updates).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ status: 'failed', outcome: 'merge_parties_missing' }),
+        expect.objectContaining({
+          status: 'failed',
+          outcome: 'merge_parties_missing',
+          lastError: null,
+        }),
       ]),
     )
     expect(pass.sql.some((row) => row.text.includes('noah_es_guid_tombstone'))).toBe(false)
+  })
+
+  it('pins all patient-path projection outcomes (guid_missing, chart_refused, guid_reuse, ambiguous, matched)', async () => {
+    const patientEvent = () =>
+      event({
+        eventType: 'PatientUpdated',
+        href: `${base}/tenant-a/api/Patients/p1`,
+        resourceId: 'p1',
+      })
+    const guid = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+
+    const missingPass = harness([patientEvent()])
+    missingPass.fetchEventResource.mockResolvedValueOnce({ kind: 'ok', body: {} } as never)
+    const missingResult = await missingPass.run()
+    expect(missingPass.updates).toContainEqual(
+      expect.objectContaining({
+        status: 'failed',
+        outcome: 'guid_missing',
+        lastError: 'guid_missing',
+      }),
+    )
+    expect(missingResult.counts.failed).toBe(1)
+
+    const refusedPass = harness([patientEvent()])
+    refusedPass.fetchEventResource.mockResolvedValueOnce({
+      kind: 'ok',
+      body: { patientId: guid },
+    } as never)
+    refusedPass.persistPatient.mockResolvedValueOnce({ kind: 'refused' } as never)
+    const refusedResult = await refusedPass.run()
+    expect(refusedPass.updates).toContainEqual(
+      expect.objectContaining({
+        status: 'failed',
+        outcome: 'chart_refused',
+        lastError: 'chart_refused',
+      }),
+    )
+    expect(refusedResult.counts.failed).toBe(1)
+
+    const reusePass = harness([patientEvent()])
+    reusePass.fetchEventResource.mockResolvedValueOnce({
+      kind: 'ok',
+      body: { patientId: guid },
+    } as never)
+    reusePass.persistPatient.mockResolvedValueOnce({ kind: 'guid_reuse' } as never)
+    const reuseResult = await reusePass.run()
+    expect(reusePass.updates).toContainEqual(
+      expect.objectContaining({
+        status: 'succeeded',
+        outcome: 'guid_reuse',
+        lastError: null,
+      }),
+    )
+    expect(reuseResult.counts.succeeded).toBe(1)
+
+    const ambiguousPass = harness([patientEvent()])
+    ambiguousPass.fetchEventResource.mockResolvedValueOnce({
+      kind: 'ok',
+      body: { patientId: guid },
+    } as never)
+    ambiguousPass.persistPatient.mockResolvedValueOnce({ kind: 'ambiguous' } as never)
+    const ambiguousResult = await ambiguousPass.run()
+    expect(ambiguousPass.updates).toContainEqual(
+      expect.objectContaining({
+        status: 'failed',
+        outcome: 'ambiguous',
+        lastError: 'ambiguous',
+      }),
+    )
+    expect(ambiguousResult.counts.ambiguous).toBe(1)
+
+    const matchedPass = harness([patientEvent()])
+    matchedPass.fetchEventResource.mockResolvedValueOnce({
+      kind: 'ok',
+      body: { patientId: guid },
+    } as never)
+    matchedPass.persistPatient.mockResolvedValueOnce({ kind: 'matched', match: 'guid' } as never)
+    const matchedResult = await matchedPass.run()
+    expect(matchedPass.updates).toContainEqual(
+      expect.objectContaining({
+        status: 'succeeded',
+        outcome: 'guid',
+        lastError: null,
+      }),
+    )
+    expect(matchedResult.counts.guid).toBe(1)
+  })
+
+  it('pins lifecycle ignored and succeeded arms alongside merge_parties_missing', async () => {
+    const ignoredPass = harness([
+      event({
+        eventType: 'PatientFieldRequirementsUpdated',
+        href: `${base}/tenant-a/api/Patients/p1`,
+        resourceId: 'p1',
+      }),
+    ])
+    const ignoredResult = await ignoredPass.run()
+    expect(ignoredPass.updates).toContainEqual(
+      expect.objectContaining({
+        status: 'ignored',
+        outcome: 'field_requirements_logged',
+        lastError: null,
+      }),
+    )
+    expect(ignoredResult.counts.succeeded).toBe(1)
+
+    const actionDeletedSpy = vi
+      .spyOn(actionDeleted, 'handleNoahEsActionDeleted')
+      .mockResolvedValueOnce('action_deleted_absent')
+    try {
+      const deletedPass = harness([
+        event({
+          eventType: 'ActionDeleted',
+          href: `${base}/tenant-a/api/Patients/p1/s1/action/a1`,
+          resourceId: 'a1',
+        }),
+      ])
+      const deletedResult = await deletedPass.run()
+      expect(deletedPass.updates).toContainEqual(
+        expect.objectContaining({
+          status: 'succeeded',
+          outcome: 'action_deleted_absent',
+          lastError: null,
+        }),
+      )
+      expect(deletedResult.counts.succeeded).toBe(1)
+    } finally {
+      actionDeletedSpy.mockRestore()
+    }
   })
 })

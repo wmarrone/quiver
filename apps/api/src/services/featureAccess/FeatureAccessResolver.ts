@@ -1,37 +1,45 @@
-import { FEATURE_KEYS, ORG_TYPE_BY_KEY, type FeatureKey } from '@quiver/types'
+import {
+  FEATURE_KEYS,
+  personAssignmentMode,
+  type FeatureKey,
+  type PersonAssignmentDecision,
+} from '@quiver/types'
 import { In, type DataSource } from 'typeorm'
 import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import type { Principal } from '../../types/principal'
-import { isNetworkAssignedCatalogFeature } from './networkAssignedCatalog'
+import { personAssignmentDecision } from './networkAssignedCatalog'
 import {
-  loadActiveFeatureAssignments,
+  loadActiveFeatureAssignmentsForPrincipal,
   resolveNetworkActivePracticeIds,
   type ActiveFeatureAssignmentEntry,
 } from './resolveAssignedPractices'
-
-const NETWORK_ORG_TYPE = ORG_TYPE_BY_KEY.get('network')!.code
 
 export type FeatureGrantEvaluation =
   | { granted: true }
   | { granted: false; reason: 'not-granted' | 'not-assigned' | 'practice-not-assigned' }
 
-export type NetworkAssignmentEvaluation =
+export type PersonAssignmentEvaluation =
   | { granted: true }
   | { granted: false; reason: 'not-assigned' | 'practice-not-assigned' }
 
+/** @deprecated Use `PersonAssignmentEvaluation`. */
+export type NetworkAssignmentEvaluation = PersonAssignmentEvaluation
+
 /**
  * Resolves enabled features for a principal from the acting user's own org checklist,
- * plus per-person Network feature assignments for `networkAssigned` catalog keys on
- * regular Networks (`orgType = network`, `orgIsPracticeGroup = false`).
+ * then the person-assignment rule from `personAssignmentFor`.
  *
- * Cross-org target rows do not constrain a visitor's org checklist, except that a
- * selected-practices assignment requires any cross-org target (`effectiveOrgId !== orgId`)
- * to belong to the assignment's active practice set. Guests do not use this class.
+ * A key whose catalog mode is `all-orgs` still needs a row when it does not apply on
+ * this hat, so a role grant alone cannot turn it on. `resolveEffectiveFeatures` reports
+ * `org-type-not-applicable` before that row is consulted.
+ *
+ * A selected-practices row on a Network or practice group must cover the cross-org
+ * target. Other hats assign the whole organization. Guests do not use this class.
+ * Assignment rows are loaded once per principal and reused by practice scope on the
+ * same request.
  */
 export class FeatureAccessResolver {
   private readonly roleCache = new Map<string, boolean>()
-  private activeAssignmentsPromise: Promise<Map<FeatureKey, ActiveFeatureAssignmentEntry>> | null =
-    null
   private activeNetworkPracticesPromise: Promise<Set<number>> | null = null
 
   constructor(
@@ -39,19 +47,22 @@ export class FeatureAccessResolver {
     private readonly principal: Principal,
   ) {}
 
-  private isRegularNetwork(): boolean {
-    return this.principal.orgType === NETWORK_ORG_TYPE && this.principal.orgIsPracticeGroup !== true
+  private decisionFor(featureKey: FeatureKey): PersonAssignmentDecision {
+    return personAssignmentDecision(
+      featureKey,
+      this.principal.orgType,
+      this.principal.orgIsPracticeGroup === true,
+    )
+  }
+
+  private needsPersonRow(featureKey: FeatureKey): boolean {
+    const decision = this.decisionFor(featureKey)
+    if (decision.required) return true
+    return personAssignmentMode(featureKey) === 'all-orgs' && !decision.applies
   }
 
   private getActiveAssignments(): Promise<Map<FeatureKey, ActiveFeatureAssignmentEntry>> {
-    if (this.activeAssignmentsPromise == null) {
-      this.activeAssignmentsPromise = loadActiveFeatureAssignments(
-        this.dataSource,
-        this.principal.userId,
-        this.principal.orgId,
-      )
-    }
-    return this.activeAssignmentsPromise
+    return loadActiveFeatureAssignmentsForPrincipal(this.dataSource, this.principal)
   }
 
   private getActiveNetworkPracticeIds(): Promise<Set<number>> {
@@ -74,7 +85,7 @@ export class FeatureAccessResolver {
     return { features }
   }
 
-  /** Checks org + role grant eligibility (the ceiling), before Network per-person assignment. */
+  /** Checks org + role grant eligibility (the ceiling), before the person-assignment row. */
   async isRoleEligible(featureKey: FeatureKey): Promise<boolean> {
     const key = `role:${featureKey}`
     const hit = this.roleCache.get(key)
@@ -87,17 +98,14 @@ export class FeatureAccessResolver {
   }
 
   /**
-   * Evaluates the regular-Network per-person assignment rule for `featureKey`.
-   * Returns `{ granted: true }` for non-regular-Network principals or non-`networkAssigned` keys.
-   * When the request is cross-org (`effectiveOrgId !== orgId` or `opts.practiceOrgId` is set)
-   * and the assignment is selected-practices (`allPractices === false`), the target org must be
-   * in the assignment's active practice set — otherwise returns `practice-not-assigned`.
+   * Person-row rule for `featureKey`. A hat that does not require a row returns granted.
+   * A selected-practices row must cover the cross-org target. A whole-organization row does not.
    */
-  async evaluateNetworkAssignment(
+  async evaluatePersonAssignment(
     featureKey: FeatureKey,
     opts?: { practiceOrgId?: number },
-  ): Promise<NetworkAssignmentEvaluation> {
-    if (!this.isRegularNetwork() || !isNetworkAssignedCatalogFeature(featureKey)) {
+  ): Promise<PersonAssignmentEvaluation> {
+    if (!this.needsPersonRow(featureKey)) {
       return { granted: true }
     }
 
@@ -107,7 +115,8 @@ export class FeatureAccessResolver {
       return { granted: false, reason: 'not-assigned' }
     }
 
-    if (entry.assignment.allPractices) {
+    const decision = this.decisionFor(featureKey)
+    if (decision.scope !== 'practice-list' || entry.assignment.allPractices) {
       return { granted: true }
     }
 
@@ -130,7 +139,15 @@ export class FeatureAccessResolver {
     return { granted: true }
   }
 
-  /** Evaluates both org+role ceiling and (when applicable) regular-Network assignment. */
+  /** @deprecated Use `evaluatePersonAssignment`. */
+  evaluateNetworkAssignment(
+    featureKey: FeatureKey,
+    opts?: { practiceOrgId?: number },
+  ): Promise<PersonAssignmentEvaluation> {
+    return this.evaluatePersonAssignment(featureKey, opts)
+  }
+
+  /** Evaluates the role ceiling and, when the catalog requires it, the person row. */
   async evaluateFeatureGrant(
     featureKey: FeatureKey,
     opts?: { practiceOrgId?: number },
@@ -139,7 +156,7 @@ export class FeatureAccessResolver {
     if (!roleOk) {
       return { granted: false, reason: 'not-granted' }
     }
-    return this.evaluateNetworkAssignment(featureKey, opts)
+    return this.evaluatePersonAssignment(featureKey, opts)
   }
 
   async isFeatureEnabled(

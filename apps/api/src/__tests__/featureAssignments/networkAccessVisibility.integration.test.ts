@@ -200,7 +200,7 @@ describeOrSkip('QVR-176 access visibility, audit diffs & assistant parity (AC9â€
       ),
     ).toMatchObject({
       granted: false,
-      plainReason: 'not granted to the role',
+      plainReason: 'role not eligible',
     })
 
     // Must-Fix #5: Canonical USER_ACCESS_READ audit (no per-person feature payload)

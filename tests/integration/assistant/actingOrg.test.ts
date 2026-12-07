@@ -11,6 +11,7 @@ import {
   ORG_TYPE_BY_KEY,
   RELATIONSHIP_CONTEXT_BY_KEY,
 } from '@quiver/types'
+import { grantEligiblePersonFeaturesForTest } from '../../../apps/api/src/__tests__/helpers/grantPersonFeatureForTest'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
 import { AssistantWriteIdempotency } from '../../../apps/api/src/entities/AssistantWriteIdempotency'
 import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
@@ -159,6 +160,7 @@ describeDb('integration: acting org on the assistant payload', () => {
       nonclinicalScope: flags.scope,
       deactivatedAt: null,
     })
+    await grantEligiblePersonFeaturesForTest(AppDataSource, userId, orgId)
   }
 
   async function mcp(who: ConnectedAssistant, name: string, args: unknown) {

@@ -295,4 +295,4 @@ A `workflow_definition` row carries `is_assignable` (`tinyint(1) NOT NULL DEFAUL
 | Arrow Care / Apex              | `apps/care`, `apps/apex`                                                                            |
 | Migration + seed               | `apps/api/src/migrations/1745645100033-QuestionnaireCoreAndTestQuestionnaire.ts`                    |
 | Launch drill-down seed         | `apps/api/src/migrations/1745645100035-LaunchDrillDownQuestionnaires.ts`                            |
-| Non-assignable column          | `apps/api/src/migrations/1745645100149-WorkflowDefinitionAssignable.ts`                             |
+| Non-assignable column          | `apps/api/src/migrations/1745645100150-WorkflowDefinitionAssignable.ts`                             |

@@ -20,7 +20,10 @@ import {
   operatingUnitInNonclinicalScope,
   sendOutOfUnitScopeNotFound,
 } from '../services/authz/resolveNonclinicalScope'
-import { resolveAssignedPractices } from '../services/featureAccess/resolveAssignedPractices'
+import {
+  resolveAssignedLocationIds,
+  resolveAssignedPractices,
+} from '../services/featureAccess/resolveAssignedPractices'
 import { loadOrgOwnerLabels } from '../services/operational/opsScopeWriteTarget'
 import {
   createVcpPlannerActualsService,
@@ -257,6 +260,17 @@ export function createVcpPlannerController(dataSource: DataSource): {
               sendOutOfUnitScopeNotFound(res, 'Location tag not found')
               return
             }
+          }
+        }
+
+        const assignedLocations = await resolveAssignedLocationIds(dataSource, p, 'vcp.planner')
+        if (assignedLocations != null) {
+          const allowed = new Set(assignedLocations)
+          locationIds =
+            locationIds == null ? assignedLocations : locationIds.filter((id) => allowed.has(id))
+          if (locationIds.length === 0) {
+            sendOutOfUnitScopeNotFound(res, 'Location not found')
+            return
           }
         }
 

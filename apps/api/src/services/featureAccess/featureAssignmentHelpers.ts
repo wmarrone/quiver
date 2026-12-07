@@ -13,8 +13,7 @@ import type { UserFeatureAssignment } from '../../entities/UserFeatureAssignment
 import { UserFeatureAssignmentPractice } from '../../entities/UserFeatureAssignmentPractice'
 import type { UserOrgMembership } from '../../entities/UserOrgMembership'
 import { resolveOpsScope, type OpsScopeOrg } from '../operational/resolveOpsScope'
-import { isRegularNetworkOrg } from './accessVisibilityScope'
-import { isNetworkAssignedCatalogFeature } from './networkAssignedCatalog'
+import { personAssignmentDecision } from './networkAssignedCatalog'
 
 export type AssignmentServiceError = {
   ok: false
@@ -61,13 +60,14 @@ export async function loadNetworkPractices(
   return scope?.practices ?? []
 }
 
-export async function loadEligibleNetworkAssignedKeysForMembership(
+export async function loadEligiblePersonAssignedKeysForMembership(
   dataSource: DataSource,
   org: Org,
   membership: UserOrgMembership,
 ): Promise<FeatureKey[]> {
-  if (!isRegularNetworkOrg(org)) return []
-  const networkAssigned = FEATURE_KEYS.filter((k) => isNetworkAssignedCatalogFeature(k))
+  const networkAssigned = FEATURE_KEYS.filter(
+    (k) => personAssignmentDecision(k, org.type, org.isPracticeGroup).required,
+  )
   if (networkAssigned.length === 0) return []
   const roleKeys = roleKeysForUser(
     org.type,
@@ -86,6 +86,10 @@ export async function loadEligibleNetworkAssignedKeysForMembership(
   const enabled = new Set(grants.map((g) => g.featureKey))
   return networkAssigned.filter((k) => enabled.has(k))
 }
+
+/** @deprecated Use `loadEligiblePersonAssignedKeysForMembership`. */
+export const loadEligibleNetworkAssignedKeysForMembership =
+  loadEligiblePersonAssignedKeysForMembership
 
 export async function formatAssignments(
   dataSource: DataSource,

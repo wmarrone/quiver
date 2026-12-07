@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { FeatureKey } from '../featureCatalog.js'
+import { SUNO_FEED_KINDS } from '../sunoFeed.js'
 import {
   kpiDirectionSchema,
   kpiHistoryClassSchema,
@@ -36,6 +37,76 @@ export type FocusSetId = (typeof FOCUS_SET_IDS)[number]
 
 export const FOCUS_SET_SIDES = ['business', 'clinical'] as const
 export type FocusSetSide = (typeof FOCUS_SET_SIDES)[number]
+
+export const SOURCE_ORIGINS = ['suno', 'noah', 'quiver-config'] as const
+export type SourceOrigin = (typeof SOURCE_ORIGINS)[number]
+
+export const SOURCE_CHANNELS = [
+  'nightly-csv',
+  'partner-api',
+  'dual',
+  'ui-report-csv',
+  'noah-clinical',
+  'quiver-native',
+] as const
+export type SourceChannel = (typeof SOURCE_CHANNELS)[number]
+
+export const VALID_SOURCE_CHANNELS_BY_ORIGIN: Readonly<
+  Record<SourceOrigin, readonly SourceChannel[]>
+> = {
+  suno: ['nightly-csv', 'partner-api', 'dual', 'ui-report-csv'],
+  noah: ['noah-clinical'],
+  'quiver-config': ['quiver-native'],
+}
+
+export const definitionSourceBindingSchema = z
+  .object({
+    origin: z.enum(SOURCE_ORIGINS),
+    channel: z.enum(SOURCE_CHANNELS),
+    area: z.string().min(1),
+    label: z.string().min(1),
+    uiContext: z.string().min(1).optional(),
+    feedKind: z.enum(SUNO_FEED_KINDS).optional(),
+    csvColumns: z.array(z.string().min(1)).optional(),
+    apiFields: z.array(z.string().min(1)).optional(),
+    note: z.string().min(1).optional(),
+  })
+  .strict()
+  .superRefine((val, ctx) => {
+    const allowedChannels = VALID_SOURCE_CHANNELS_BY_ORIGIN[val.origin]
+    if (!allowedChannels.includes(val.channel)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['channel'],
+        message: `Channel "${val.channel}" is not valid for origin "${val.origin}"`,
+      })
+    }
+    if (val.origin === 'suno' && (val.uiContext == null || val.uiContext.trim().length === 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['uiContext'],
+        message: 'Suno source bindings must include a non-empty uiContext',
+      })
+    }
+    if (val.channel === 'nightly-csv' || val.channel === 'dual') {
+      if (val.feedKind == null) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['feedKind'],
+          message: `Channel "${val.channel}" must specify feedKind`,
+        })
+      }
+      if (val.csvColumns == null || val.csvColumns.length === 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['csvColumns'],
+          message: `Channel "${val.channel}" must specify at least one csvColumns entry`,
+        })
+      }
+    }
+  })
+
+export type DefinitionSourceBinding = z.infer<typeof definitionSourceBindingSchema>
 
 /** Features that may read the definition registry. The route, the screen, and the nav share this list. */
 export const DEFINITIONS_FEATURE_KEYS = [
@@ -77,6 +148,7 @@ export const definitionListItemSchema = z
     surfaces: z.array(z.enum(DEFINITION_SURFACES)),
     helpTitle: z.string().nullable().optional(),
     helpText: z.string().nullable().optional(),
+    sources: z.array(definitionSourceBindingSchema).optional(),
     kpi: kpiDefinitionMetaSchema.optional(),
   })
   .strict()

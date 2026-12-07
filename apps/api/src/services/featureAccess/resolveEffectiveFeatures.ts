@@ -73,7 +73,7 @@ export async function resolveEffectiveFeatures(
       continue
     }
 
-    const netAssignment = await resolver.evaluateNetworkAssignment(key, {
+    const netAssignment = await resolver.evaluatePersonAssignment(key, {
       practiceOrgId: opts?.practiceOrgId,
     })
     if (!netAssignment.granted) {

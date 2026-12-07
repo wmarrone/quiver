@@ -34,6 +34,26 @@ export function renderMarkerSection(entries: readonly DefinitionEntry[]): string
   return ['## Registry entries', '', DATE_READING, '', blocks.join('\n\n'), ''].join('\n')
 }
 
+function formatSourcesLine(item: DefinitionEntry): string {
+  if (item.sources.length === 0) {
+    return item.inputs.length > 0 ? 'derived from inputs' : 'none'
+  }
+  return item.sources
+    .map((s) => {
+      const origin = s.origin === 'suno' ? 'Suno' : s.origin === 'noah' ? 'NOAH' : 'Quiver config'
+      const ref =
+        s.feedKind != null && s.csvColumns != null && s.csvColumns.length > 0
+          ? ` (${s.feedKind}: ${s.csvColumns.join(', ')})`
+          : s.csvColumns != null && s.csvColumns.length > 0
+            ? ` (${s.csvColumns.join(', ')})`
+            : s.apiFields != null && s.apiFields.length > 0
+              ? ` (${s.apiFields.join(', ')})`
+              : ''
+      return `${origin} [${s.channel}]: ${s.area} · ${s.label}${ref}`
+    })
+    .join('; ')
+}
+
 export function renderMetricDefinitionsMarkdown(entries: readonly DefinitionEntry[]): string {
   const sections = (['rule', 'datapoint', 'kpi'] as const).map((kind) => {
     const rows = entries.filter((item) => item.kind === kind)
@@ -51,6 +71,7 @@ export function renderMetricDefinitionsMarkdown(entries: readonly DefinitionEntr
           `- Completion clock: ${item.completionClock}`,
           `- Review: ${item.reviewStatus}`,
           `- Inputs: ${item.inputs.length === 0 ? 'none' : item.inputs.join(', ')}`,
+          `- Sources: ${formatSourcesLine(item)}`,
           '',
           item.plainLanguage,
           '',

@@ -9,6 +9,7 @@ vi.mock('../../services/featureAccess/FeatureAccessResolver', () => ({
     isFeatureEnabled: vi.fn().mockResolvedValue(true),
     isRoleEligible: vi.fn().mockResolvedValue(true),
     evaluateNetworkAssignment: vi.fn().mockResolvedValue({ granted: true }),
+    evaluatePersonAssignment: vi.fn().mockResolvedValue({ granted: true }),
     evaluateFeatureGrant: vi.fn().mockResolvedValue({ granted: true }),
   })),
 }))

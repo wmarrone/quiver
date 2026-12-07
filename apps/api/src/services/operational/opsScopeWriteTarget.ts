@@ -19,6 +19,7 @@ import {
 } from '../authz/mergedOrgAdmission'
 import { isOperator } from '../authz/operatorAccess'
 import type { Principal } from '../../types/principal'
+import { FeatureAccessResolver } from '../featureAccess/FeatureAccessResolver'
 import { resolveAssignedPracticesForAny } from '../featureAccess/resolveAssignedPractices'
 import {
   sliceFinancialTree,
@@ -79,7 +80,13 @@ export async function resolveOpsWriteTarget(
   let scope = baseScope
   let assignedPracticeSet: Set<number> | null = null
   if (opts.featureKeys != null && opts.featureKeys.length > 0) {
-    const assigned = await resolveAssignedPracticesForAny(dataSource, principal, opts.featureKeys)
+    const resolver = new FeatureAccessResolver(dataSource, principal)
+    const assigned = await resolveAssignedPracticesForAny(
+      dataSource,
+      principal,
+      opts.featureKeys,
+      (key) => resolver.isRoleEligible(key),
+    )
     if (assigned.kind === 'none') {
       if (opts.ownerPracticeSlug != null && opts.ownerPracticeSlug !== '') {
         sendProblem(

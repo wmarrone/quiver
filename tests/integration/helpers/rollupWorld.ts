@@ -5,6 +5,7 @@ import {
   type FeatureKey,
 } from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
+import { grantEligiblePersonFeaturesForTest } from '../../../apps/api/src/__tests__/helpers/grantPersonFeatureForTest'
 import { CdrIngestionRun } from '../../../apps/api/src/entities/CdrIngestionRun'
 import { CdrInvoice } from '../../../apps/api/src/entities/CdrInvoice'
 import { CdrLineItem } from '../../../apps/api/src/entities/CdrLineItem'
@@ -576,7 +577,8 @@ async function seedCaller(orgId: number, local: string): Promise<Caller> {
     syncStatus: 'active',
   })
   const email = `${local}@${domain}`
-  await seedUser(AppDataSource, { orgId, email, isAdmin: true })
+  const saved = await seedUser(AppDataSource, { orgId, email, isAdmin: true })
+  await grantEligiblePersonFeaturesForTest(AppDataSource, saved.id, orgId)
   return { email }
 }
 

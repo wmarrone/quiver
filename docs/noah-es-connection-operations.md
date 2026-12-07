@@ -41,7 +41,7 @@ If HIMSA rejects the platform app credentials, the practice stays unconnected an
 
 ## Harvest
 
-When the practice is connected, full or partial, the page has **Harvest**. It starts one backfill for this practice. The page shows running, succeeded, partial, failed, or interrupted, and counts only. When a capture or an XML document was rejected, the page also shows each reason and how many times it happened. It does not show a patient name, a patient id, or the rejected payload. A failed run also shows why it stopped: the practice was not connected when the grant was read, HIMSA rejected the app credentials, the patient list could not be read, or consecutive patient failures hit the cap. That grant read happens after the harvest is accepted, so a practice that loses its connection shows up as a failed run.
+When the practice is connected, full or partial, the page has **Harvest**. It starts one backfill for this practice. The page shows running, succeeded, partial, stopped, failed, or interrupted, and counts only. When a capture or an XML document was rejected, the page also shows each reason and how many times it happened. It does not show a patient name, a patient id, or the rejected payload. A harvest that stops because the practice was not connected when the grant was read settles as `stopped` (not `failed`) with the stop reason explaining that the practice was not connected. A failed run shows why it stopped: HIMSA rejected the app credentials, the patient list could not be read, or consecutive patient failures hit the cap.
 
 Harvest and a Suno sync for the same practice do not run at the same time. A long backfill makes the scheduled Suno harvest skip that practice with already-running until the backfill finishes. That is intended. There is no separate button to mark a run failed. A deploy or a stale run is closed by the existing ingest shutdown and sweeper.
 
@@ -57,7 +57,7 @@ When the practice is connected, that summary sits in a card at the upper right o
 
 A change usually appears in seconds. It can wait out a deploy, a full harvest, or the 30-minute catch-up. It is not real time. A burst of notices becomes one harvest for that practice. Webhook history lists each notice in the chosen window (24 hours, 7 days, or 30 days) and says what it did in the clinical record: a patient added, a chart refreshed (and whether the match was the Noah id, the chart number, or the name), a measure written, a capture that is not a measure, or a failure. A session counts as first stored from a notice only when the first action Quiver kept for that session came from a notice. A session that harvest stored first does not. Folded notices are not applied one by one. The page lists the burst harvest and its counts instead. The history shows the patient name and links to the Noah chart in Clinical Data Review when that grant is on. It does not show a Noah id. Notices still waiting are counted even when they are older than the window, and they are not in the clinical record yet.
 
-Leaving connected (pending, denied, or revoked) asks NOAH to drop the registration and stops new ingest. It does not delete stored charts, measures, or the notice rows. Removing that data is a separate request.
+Leaving connected (pending, denied, or revoked) asks NOAH to drop the registration and stops new ingest. Before fetching for a notice, the event drain checks that the practice is connected (full or partial), and before writing an action it checks the action's data type against the current saved grant. Queued and newly due notices for a practice that is not connected are closed as `ignored` (`outcome = practice_not_connected`) with no fetches, and action notices for an ungranted data type are closed as `ignored` (`outcome = not_granted`) without writing data. Ignored notices are not shown as failures and do not count toward backlog alarms, and catch-up does not enqueue drain jobs for a practice that is not connected. If an event fetch receives a 403, the drain re-reads the grant once: a 404 or empty grant moves the practice to revoked (writing a system `noah_es.grant.refresh` audit row with `actorUserId: null` and the trigger recorded) and marks queued notices `ignored`, while a partial-grant denial closes the notice quietly as `ignored` (`not_granted`). On Reconnect, previously ignored notices stay ignored; only notices received after reconnect are processed, and the first Refresh grant and harvest pick up anything missed. Leaving connected does not delete stored charts, measures, or the notice rows. Removing that data is a separate request.
 
 ## Deletes, merges, and deprecation
 
@@ -69,7 +69,39 @@ Practice staff with PHI access open Deleted in Noah on the chart and from the pr
 
 ## Platform status findings
 
-Platform status (`/admin/status`) and `get_platform_status` surface these NOAH ES finding codes:
+Platform status (`/admin/status`) and `get_platform_status` surface these NOAH ES finding codes for connected practices only (`revoked`, `denied`, and `pending_approval` practices emit neither finding even if leftover pending events, failure codes, read probes, or subscription states exist):
 
-- `noah_es_failed` (warning) — a practice's NOAH ES connection recorded a failure code, a failed read probe, or a `failed` / `missing` webhook subscription state.
-- `noah_es_event_backlog` (warning) — unprocessed NOAH ES change notices older than 15 minutes.
+- `noah_es_failed` (warning) — a connected practice's NOAH ES connection recorded a failure code, a failed read probe, or a `failed` / `missing` webhook subscription state.
+- `noah_es_event_backlog` (warning) — unprocessed NOAH ES change notices older than 15 minutes for a connected practice.
+
+## Audit-write failure, liveness, and tamper alarms
+
+NOAH ES event-drain, lifecycle, and harvest audit writes stay fail-open so a transient `audit_log` failure does not block or requeue committed clinical work. Instead, failures emit a structured CloudWatch log line and raise operator alarms.
+
+### What fired
+
+- **Event audit failure (`NoahEsEventAuditFailed`):** At least one `NOAH ES event audit failed` line was logged in the API or work-queue log group within a 5-minute window (from event fetch, grant-refresh notice, action write, or lifecycle apply). Note: system grant-refresh callback failures (`NOAH ES grant refresh audit failed`) are **not** covered by these alarms.
+- **Harvest audit failure (`NoahEsHarvestAuditFailed`):** At least one `NOAH ES harvest audit failed` line was logged in the API or work-queue log group within a 5-minute window.
+- **Log-group liveness (`api-log-liveness` / `work-queue-log-liveness`):** Production only. Zero log events arrived in the API or work-queue CloudWatch log group for 1 hour (missing data is treated as breaching), which indicates a broken logging pipeline or stopped task rather than a healthy quiet period.
+- **Alarm and filter tamper (`noah-es-audit-alarm-tamper` / `noah-es-audit-filter-tamper`):** CloudTrail recorded `DisableAlarmActions`, `DeleteAlarms`, `PutMetricAlarm`, `PutMetricFilter`, or `DeleteMetricFilter` against one of the NOAH ES audit alarms, liveness alarms, or metric filters.
+
+### Likely causes
+
+- **Audit failure alarms:** Transient Aurora connectivity or timeout, lock contention, or a constraint/schema error on `audit_log`.
+- **Liveness alarms:** Non-blocking `awslogs` delivery failure, KMS key policy denial on the log group, stopped ECS API service, or paused EventBridge Scheduler for the work-queue task.
+- **Tamper alerts:** A **planned Terraform apply** that updates these alarms or metric filters is an expected cause of `PutMetricAlarm` / `PutMetricFilter`. Any other change, deletion, or disabled alarm action is unexpected and must be treated as a security/reliability incident.
+
+### What to check and how to recover
+
+1. **Inspect CloudWatch logs:** Search the API and work-queue log groups for `"NOAH ES event audit failed"` or `"NOAH ES harvest audit failed"` around the alarm timestamp. Each line includes a JSON record with `action`, `resourceType`, `resourceId`, `actorOrgId`, `outcome`, `noahEsEventId`, `requestId`, and `errorName` (internal numeric IDs and tokens only — no PHI).
+2. **Check database health:** Verify Aurora availability and recent API/work-queue errors so ongoing audit writes are succeeding again.
+3. **Replay missed rows within retention:** Export the affected structured log lines and run the one-off admin replay job in the deployed environment (`pnpm --filter @quiver/api noah-es-audit-replay:run:dist -- --file <export.jsonl> --dry-run`, then without `--dry-run`), well inside the 365-day production CloudWatch log retention window. Replayed rows are inserted through the standard append-only writer with `backfilled: true`, `originalTimestamp`, and `originalRequestId`. Note: replayed rows have `actorUserId: null` (so an operator-started harvest run comes back with no actor user on replay).
+4. **Record unreplayable gaps outside CloudWatch:** For any missed rows that cannot be replayed (for example, lines dropped by non-blocking `awslogs` or past retention), create an **external incident record** kept outside CloudWatch containing **count, time window, and cause only — no IDs or PHI**. Replaying rows is not that incident record.
+5. **Handle tamper alerts:** Cross-check the CloudTrail event against recent deploys and Terraform runs. If it was not a planned Terraform apply, re-apply Terraform immediately to restore alarm/filter definitions and `actions_enabled = true`, then investigate who made the change.
+6. **Verify subscriptions:** On-call notifications use email subscriptions on the environment's `oncall` SNS topic. An unconfirmed subscription delivers nothing; confirm subscriptions in each environment after any subscriber change.
+
+Do not paste webhook history, patient data, account IDs, ARNs, email addresses, or internal connection/event IDs into email, tickets, or Linear.
+
+### Who acts
+
+By default (pending final confirmation with Mark, aligned with QVR-165), the on-call engineer subscribed to the environment's `oncall` SNS topic (the same topic used by the other NOAH ES alarms) responds first and escalates through the platform on-call escalation path.

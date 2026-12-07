@@ -610,3 +610,296 @@ resource "aws_sns_topic_subscription" "oncall_email" {
   protocol  = "email"
   endpoint  = each.key
 }
+
+data "aws_caller_identity" "current" {}
+
+locals {
+  noah_es_audit_alarm_period = 300
+
+  noah_es_audit_guarded_alarm_names = concat(
+    [
+      aws_cloudwatch_metric_alarm.noah_es_event_audit_failed.alarm_name,
+      aws_cloudwatch_metric_alarm.noah_es_harvest_audit_failed.alarm_name,
+    ],
+    aws_cloudwatch_metric_alarm.api_log_liveness[*].alarm_name,
+    aws_cloudwatch_metric_alarm.work_queue_log_liveness[*].alarm_name,
+  )
+
+  noah_es_audit_guarded_filter_names = [
+    aws_cloudwatch_log_metric_filter.noah_es_event_audit_failed_api.name,
+    aws_cloudwatch_log_metric_filter.noah_es_event_audit_failed_work_queue.name,
+    aws_cloudwatch_log_metric_filter.noah_es_harvest_audit_failed_api.name,
+    aws_cloudwatch_log_metric_filter.noah_es_harvest_audit_failed_work_queue.name,
+  ]
+}
+
+# Event-drain and lifecycle audit writes are fail-open. Both API (webhook kick)
+# and work-queue (catch-up) emit this exact phrase with a PHI-safe structured record.
+resource "aws_cloudwatch_log_metric_filter" "noah_es_event_audit_failed_api" {
+  name           = "${var.name_prefix}-noah-es-event-audit-failed-api"
+  log_group_name = aws_cloudwatch_log_group.api.name
+  pattern        = "\"NOAH ES event audit failed\""
+
+  metric_transformation {
+    name      = "NoahEsEventAuditFailed"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_log_metric_filter" "noah_es_event_audit_failed_work_queue" {
+  name           = "${var.name_prefix}-noah-es-event-audit-failed-work-queue"
+  log_group_name = aws_cloudwatch_log_group.work_queue.name
+  pattern        = "\"NOAH ES event audit failed\""
+
+  metric_transformation {
+    name      = "NoahEsEventAuditFailed"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "noah_es_event_audit_failed" {
+  alarm_name          = "${var.name_prefix}-noah-es-event-audit-failed"
+  alarm_description   = "A NOAH ES event or lifecycle audit_log write failed. Events stay fail-open; inspect the structured log record and replay within retention."
+  namespace           = "Quiver/${var.env}"
+  metric_name         = "NoahEsEventAuditFailed"
+  statistic           = "Sum"
+  period              = local.noah_es_audit_alarm_period
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  actions_enabled     = true
+
+  alarm_actions = [aws_sns_topic.oncall.arn]
+  ok_actions    = [aws_sns_topic.oncall.arn]
+}
+
+# Harvest audit writes run from API (operator harvest) and work-queue (collapse).
+resource "aws_cloudwatch_log_metric_filter" "noah_es_harvest_audit_failed_api" {
+  name           = "${var.name_prefix}-noah-es-harvest-audit-failed-api"
+  log_group_name = aws_cloudwatch_log_group.api.name
+  pattern        = "\"NOAH ES harvest audit failed\""
+
+  metric_transformation {
+    name      = "NoahEsHarvestAuditFailed"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_log_metric_filter" "noah_es_harvest_audit_failed_work_queue" {
+  name           = "${var.name_prefix}-noah-es-harvest-audit-failed-work-queue"
+  log_group_name = aws_cloudwatch_log_group.work_queue.name
+  pattern        = "\"NOAH ES harvest audit failed\""
+
+  metric_transformation {
+    name      = "NoahEsHarvestAuditFailed"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "noah_es_harvest_audit_failed" {
+  alarm_name          = "${var.name_prefix}-noah-es-harvest-audit-failed"
+  alarm_description   = "A NOAH ES harvest audit_log write failed. Inspect the structured log record and replay within retention."
+  namespace           = "Quiver/${var.env}"
+  metric_name         = "NoahEsHarvestAuditFailed"
+  statistic           = "Sum"
+  period              = local.noah_es_audit_alarm_period
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  actions_enabled     = true
+
+  alarm_actions = [aws_sns_topic.oncall.arn]
+  ok_actions    = [aws_sns_topic.oncall.arn]
+}
+
+# Log-group liveness alarms (BH163R-4). Period 3600s = 2x the 30-minute work-queue
+# tick schedule (where run.ts logs even when idle). Enabled in prod only.
+resource "aws_cloudwatch_metric_alarm" "api_log_liveness" {
+  count               = var.enable_log_liveness_alarms ? 1 : 0
+  alarm_name          = "${var.name_prefix}-api-log-liveness"
+  alarm_description   = "The API CloudWatch log group received no log events for 1 hour. Check awslogs delivery and ECS task health."
+  namespace           = "AWS/Logs"
+  metric_name         = "IncomingLogEvents"
+  statistic           = "Sum"
+  period              = 3600
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "LessThanThreshold"
+  treat_missing_data  = "breaching"
+  actions_enabled     = true
+
+  dimensions = {
+    LogGroupName = aws_cloudwatch_log_group.api.name
+  }
+
+  alarm_actions = [aws_sns_topic.oncall.arn]
+  ok_actions    = [aws_sns_topic.oncall.arn]
+}
+
+resource "aws_cloudwatch_metric_alarm" "work_queue_log_liveness" {
+  count               = var.enable_log_liveness_alarms ? 1 : 0
+  alarm_name          = "${var.name_prefix}-work-queue-log-liveness"
+  alarm_description   = "The work-queue CloudWatch log group received no log events for 1 hour (2x the 30m tick cadence). Check EventBridge Scheduler and awslogs."
+  namespace           = "AWS/Logs"
+  metric_name         = "IncomingLogEvents"
+  statistic           = "Sum"
+  period              = 3600
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "LessThanThreshold"
+  treat_missing_data  = "breaching"
+  actions_enabled     = true
+
+  dimensions = {
+    LogGroupName = aws_cloudwatch_log_group.work_queue.name
+  }
+
+  alarm_actions = [aws_sns_topic.oncall.arn]
+  ok_actions    = [aws_sns_topic.oncall.arn]
+}
+
+# Tamper alert (BH163R-5): notifies on-call if the NOAH ES audit or liveness
+# alarms are modified, deleted, or have actions disabled via CloudWatch API.
+resource "aws_cloudwatch_event_rule" "noah_es_audit_alarm_tamper" {
+  name        = "${var.name_prefix}-noah-es-audit-alarm-tamper"
+  description = "Alerts on-call when NOAH ES audit or log-liveness CloudWatch alarms are modified, deleted, or have actions disabled."
+
+  event_pattern = jsonencode({
+    source      = ["aws.cloudwatch"]
+    detail-type = ["AWS API Call via CloudTrail"]
+    detail = {
+      eventSource = ["monitoring.amazonaws.com"]
+      eventName   = ["DisableAlarmActions", "DeleteAlarms", "PutMetricAlarm"]
+      "$or" = [
+        {
+          requestParameters = {
+            alarmName = local.noah_es_audit_guarded_alarm_names
+          }
+        },
+        {
+          requestParameters = {
+            alarmNames = local.noah_es_audit_guarded_alarm_names
+          }
+        },
+      ]
+    }
+  })
+}
+
+resource "aws_cloudwatch_event_target" "noah_es_audit_alarm_tamper_oncall" {
+  rule      = aws_cloudwatch_event_rule.noah_es_audit_alarm_tamper.name
+  target_id = "oncall-sns"
+  arn       = aws_sns_topic.oncall.arn
+}
+
+# Tamper alert for the four CloudWatch log metric filters feeding the audit alarms
+# (BH163C-3): deleting or editing a filter would silence the alarms without tripping
+# liveness or alarm-level tamper detection.
+resource "aws_cloudwatch_event_rule" "noah_es_audit_filter_tamper" {
+  name        = "${var.name_prefix}-noah-es-audit-filter-tamper"
+  description = "Alerts on-call when NOAH ES audit CloudWatch log metric filters are modified or deleted."
+
+  event_pattern = jsonencode({
+    source      = ["aws.logs"]
+    detail-type = ["AWS API Call via CloudTrail"]
+    detail = {
+      eventSource = ["logs.amazonaws.com"]
+      eventName   = ["PutMetricFilter", "DeleteMetricFilter"]
+      requestParameters = {
+        filterName = local.noah_es_audit_guarded_filter_names
+      }
+    }
+  })
+}
+
+resource "aws_cloudwatch_event_target" "noah_es_audit_filter_tamper_oncall" {
+  rule      = aws_cloudwatch_event_rule.noah_es_audit_filter_tamper.name
+  target_id = "oncall-sns"
+  arn       = aws_sns_topic.oncall.arn
+}
+
+data "aws_iam_policy_document" "oncall_topic_policy" {
+  statement {
+    sid    = "DefaultAccountOwner"
+    effect = "Allow"
+
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:root"]
+    }
+
+    actions = [
+      "sns:GetTopicAttributes",
+      "sns:SetTopicAttributes",
+      "sns:AddPermission",
+      "sns:RemovePermission",
+      "sns:DeleteTopic",
+      "sns:Subscribe",
+      "sns:ListSubscriptionsByTopic",
+      "sns:Publish",
+    ]
+    resources = [aws_sns_topic.oncall.arn]
+
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceOwner"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+  }
+
+  statement {
+    sid    = "AllowCloudWatchAlarmsPublish"
+    effect = "Allow"
+
+    principals {
+      type        = "Service"
+      identifiers = ["cloudwatch.amazonaws.com"]
+    }
+
+    actions   = ["sns:Publish"]
+    resources = [aws_sns_topic.oncall.arn]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+  }
+
+  statement {
+    sid    = "AllowEventBridgeTamperPublish"
+    effect = "Allow"
+
+    principals {
+      type        = "Service"
+      identifiers = ["events.amazonaws.com"]
+    }
+
+    actions   = ["sns:Publish"]
+    resources = [aws_sns_topic.oncall.arn]
+
+    condition {
+      test     = "ArnEquals"
+      variable = "aws:SourceArn"
+      values   = [
+        aws_cloudwatch_event_rule.noah_es_audit_alarm_tamper.arn,
+        aws_cloudwatch_event_rule.noah_es_audit_filter_tamper.arn,
+      ]
+    }
+  }
+}
+
+resource "aws_sns_topic_policy" "oncall" {
+  arn    = aws_sns_topic.oncall.arn
+  policy = data.aws_iam_policy_document.oncall_topic_policy.json
+}

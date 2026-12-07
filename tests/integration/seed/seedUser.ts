@@ -1,5 +1,6 @@
 import { NONCLINICAL_SCOPE_BY_KEY } from '@quiver/types'
 import type { DataSource } from 'typeorm'
+import { grantEligiblePersonFeaturesForTest } from '../../../apps/api/src/__tests__/helpers/grantPersonFeatureForTest'
 import { User } from '../../../apps/api/src/entities/User'
 import { UserOrgMembership } from '../../../apps/api/src/entities/UserOrgMembership'
 import { seedMembershipForUser } from '../../../apps/api/src/services/users/UserOrgMembershipService'
@@ -32,10 +33,10 @@ export async function seedUser(
     if (practice == null) {
       throw new Error('nonclinical scope "practice" is missing from the catalog')
     }
-    await ds.getRepository(UserOrgMembership).update(
-      { userId: saved.id, orgId: saved.orgId },
-      { nonclinicalScope: practice.code },
-    )
+    await ds
+      .getRepository(UserOrgMembership)
+      .update({ userId: saved.id, orgId: saved.orgId }, { nonclinicalScope: practice.code })
   }
+  await grantEligiblePersonFeaturesForTest(ds, saved.id, saved.orgId)
   return saved
 }

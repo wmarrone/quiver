@@ -10,8 +10,8 @@ import type { MigrationInterface, QueryRunner } from 'typeorm'
  * Note: the separate seed migration for `arrow-patient-intake` v1 stays unbuilt
  * under content gate FLO45P-6 until MQ1 and MQ2 arrive.
  */
-export class WorkflowDefinitionAssignable1745645100149 implements MigrationInterface {
-  name = 'WorkflowDefinitionAssignable1745645100149'
+export class WorkflowDefinitionAssignable1745645100150 implements MigrationInterface {
+  name = 'WorkflowDefinitionAssignable1745645100150'
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     const existing = (await queryRunner.query(

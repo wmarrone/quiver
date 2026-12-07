@@ -16,19 +16,18 @@ import { isMysqlDuplicateKeyError } from '../../util/mysqlErrors'
 import { isOperator } from '../authz/operatorAccess'
 import {
   channelFromPrincipal,
-  isRegularNetworkOrg,
   loadVisibleOrgForAccessAdmin,
   loadVisibleUserForAccessAdmin,
 } from './accessVisibilityScope'
 import {
   formatAssignments,
-  loadEligibleNetworkAssignedKeysForMembership,
+  loadEligiblePersonAssignedKeysForMembership,
   loadNetworkPractices,
   resolvePracticeSelection,
   type AssignmentServiceError,
   type AssignmentServiceResult,
 } from './featureAssignmentHelpers'
-import { isNetworkAssignedCatalogFeature } from './networkAssignedCatalog'
+import { personAssignmentDecision } from './networkAssignedCatalog'
 
 export type {
   AssignmentServiceError,
@@ -57,15 +56,6 @@ export async function listMembershipFeatureAssignments(
   if (membership == null) {
     return { ok: false, status: 404, title: 'Not found', detail: 'Membership not found' }
   }
-  if (!isRegularNetworkOrg(org)) {
-    return {
-      ok: false,
-      status: 400,
-      title: 'Invalid organization',
-      detail: 'Per-person feature assignments only apply to regular Network organizations.',
-    }
-  }
-
   const [rows, networkPractices, eligibleFeatureKeys] = await Promise.all([
     dataSource.getRepository(UserFeatureAssignment).find({
       where:
@@ -74,8 +64,11 @@ export async function listMembershipFeatureAssignments(
           : { userId: user.id, orgId: org.id, revokedAt: IsNull() },
       order: { revokedAt: 'ASC', grantedAt: 'DESC', id: 'DESC' },
     }),
-    loadNetworkPractices(dataSource, org.id),
-    loadEligibleNetworkAssignedKeysForMembership(dataSource, org, membership),
+    personAssignmentDecision('vcp.calculator', org.type, org.isPracticeGroup).scope ===
+    'practice-list'
+      ? loadNetworkPractices(dataSource, org.id)
+      : Promise.resolve([]),
+    loadEligiblePersonAssignedKeysForMembership(dataSource, org, membership),
   ])
 
   const assignments = await formatAssignments(
@@ -94,6 +87,8 @@ export async function listMembershipFeatureAssignments(
       assignments,
       networkPractices: networkPractices.map((p) => ({ slug: p.slug, name: p.name })),
       eligibleFeatureKeys,
+      assignmentScope: personAssignmentDecision('vcp.calculator', org.type, org.isPracticeGroup)
+        .scope,
     },
   }
 }
@@ -132,15 +127,16 @@ export async function createMembershipFeatureAssignment(
   if (membership == null) {
     return { ok: false, status: 404, title: 'Not found', detail: 'Membership not found' }
   }
-  if (!isRegularNetworkOrg(org)) {
+  const decision = personAssignmentDecision(input.featureKey, org.type, org.isPracticeGroup)
+  if (!decision.applies) {
     return {
       ok: false,
       status: 400,
-      title: 'Invalid organization',
-      detail: 'Per-person feature assignments only apply to regular Network organizations.',
+      title: 'Invalid feature',
+      detail: `Feature "${input.featureKey}" does not apply to this organization.`,
     }
   }
-  if (!isNetworkAssignedCatalogFeature(input.featureKey)) {
+  if (!decision.required) {
     return {
       ok: false,
       status: 400,
@@ -149,7 +145,7 @@ export async function createMembershipFeatureAssignment(
     }
   }
 
-  const eligibleKeys = await loadEligibleNetworkAssignedKeysForMembership(
+  const eligibleKeys = await loadEligiblePersonAssignedKeysForMembership(
     dataSource,
     org,
     membership,
@@ -159,11 +155,21 @@ export async function createMembershipFeatureAssignment(
       ok: false,
       status: 400,
       title: 'Role not eligible',
-      detail: 'The user’s role in this network is not eligible for this feature.',
+      detail: 'The user’s role in this organization is not eligible for this feature.',
     }
   }
 
-  const networkPractices = await loadNetworkPractices(dataSource, org.id)
+  if (decision.scope !== 'practice-list' && input.practices !== 'all') {
+    return {
+      ok: false,
+      status: 400,
+      title: 'Invalid practices',
+      detail: 'This organization assigns the feature for the whole organization.',
+    }
+  }
+
+  const networkPractices =
+    decision.scope === 'practice-list' ? await loadNetworkPractices(dataSource, org.id) : []
   const selection = resolvePracticeSelection(input.practices, networkPractices)
   if (!selection.ok) return selection
 
@@ -343,7 +349,22 @@ export async function patchFeatureAssignment(
     }
   }
 
-  const networkPractices = await loadNetworkPractices(dataSource, org.id)
+  const patchDecision = personAssignmentDecision(
+    row.featureKey as CreateFeatureAssignmentRequest['featureKey'],
+    org.type,
+    org.isPracticeGroup,
+  )
+  if (patchDecision.scope !== 'practice-list' && input.practices !== 'all') {
+    return {
+      ok: false,
+      status: 400,
+      title: 'Invalid practices',
+      detail: 'This organization assigns the feature for the whole organization.',
+    }
+  }
+
+  const networkPractices =
+    patchDecision.scope === 'practice-list' ? await loadNetworkPractices(dataSource, org.id) : []
   const selection = resolvePracticeSelection(input.practices, networkPractices)
   if (!selection.ok) return selection
 
