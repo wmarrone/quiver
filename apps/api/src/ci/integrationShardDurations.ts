@@ -504,6 +504,12 @@ export const integrationShardSplit: IntegrationShardSplit = {
       ms: 2500,
       shard: 2,
     },
+    // QVR-45 migration 150 is_assignable default & non-assignable guard integration test (shard 2).
+    {
+      path: 'tests/integration/questionnaires/nonAssignableDefinition.integration.test.ts',
+      ms: 2000,
+      shard: 2,
+    },
     // QVR-152 staff licensure & renewals integration tests (shard 2).
     { path: 'tests/integration/staff/staffAuditAndNpi.test.ts', ms: 2000, shard: 2 },
     { path: 'tests/integration/staff/staffAuthzDenials.test.ts', ms: 2000, shard: 2 },
