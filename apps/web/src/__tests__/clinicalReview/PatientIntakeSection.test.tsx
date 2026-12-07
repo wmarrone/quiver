@@ -204,6 +204,14 @@ function buildGoldenSnapshot(
         conceptKey: 'full_name',
         flag: 'differs_from_cdr',
       },
+      {
+        conceptKey: 'reason_for_visit',
+        flag: 'missing_in_cdr',
+      },
+      {
+        conceptKey: 'primary_phone',
+        flag: 'missing_in_intake',
+      },
     ],
     dssi11: {
       status: 'withheld',
@@ -322,8 +330,11 @@ describe('PatientIntakeSection (QVR-45-AC3, BH4, AC5, AC6, FLO45P-1..5, Bob R1 #
     expect(screen.getByText('Not answered')).toBeInTheDocument()
     expect(screen.getAllByText('Not available')).toHaveLength(2)
 
-    // Discrepancy badge shown without mutating CDR
-    expect(screen.getByText('Differs from Suno CDR')).toBeInTheDocument()
+    // FLO45C-2: discrepancy badges shown without mutating CDR
+    expect(screen.getByText('Differs from chart')).toBeInTheDocument()
+    expect(screen.getByText('Not on chart')).toBeInTheDocument()
+    expect(screen.getByText('Not on intake')).toBeInTheDocument()
+    expect(screen.queryByText(/Suno CDR/)).not.toBeInTheDocument()
 
     // FLO45P-4: exact withheld copy with zero "SME" wording
     expect(
@@ -398,7 +409,7 @@ describe('PatientIntakeSection (QVR-45-AC3, BH4, AC5, AC6, FLO45P-1..5, Bob R1 #
     expect(screen.getByText('Jane Older')).toBeInTheDocument()
   })
 
-  it('QVR-45-VERSION-PIN (Bob R1 #2): unknown template version displays clear notice instead of wrong layout', async () => {
+  it('QVR-45-VERSION-PIN (FLO45C-1 / Bob R1 #2): unknown template version displays plan §5.4 copy without internal slug', async () => {
     const v99 = buildGoldenSnapshot({ definitionVersion: 99 })
     const reader: PatientIntakeChartReader = vi.fn().mockResolvedValue({
       status: 'connected',
@@ -406,9 +417,11 @@ describe('PatientIntakeSection (QVR-45-AC3, BH4, AC5, AC6, FLO45P-1..5, Bob R1 #
     })
 
     renderSection(reader)
-    expect(
-      await screen.findByText('Template arrow-patient-intake v99 is not available for display.'),
-    ).toBeInTheDocument()
+    const notice = await screen.findByText(
+      'This intake uses template version v99, which this view does not yet support.',
+    )
+    expect(notice).toBeInTheDocument()
+    expect(notice.textContent).not.toContain('arrow-patient-intake')
   })
 
   it('Bob R2 L1: one snapshot with malformed answer values shows its own inline error while other snapshots still render', async () => {
@@ -449,34 +462,39 @@ describe('PatientIntakeSection (QVR-45-AC3, BH4, AC5, AC6, FLO45P-1..5, Bob R1 #
     expect(await screen.findByText('Jane Valid Snapshot')).toBeInTheDocument()
   })
 
-  it('QVR-45-AC6 & FLO45P-5: renders loading, inactive, not_connected, no_intake, and error states cleanly', async () => {
-    // 1. Inactive (pre-QVR-221 exact string)
-    const inactive = renderSection(vi.fn().mockResolvedValue({ status: 'inactive', snapshots: [] }))
-    expect(await screen.findByText('Intake import is not yet active.')).toBeInTheDocument()
-    inactive.unmount()
+  it('QVR-45-AC6 & FLO45C-3: renders loading, not_connected, no_intake, and error state with working Retry button', async () => {
+    const user = userEvent.setup()
 
-    // 2. Not connected
+    // 1. Not connected
     const notConn = renderSection(
       vi.fn().mockResolvedValue({ status: 'not_connected', snapshots: [] }),
     )
     expect(await screen.findByText('Intake not connected')).toBeInTheDocument()
     notConn.unmount()
 
-    // 3. Connected with zero snapshots -> "No intake on file"
+    // 2. Connected with zero snapshots -> "No intake on file"
     const noIntake = renderSection(
       vi.fn().mockResolvedValue({ status: 'connected', snapshots: [] }),
     )
     expect(await screen.findByText('No intake on file')).toBeInTheDocument()
     noIntake.unmount()
 
-    // 4. Loading state
+    // 3. Loading state
     const loading = renderSection(() => new Promise(() => undefined))
     expect(screen.getByText('Loading patient intake…')).toBeInTheDocument()
     loading.unmount()
 
-    // 5. Error state
-    const errored = renderSection(vi.fn().mockRejectedValue(new Error('network down')))
+    // 4. Error state with Retry button that refetches and recovers (FLO45C-3)
+    const retryReader = vi
+      .fn<PatientIntakeChartReader>()
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce({ status: 'connected', snapshots: [] })
+    const errored = renderSection(retryReader)
     expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load patient intake.')
+    const retryButton = screen.getByRole('button', { name: 'Retry' })
+    await user.click(retryButton)
+    expect(await screen.findByText('No intake on file')).toBeInTheDocument()
+    expect(retryReader).toHaveBeenCalledTimes(2)
     errored.unmount()
   })
 
@@ -495,7 +513,7 @@ describe('PatientIntakeSection (QVR-45-AC3, BH4, AC5, AC6, FLO45P-1..5, Bob R1 #
     await waitFor(() => expect(qc.getQueryData(key)).toBeUndefined())
   })
 
-  it('covers default inactive reader, disabled render, scored DSSI-11, section-level unverified, empty consents, and null unmapped labels', async () => {
+  it('covers default reader, disabled render, scored DSSI-11, section-level unverified, empty consents, and null unmapped labels', async () => {
     // Disabled section renders nothing
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const disabled = render(

@@ -565,6 +565,13 @@ describe('QVR-45 template registry & snapshot answer shape validation (Bob fold-
     })
     expect(chartParse.success).toBe(true)
 
+    expect(
+      patientIntakeChartResponseSchema.safeParse({
+        status: 'inactive',
+        snapshots: [],
+      }).success,
+    ).toBe(false)
+
     const goodCheck = validateImportedIntakeSnapshot(goodSnapshot, SYNTHETIC_REGISTRY)
     expect(goodCheck.ok).toBe(true)
     expect(goodCheck.templateStatus).toBe('resolved')

@@ -9,6 +9,7 @@ import { IntakeImportedConsentsSection } from './IntakeImportedConsentsSection'
 import { IntakeSnapshotHeader } from './IntakeSnapshotHeader'
 import { IntakeTemplateSections } from './IntakeTemplateSections'
 import { IntakeUnmappedAnswersSection } from './IntakeUnmappedAnswersSection'
+import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 
 type PatientIntakeSectionProps = {
@@ -34,6 +35,8 @@ export function PatientIntakeSection({
   if (!enabled) return null
 
   const data = query.data
+  if (!query.isLoading && !query.isError && data == null) return null
+
   const snapshots = data?.status === 'connected' ? data.snapshots : []
   const safeIndex = snapshots.length > 0 ? Math.min(selectedIndex, snapshots.length - 1) : 0
   const activeSnapshot = snapshots[safeIndex] ?? null
@@ -49,12 +52,16 @@ export function PatientIntakeSection({
         {query.isLoading ? (
           <p className="text-muted-foreground text-sm">Loading patient intake…</p>
         ) : query.isError ? (
-          <p className="text-destructive text-sm" role="alert">
-            Unable to load patient intake.
-          </p>
-        ) : data == null || data.status === 'inactive' ? (
-          <p className="text-muted-foreground text-sm">Intake import is not yet active.</p>
-        ) : data.status === 'not_connected' ? (
+          <div
+            className="border-destructive/40 bg-destructive/10 flex flex-wrap items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm"
+            role="alert"
+          >
+            <span className="text-destructive">Unable to load patient intake.</span>
+            <Button type="button" variant="outline" size="sm" onClick={() => void query.refetch()}>
+              Retry
+            </Button>
+          </div>
+        ) : data?.status === 'not_connected' ? (
           <p className="text-muted-foreground text-sm">Intake not connected</p>
         ) : activeSnapshot == null ? (
           <p className="text-muted-foreground text-sm">No intake on file</p>

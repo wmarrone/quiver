@@ -24,9 +24,9 @@ type IntakeTemplateSectionsProps = {
 }
 
 const DISCREPANCY_BADGE_LABELS: Record<IntakeDiscrepancyFlag, string> = {
-  differs_from_cdr: 'Differs from Suno CDR',
-  missing_in_cdr: 'Missing in Suno CDR',
-  missing_in_intake: 'Missing in intake',
+  differs_from_cdr: 'Differs from chart',
+  missing_in_cdr: 'Not on chart',
+  missing_in_intake: 'Not on intake',
 }
 
 function groupQuestionsBySection(questions: readonly Question[]): Map<string, Question[]> {
@@ -73,8 +73,8 @@ export function IntakeTemplateSections({
   if (validated.templateStatus === 'unsupported_version') {
     return (
       <p className="text-muted-foreground rounded-md border px-3 py-2 text-sm" role="status">
-        Template {snapshot.definitionSlug} v{snapshot.definitionVersion} is not available for
-        display.
+        This intake uses template version v{snapshot.definitionVersion}, which this view does not
+        yet support.
       </p>
     )
   }

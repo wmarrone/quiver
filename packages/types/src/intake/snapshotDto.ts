@@ -150,12 +150,6 @@ export type ImportedIntakeSnapshotDto = z.infer<typeof importedIntakeSnapshotDto
 export const patientIntakeChartResponseSchema = z.discriminatedUnion('status', [
   z
     .object({
-      status: z.literal('inactive'),
-      snapshots: z.tuple([]),
-    })
-    .strict(),
-  z
-    .object({
       status: z.literal('not_connected'),
       assignmentActive: z.boolean().optional(),
       snapshots: z.tuple([]),
