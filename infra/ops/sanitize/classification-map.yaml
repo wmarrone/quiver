@@ -1130,6 +1130,15 @@ safe_table_waivers:
   - table: typeorm_migrations
     column: id
     reason: TypeORM migration history key. Not a Quiver entity id.
+  - table: cdr_intake_form_assignment
+    column: suno_form_id
+    reason: Vendor Suno form catalog key stored as text. Not a Quiver row id.
+  - table: cdr_intake_form_assignment
+    column: active_org_id
+    reason: Generated scope key for active-row uniqueness. Not a Quiver row id.
+  - table: cdr_intake_mapping_version
+    column: definition_slug
+    reason: Canonical Arrow Care intake template slug stored as text. Not a remapped row slug.
 key_path_remap:
   - table: rpt_org_location_monthly_kpi_snapshot
     path: primitives

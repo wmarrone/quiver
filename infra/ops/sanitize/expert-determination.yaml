@@ -118,7 +118,7 @@ determinations:
     rationale: 'Provider state licensure and profile tables (QVR-152) on top of version 20. staff_profile and staff_license are phi. Ids, slugs, and user_id foreign keys are remapped. staff_profile.npi_number and staff_license.license_number are scrubbed opaque as direct identifiers (npi_number has no unique index so opaque output fits varchar(10)); staff_license.notes is scrubbed as free text. state, license_type, issuing_authority, calendar dates, status, and timestamps stay as operational metadata. active_slot is a stored generated column and is never set. DOCUMENT_HOST_CODEBOOK adds 6 -> user and AUDIT_RESOURCE_DOMAINS adds staff_license and staff_profile. Signed by Mark as privacy officer.'
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
   - map_version: 22
-    map_sha256: '4aab71521bca4bc333055570e969b1c8f892f0f99e14839a20e27ed73dc0fe07'
+    map_sha256: '9842662cd0701b276589026d15f531dd44f5181dd9408e185a4c508947b8b490'
     date: 2026-12-04
     determiner: draft
     role: unsigned
