@@ -16,7 +16,7 @@ This rule is the delivery contract. Do not re-derive stages or gates from chat o
 Each person signs in with their own Linear account. Cursor stores the OAuth grant locally. This repo commits the server URL only.
 
 1. Open Cursor **Settings → MCP** (Linear also lists a one-click install from Cursor's MCP tools page: search **Linear**).
-2. The project file [`.cursor/mcp.json`](../mcp.json) is the shared server. Enable **linear** and finish the browser sign-in.
+2. The project file [`.cursor/mcp.json`](../../.cursor/mcp.json) is the shared server. Enable **linear** and finish the browser sign-in.
 3. If a marketplace Linear server is also installed, keep one of them enabled so two connections do not both write.
 
 Shape, checked against current docs:
@@ -24,7 +24,7 @@ Shape, checked against current docs:
 - Linear's primary transport is Streamable HTTP at `https://mcp.linear.app/mcp`. The host is `https://mcp.linear.app`. Interactive setup is OAuth 2.1 with dynamic client registration ([Linear MCP](https://linear.app/docs/mcp)). `/sse` is Linear's deprecated fallback.
 - Cursor project config is `.cursor/mcp.json` with `mcpServers.<name>.url` for a remote server. OAuth is per user ([Cursor MCP](https://cursor.com/docs/mcp)).
 - Cursor's static `auth.CLIENT_ID` block is for providers that do not support dynamic registration. Linear's interactive flow does, so this file has no `auth`, no `headers`, and no tokens. Linear's Cursor page still shows `npx mcp-remote` for clients that cannot speak remote HTTP. Cursor can, so the committed file uses `url`.
-- Any new MCP server, command-type entry, or header needs security review before it is committed. `.cursor/mcp.json` stays a URL only.
+- Any new MCP server, command-type entry, header, or workspace plugin needs security review before it is committed. `.cursor/mcp.json` stays a URL only (and the same security review bar applies to any Antigravity `mcp_config.json` or workspace plugin under `.agents/plugins/`).
 
 If Linear is not connected, say so and stop. Do not guess status, comments, or links.
 
@@ -32,7 +32,7 @@ If Linear is not connected, say so and stop. Do not guess status, comments, or l
 
 **Writes.** An attended session writes through that person's own Linear OAuth. A gate move in Mark's session looks like Mark made it and triggers Ford.
 
-Agents never move a card into or past **Ready to Plan**, **Build Plan Approved**, **Review & Merge**, **Released**, or **Done**, even when asked. Mark moves those himself in Linear. Only Mark merges. Only Mark creates labels and statuses.
+Agents never move a card into or past **Ready to Plan**, **Build Plan Approved**, **Review & Merge**, **Released**, or **Done**, even when asked. Mark moves those himself in Linear. Only Mark merges to `master` and creates `v*` tags; never run `scripts/release/tag.sh` or dispatch `.github/workflows/release-prod.yml`. Only Mark creates labels and statuses.
 
 Any other status change happens only when the human asks in this session, naming the card and the target status. Never skip stages. Never delete a card or a comment, and never edit someone else's comment.
 
