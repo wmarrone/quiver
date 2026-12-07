@@ -411,4 +411,31 @@ describe('AdminPlatformSettingsRoute', () => {
       },
     })
   })
+
+  it('QVR-45 rolling deploy: loads and saves when GET omits a key source, showing Default', async () => {
+    const user = userEvent.setup()
+    const partialSources = { ...defaultMeta.sources } as Record<string, string>
+    delete partialSources['platform.patient_intake_view_enabled']
+    const partialPlatform = { ...defaultMeta.platform } as Record<string, unknown>
+    delete partialPlatform.patientIntakeViewEnabled
+
+    server.use(
+      http.get(`${testApiBase}/api/internal/platform-settings`, () =>
+        HttpResponse.json({
+          ...defaultMeta,
+          platform: partialPlatform,
+          sources: partialSources,
+        }),
+      ),
+    )
+
+    renderPage()
+    const toggle = await screen.findByRole('checkbox', { name: 'Patient intake view' })
+    expect(toggle).not.toBeChecked()
+    const field = toggle.closest('[data-slot="field"]') ?? toggle.parentElement?.parentElement
+    expect(field?.textContent).toContain('Default')
+
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
+    await waitFor(() => expect(putBody).not.toBeNull())
+  })
 })

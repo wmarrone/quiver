@@ -1,5 +1,5 @@
 import type { DataSource } from 'typeorm'
-import { PlatformSetting } from '../../../entities/PlatformSetting'
+import { readDbOnlyBooleanSetting } from '../../platformSettings/PlatformSettingsService'
 
 export type PatientIntakeViewGate = () => Promise<boolean>
 
@@ -12,16 +12,7 @@ export type PatientIntakeViewGate = () => Promise<boolean>
  * zero env-var override.
  */
 export async function isPatientIntakeViewEnabled(dataSource: DataSource): Promise<boolean> {
-  try {
-    const repo = dataSource.getRepository(PlatformSetting)
-    if (repo == null || typeof repo.findOne !== 'function') return false
-    const row = await repo.findOne({
-      where: { settingKey: 'platform.patient_intake_view_enabled' },
-    })
-    return row != null && typeof row.valueJson === 'boolean' ? row.valueJson : false
-  } catch {
-    return false
-  }
+  return readDbOnlyBooleanSetting(dataSource, 'platform.patient_intake_view_enabled')
 }
 
 export function createPatientIntakeViewGate(dataSource: DataSource): PatientIntakeViewGate {

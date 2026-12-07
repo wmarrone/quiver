@@ -1008,11 +1008,92 @@ describe('PlatformSettingsService', () => {
       await expect(
         new PlatformSettingsService(throwingDs).getPatientIntakeViewEnabled(),
       ).resolves.toBe(false)
+      await expect(
+        new PlatformSettingsService(throwingDs).getCareVisitWorkspaceEnabled(),
+      ).resolves.toBe(false)
     } finally {
       if (prevEnv == null) delete process.env.QUIVER_ENV
       else process.env.QUIVER_ENV = prevEnv
       if (prevFlag == null) delete process.env.PLATFORM_PATIENT_INTAKE_VIEW_ENABLED
       else process.env.PLATFORM_PATIENT_INTAKE_VIEW_ENABLED = prevFlag
     }
+  })
+
+  it('QVR-45 rolling deploy: replaceAll preserves stored patientIntakeViewEnabled when omitted (alone or with careVisitWorkspace)', async () => {
+    const payloadWithoutIntake: PutPlatformSettingsRequest = {
+      ...validPut,
+      platform: {
+        assistantMcp: false,
+        assistantMcpWrite: false,
+        assistantMcpOperator: false,
+        assistantMcpWritePerMinute: 300,
+        assistantMcpWritePerDay: 0,
+        assistantMcpDeactivatePerHour: 60,
+        assistantMcpUserPerMinute: 300,
+        assistantMcpIpPerMinute: 300,
+        documentsReaperEnabled: true,
+        careVisitWorkspace: false,
+      },
+    }
+
+    // 1. Omitting patientIntakeViewEnabled alone keeps stored true untouched and emits no diff
+    const onDeleteWhereIntake = vi.fn()
+    const onInsertIntake = vi.fn().mockResolvedValue(undefined)
+    const dsIntakeTrue = mockDataSource({
+      rows: [{ settingKey: 'platform.patient_intake_view_enabled', valueJson: true }],
+      onDeleteWhere: onDeleteWhereIntake,
+      onInsert: onInsertIntake,
+    })
+    const resIntake = await new PlatformSettingsService(dsIntakeTrue).replaceAll(
+      payloadWithoutIntake,
+    )
+    expect(onDeleteWhereIntake).toHaveBeenCalledWith('setting_key != :preservedKey', {
+      preservedKey: 'platform.patient_intake_view_enabled',
+    })
+    expect(resIntake.changes['platform.patient_intake_view_enabled']).toBeUndefined()
+    const insertedIntake = onInsertIntake.mock.calls[0][0] as Array<{ settingKey: string }>
+    expect(
+      insertedIntake.find((r) => r.settingKey === 'platform.patient_intake_view_enabled'),
+    ).toBeUndefined()
+
+    // 2. Omitting both optional switches preserves both rows via NOT IN and emits no diff for either
+    const payloadWithoutBoth: PutPlatformSettingsRequest = {
+      ...payloadWithoutIntake,
+      platform: {
+        assistantMcp: false,
+        assistantMcpWrite: false,
+        assistantMcpOperator: false,
+        assistantMcpWritePerMinute: 300,
+        assistantMcpWritePerDay: 0,
+        assistantMcpDeactivatePerHour: 60,
+        assistantMcpUserPerMinute: 300,
+        assistantMcpIpPerMinute: 300,
+        documentsReaperEnabled: true,
+      },
+    }
+    const onDeleteWhereBoth = vi.fn()
+    const onInsertBoth = vi.fn().mockResolvedValue(undefined)
+    const dsBothTrue = mockDataSource({
+      rows: [
+        { settingKey: 'platform.care_visit_workspace', valueJson: true },
+        { settingKey: 'platform.patient_intake_view_enabled', valueJson: true },
+      ],
+      onDeleteWhere: onDeleteWhereBoth,
+      onInsert: onInsertBoth,
+    })
+    const resBoth = await new PlatformSettingsService(dsBothTrue).replaceAll(payloadWithoutBoth)
+    expect(onDeleteWhereBoth).toHaveBeenCalledWith('setting_key NOT IN (:...preservedKeys)', {
+      preservedKeys: ['platform.care_visit_workspace', 'platform.patient_intake_view_enabled'],
+    })
+    expect(resBoth.changes['platform.care_visit_workspace']).toBeUndefined()
+    expect(resBoth.changes['platform.patient_intake_view_enabled']).toBeUndefined()
+    const insertedBoth = onInsertBoth.mock.calls[0][0] as Array<{ settingKey: string }>
+    expect(
+      insertedBoth.find(
+        (r) =>
+          r.settingKey === 'platform.care_visit_workspace' ||
+          r.settingKey === 'platform.patient_intake_view_enabled',
+      ),
+    ).toBeUndefined()
   })
 })

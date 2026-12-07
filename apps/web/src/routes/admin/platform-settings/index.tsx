@@ -158,7 +158,7 @@ function sourceForField(
   sources: PlatformSettingsMetaPayload['sources'],
   key: PlatformSettingKey,
 ): PlatformSettingsMetaPayload['sources'][PlatformSettingKey] {
-  return sources[key]
+  return sources[key] ?? 'default'
 }
 
 export default function AdminPlatformSettingsRoute() {
