@@ -167,7 +167,8 @@ function readEnvOverride(key: PlatformSettingKey): ScalarValue | BullseyeDefault
       return undefined
     }
     case 'platform.care_visit_workspace':
-      // DB-only rollout gate (BH268P-1): zero env override in any environment.
+    case 'platform.patient_intake_view_enabled':
+      // DB-only gates (`envVar: null` in catalog; BH268P-1 / QVR-45): zero env override in any environment.
       return undefined
     default: {
       const _exhaustive: never = key
@@ -219,6 +220,7 @@ function payloadToFlat(
     'platform.assistant_mcp_ip_per_minute': payload.platform.assistantMcpIpPerMinute,
     'platform.documents_reaper_enabled': payload.platform.documentsReaperEnabled,
     'platform.care_visit_workspace': payload.platform.careVisitWorkspace,
+    'platform.patient_intake_view_enabled': payload.platform.patientIntakeViewEnabled,
   }
 }
 
@@ -273,7 +275,27 @@ function flatToPayload(
       assistantMcpIpPerMinute: Number(values['platform.assistant_mcp_ip_per_minute']),
       documentsReaperEnabled: values['platform.documents_reaper_enabled'] === true,
       careVisitWorkspace: values['platform.care_visit_workspace'] === true,
+      patientIntakeViewEnabled: values['platform.patient_intake_view_enabled'] === true,
     },
+  }
+}
+
+/**
+ * Uncached, fail-closed DB-only boolean lookup (Bob Nit 2).
+ * Never reads environment variables; returns `false` on missing row,
+ * non-boolean stored JSON, or DB read error.
+ */
+export async function readDbOnlyBooleanSetting(
+  dataSource: DataSource,
+  settingKey: PlatformSettingKey,
+): Promise<boolean> {
+  try {
+    const repo = dataSource.getRepository(PlatformSetting)
+    if (repo == null || typeof repo.findOne !== 'function') return false
+    const row = await repo.findOne({ where: { settingKey } })
+    return row != null && typeof row.valueJson === 'boolean' ? row.valueJson : false
+  } catch {
+    return false
   }
 }
 
@@ -359,6 +381,25 @@ export class PlatformSettingsService {
     } catch {
       return false
     }
+  }
+
+  /**
+   * Patient intake viewer kill switch (QVR-45 / BH45P-2, unified DB-only shape
+   * with QVR-268). Never reads an environment variable; uncached direct DB read;
+   * defaults to `false` and fails closed (`false`) if the DB read throws or the
+   * stored value is not a boolean.
+   */
+  async getPatientIntakeViewEnabled(): Promise<boolean> {
+    return this.getDbOnlyBooleanSetting('platform.patient_intake_view_enabled')
+  }
+
+  /** Care visit workspace kill switch (QVR-268), sharing the DB-only fail-closed helper. */
+  async getCareVisitWorkspaceEnabled(): Promise<boolean> {
+    return this.getDbOnlyBooleanSetting('platform.care_visit_workspace')
+  }
+
+  private getDbOnlyBooleanSetting(settingKey: PlatformSettingKey): Promise<boolean> {
+    return readDbOnlyBooleanSetting(this.dataSource, settingKey)
   }
 
   /** Uncached. 0 means no limit. A negative, fractional, or non-numeric value is `'invalid'`. */
@@ -532,7 +573,8 @@ export class PlatformSettingsService {
    * Replace every catalog key in the DB. Returns the stored before/after diff for
    * audit (env-shadowed writes still appear) plus keys still overridden by env.
    * Reads under a pessimistic write lock inside the transaction so omitting optional
-   * `platform.careVisitWorkspace` atomically preserves its live DB row against concurrent writers.
+   * DB-only switches (`careVisitWorkspace`, `patientIntakeViewEnabled`) atomically
+   * preserves their live DB rows against concurrent writers.
    */
   async replaceAll(payload: PutPlatformSettingsRequest): Promise<PlatformSettingsMutationResult> {
     let beforeStored!: Record<PlatformSettingKey, PlatformSettingStoredValue>
@@ -544,37 +586,46 @@ export class PlatformSettingsService {
       )
       beforeStored = storedValues(dbRows)
       const explicitCareWorkspace = payload.platform.careVisitWorkspace
+      const explicitIntakeView = payload.platform.patientIntakeViewEnabled
       const preservedCareWorkspace = dbRows.get('platform.care_visit_workspace')
+      const preservedIntakeView = dbRows.get('platform.patient_intake_view_enabled')
+
+      const preservedKeys: PlatformSettingKey[] = []
+      if (explicitCareWorkspace === undefined) preservedKeys.push('platform.care_visit_workspace')
+      if (explicitIntakeView === undefined) {
+        preservedKeys.push('platform.patient_intake_view_enabled')
+      }
 
       const flat = payloadToFlat({
         ...payload,
         platform: {
           ...payload.platform,
           careVisitWorkspace: explicitCareWorkspace ?? preservedCareWorkspace === true,
+          patientIntakeViewEnabled: explicitIntakeView ?? preservedIntakeView === true,
         },
       })
 
-      if (explicitCareWorkspace === undefined) {
-        await em
-          .createQueryBuilder()
-          .delete()
-          .from(PlatformSetting)
-          .where('setting_key != :preservedKey', {
-            preservedKey: 'platform.care_visit_workspace',
-          })
-          .execute()
+      if (preservedKeys.length > 0) {
+        const preservedSet = new Set<PlatformSettingKey>(preservedKeys)
+        const del = em.createQueryBuilder().delete().from(PlatformSetting)
+        if (preservedKeys.length === 1) {
+          del.where('setting_key != :preservedKey', { preservedKey: preservedKeys[0] })
+        } else {
+          del.where('setting_key NOT IN (:...preservedKeys)', { preservedKeys })
+        }
+        await del.execute()
+
         await em.getRepository(PlatformSetting).insert(
-          PLATFORM_SETTING_DEFINITIONS.filter(
-            (def) => def.key !== 'platform.care_visit_workspace',
-          ).map((def) => ({
+          PLATFORM_SETTING_DEFINITIONS.filter((def) => !preservedSet.has(def.key)).map((def) => ({
             settingKey: def.key,
             valueJson: flat[def.key],
           })),
         )
-        afterStored = {
-          ...flat,
-          'platform.care_visit_workspace': beforeStored['platform.care_visit_workspace'],
+        const nextStored: Record<PlatformSettingKey, PlatformSettingStoredValue> = { ...flat }
+        for (const key of preservedKeys) {
+          nextStored[key] = beforeStored[key]
         }
+        afterStored = nextStored
       } else {
         await em.createQueryBuilder().delete().from(PlatformSetting).execute()
         await em.getRepository(PlatformSetting).insert(

@@ -4,6 +4,7 @@ import { InvoicesCard } from '@/components/clinicalReview/PatientDetail/Invoices
 import { PaymentsCard } from '@/components/clinicalReview/PatientDetail/PaymentsCard'
 import { MeasuresCard } from '@/components/clinicalReview/PatientDetail/MeasuresCard'
 import { NoahDeletedSection } from '@/components/clinicalReview/NoahDeletedSection'
+import { PatientIntakeSection } from '@/components/clinicalReview/PatientIntake/PatientIntakeSection'
 import { PoliciesCard } from '@/components/clinicalReview/PatientDetail/PoliciesCard'
 import { VisitsCard } from '@/components/clinicalReview/PatientDetail/VisitsCard'
 import { SessionSummary, StartDisplayButton } from '@/features/presenter'
@@ -117,6 +118,9 @@ export function PatientDetailView({
           />
           <SessionSummary patientSlug={patientSlug} />
           <MeasuresCard data={live} showSyncClinicalMeasures={showSyncClinicalMeasures} />
+          {live.patientIntakeViewEnabled === true ? (
+            <PatientIntakeSection patientSlug={patientSlug} enabled />
+          ) : null}
           {deletedGranted ? <NoahDeletedSection patientSlug={patientSlug} /> : null}
         </>
       ) : (

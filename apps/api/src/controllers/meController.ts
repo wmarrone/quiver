@@ -26,6 +26,7 @@ import { parseBody } from '../util/zodBody'
 import { readableOpsScope } from '../services/operational/readableOpsScope'
 import { sessionFieldsFromNonclinicalScope } from '../services/authz/resolveNonclinicalScope'
 import { isCareVisitWorkspaceEnabled } from '../services/careVisitWorkspace/careVisitWorkspaceGate'
+import { isPatientIntakeViewEnabled } from '../services/cdr/intake/patientIntakeViewGate'
 
 function principalToSessionPrincipal(
   p: Principal,
@@ -139,7 +140,13 @@ export function createMeController(dataSource: DataSource): {
         dataSource,
         p.effectiveOrgId,
       )
-      const body: SessionResponse = { principal, impersonation, careVisitWorkspaceEnabled }
+      const patientIntakeViewEnabled = await isPatientIntakeViewEnabled(dataSource)
+      const body: SessionResponse = {
+        principal,
+        impersonation,
+        careVisitWorkspaceEnabled,
+        patientIntakeViewEnabled,
+      }
       res.json(body)
     },
 

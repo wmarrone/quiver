@@ -50,6 +50,7 @@ const meta = {
     assistantMcpIpPerMinute: 300,
     documentsReaperEnabled: true,
     careVisitWorkspace: false,
+    patientIntakeViewEnabled: false,
   },
   sources: {
     'suno.apiBaseUrl': 'default' as const,
@@ -81,6 +82,7 @@ const meta = {
     'platform.assistant_mcp_ip_per_minute': 'default' as const,
     'platform.documents_reaper_enabled': 'default' as const,
     'platform.care_visit_workspace': 'default' as const,
+    'platform.patient_intake_view_enabled': 'default' as const,
   },
   rejectedSources: {},
 }

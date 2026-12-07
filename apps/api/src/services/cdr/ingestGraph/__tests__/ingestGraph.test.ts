@@ -32,6 +32,7 @@ const TODAYS_RUNNER_KINDS = [
   'visit',
   'device',
   'line_item',
+  'intake_submission',
 ] as const
 
 describe('ingest graph', () => {
@@ -53,7 +54,15 @@ describe('ingest graph', () => {
     }
     expect(harvestRunnerOrder.indexOf('patient')).toBeLessThan(harvestRunnerOrder.indexOf('visit'))
     expect(harvestRunnerOrder.indexOf('patient')).toBeLessThan(harvestRunnerOrder.indexOf('device'))
-    expect(harvestRunnerOrder.indexOf('patient')).toBeLessThan(harvestRunnerOrder.indexOf('line_item'))
+    expect(harvestRunnerOrder.indexOf('patient')).toBeLessThan(
+      harvestRunnerOrder.indexOf('line_item'),
+    )
+    expect(harvestRunnerOrder.indexOf('patient')).toBeLessThan(
+      harvestRunnerOrder.indexOf('intake_submission'),
+    )
+    expect(harvestRunnerOrder.indexOf('visit')).toBeLessThan(
+      harvestRunnerOrder.indexOf('intake_submission'),
+    )
   })
 
   it('reserves feed capture kinds from @quiver/types, not a copied literal', () => {
@@ -99,16 +108,16 @@ describe('file-level waits', () => {
     const older = new Date('2026-09-01T00:00:00.000Z')
     const newer = new Date('2026-09-02T00:00:00.000Z')
     expect(
-      canConsumeWindow(
-        [{ kind, windowFrom: older, status: 'pending' }],
-        { kind, windowFrom: newer },
-      ),
+      canConsumeWindow([{ kind, windowFrom: older, status: 'pending' }], {
+        kind,
+        windowFrom: newer,
+      }),
     ).toBe(false)
     expect(
-      canConsumeWindow(
-        [{ kind, windowFrom: older, status: 'consumed' }],
-        { kind, windowFrom: newer },
-      ),
+      canConsumeWindow([{ kind, windowFrom: older, status: 'consumed' }], {
+        kind,
+        windowFrom: newer,
+      }),
     ).toBe(true)
     expect(
       canConsumeWindow([{ kind, windowFrom: older, status: 'gap' }], { kind, windowFrom: newer }),

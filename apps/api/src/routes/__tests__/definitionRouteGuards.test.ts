@@ -30,7 +30,7 @@ function guardTable(): string {
   return blob
 }
 
-const GUARD_TABLE_SHA256 = '8cf25ba739d847382c43c625d5ebbb1db10b50d1061d67dda18b49f607882163'
+const GUARD_TABLE_SHA256 = '0d7df6ef06fb4ee73c861cae99604aa4add530977863186b8cd689632efc05e6'
 
 describe('definition route guards (QVR-83 AC8)', () => {
   it('keeps the merged guard set for vcp, archimedes, financial, rpt, marketing, and cdr', () => {

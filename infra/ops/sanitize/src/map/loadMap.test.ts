@@ -45,14 +45,21 @@ entries:
 const mapPath = fileURLToPath(new URL('../../classification-map.yaml', import.meta.url))
 
 describe('loadMap', () => {
-  it('loads map v21 with a format on every scrub_fake entry (QVR-19-AC28)', () => {
+  it('loads map v22 with a format on every scrub_fake entry (QVR-19-AC28)', () => {
     const loaded = loadMap(mapPath)
-    expect(loaded.map.map_version).toBe(21)
+    expect(loaded.map.map_version).toBe(22)
     const tables = new Set(loaded.map.entries.map((entry) => entry.table))
     expect(tables.has('staff_profile')).toBe(true)
     expect(tables.has('staff_license')).toBe(true)
     expect(tables.has('questionnaire_attestation')).toBe(true)
     expect(tables.has('cdr_visit_window_tick_lease')).toBe(true)
+    expect(tables.has('cdr_intake_form_assignment')).toBe(true)
+    expect(tables.has('cdr_intake_mapping_version')).toBe(true)
+    expect(tables.has('cdr_intake_drift_event')).toBe(true)
+    expect(tables.has('cdr_intake_snapshot')).toBe(true)
+    expect(tables.has('cdr_intake_snapshot_link')).toBe(true)
+    expect(tables.has('cdr_intake_sync_state')).toBe(true)
+    expect(tables.has('cdr_intake_visit_day_lease')).toBe(true)
     expect(tables.has('attestation_review')).toBe(false)
     const rules = loaded.map.audit_resource_id ?? []
     expect(rules.map(({ notes: _notes, ...rule }) => rule)).toEqual([
@@ -87,6 +94,12 @@ describe('loadMap', () => {
         lookup: 'noah_es_connection',
         else_lookup: 'org',
       },
+      {
+        resource_type: 'cdr_intake_form_assignment',
+        action: 'lookup',
+        lookup: 'cdr_intake_form_assignment',
+        else_lookup: 'org',
+      },
     ])
     const cited: Record<string, readonly string[]> = {
       zero: ['marketingSupportListController.ts:176'],
@@ -108,7 +121,7 @@ describe('loadMap', () => {
       }
     }
     const fakes = loaded.map.entries.filter((entry) => entry.action === 'scrub_fake')
-    expect(fakes).toHaveLength(129)
+    expect(fakes).toHaveLength(134)
     for (const entry of fakes) expect(entry.fake_format).toBeTruthy()
   })
 

@@ -64,11 +64,8 @@ export async function readableOpsScope(
 
   if (opts?.featureKeys != null && opts.featureKeys.length > 0) {
     const resolver = new FeatureAccessResolver(db, principal)
-    const assigned = await resolveAssignedPracticesForAny(
-      db,
-      principal,
-      opts.featureKeys,
-      (key) => resolver.isRoleEligible(key),
+    const assigned = await resolveAssignedPracticesForAny(db, principal, opts.featureKeys, (key) =>
+      resolver.isRoleEligible(key),
     )
     if (assigned.kind === 'none') {
       practices = []

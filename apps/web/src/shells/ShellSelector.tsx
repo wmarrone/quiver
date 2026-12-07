@@ -113,6 +113,7 @@ export function ShellSelector() {
             ehrPracticeId: orgDetailQuery.data?.ehrPracticeId,
             isPracticeGroup: orgDetailQuery.data?.isPracticeGroup === true,
             features: featureList,
+            patientIntakeViewEnabled: session?.patientIntakeViewEnabled === true,
           })
         : []
     const baseNav = buildShellNav({
@@ -142,6 +143,7 @@ export function ShellSelector() {
     orgDetailQuery.data?.ehrSystem,
     orgDetailQuery.data?.ehrPracticeId,
     orgDetailQuery.data?.isPracticeGroup,
+    session?.patientIntakeViewEnabled,
   ])
 
   const onSelectOrg = useCallback(

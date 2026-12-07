@@ -39,6 +39,7 @@ import { WorkflowAssignmentItem } from '../../entities/WorkflowAssignmentItem'
 import { WorkflowResponse } from '../../entities/WorkflowResponse'
 import { WorkflowDefinition } from '../../entities/WorkflowDefinition'
 import { CdrPatient } from '../../entities/CdrPatient'
+import { assertDefinitionAssignable, isDefinitionAssignable } from './assignableDefinitionGuard'
 import { verificationPolicyNeedsKnowledge } from '../guest/guestVerificationService'
 import { assertSignaturePhi, signatureQuestions } from '../signature/attestationService.js'
 import {
@@ -117,14 +118,34 @@ export async function createAssignment(
     subjectPatientSlug: input.subjectPatientSlug,
   })
   assertKnowledgeHasPatient(verificationPolicy, subjectPatientId)
+  const recipientEmail = normalizeRecipientEmail(input.recipientEmail ?? null)
+  const recipientPhone = normalizeRecipientPhone(input.recipientPhone ?? null)
   const defRepo = dataSource.getRepository(WorkflowDefinition)
+  // Resolve and validate every definition BEFORE creating the assignment so a
+  // rejected non-assignable or missing definition writes zero rows (BH45R-1).
+  const resolvedItems: Array<{
+    row: CreateAssignmentInput['items'][number]
+    def: WorkflowDefinition
+  }> = []
+  for (const row of input.items) {
+    const version = row.definitionVersion ?? 1
+    const def = await defRepo.findOne({
+      where: { slug: row.definitionSlug, version, status: 'published' },
+    })
+    if (def == null) {
+      throw new Error(`Workflow definition not found: ${row.definitionSlug} v${version}`)
+    }
+    assertDefinitionAssignable(def)
+    resolvedItems.push({ row, def })
+  }
+
   const assignment = dataSource.getRepository(WorkflowAssignment).create({
     ownerOrgId,
     createdByUserId: principal.userId,
     createdInOrgId: principal.orgId,
     recipientName: input.recipientName,
-    recipientEmail: normalizeRecipientEmail(input.recipientEmail ?? null),
-    recipientPhone: normalizeRecipientPhone(input.recipientPhone ?? null),
+    recipientEmail,
+    recipientPhone,
     subjectPatientId,
     deliveryApp: input.deliveryApp ?? 'apex',
     deliveryMethod: input.deliveryMethod ?? 'email',
@@ -137,14 +158,7 @@ export async function createAssignment(
   await dataSource.getRepository(WorkflowAssignment).save(assignment)
 
   let seq = 0
-  for (const row of input.items) {
-    const version = row.definitionVersion ?? 1
-    const def = await defRepo.findOne({
-      where: { slug: row.definitionSlug, version, status: 'published' },
-    })
-    if (def == null) {
-      throw new Error(`Workflow definition not found: ${row.definitionSlug} v${version}`)
-    }
+  for (const { row, def } of resolvedItems) {
     const item = dataSource.getRepository(WorkflowAssignmentItem).create({
       workflowAssignmentId: assignment.id,
       workflowDefinitionId: def.id,
@@ -271,10 +285,11 @@ export async function patchAssignment(
 export async function listPublishedDefinitions(
   dataSource: DataSource,
 ): Promise<WorkflowDefinition[]> {
-  return dataSource.getRepository(WorkflowDefinition).find({
-    where: { status: 'published', deactivatedAt: IsNull() },
+  const rows = await dataSource.getRepository(WorkflowDefinition).find({
+    where: { status: 'published', isAssignable: true, deactivatedAt: IsNull() },
     order: { slug: 'ASC', version: 'DESC' },
   })
+  return rows.filter((def) => isDefinitionAssignable(def))
 }
 
 export type AddAssignmentItemInput = {
@@ -300,6 +315,7 @@ export async function addAssignmentItem(
   if (def == null) {
     throw new Error(`Workflow definition not found: ${input.definitionSlug} v${version}`)
   }
+  assertDefinitionAssignable(def)
   if (signatureQuestions(def.schema).length > 0) {
     assertSignaturePhi(def.schema, def.isPhi)
   }

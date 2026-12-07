@@ -307,3 +307,11 @@ Even with sale-items API harvest live, the billing API path is **incomplete**. C
 | **Line-item column gaps**      | API omits cost, paid/adjusted/returned amounts, serial, tier, referral vs CSV; dates are projected on new captures only. Payer split (`patient_responsibility`, `insurer_responsibility`, `billable`) is live and API-owned. | CSV import for CSV-owned columns; payer split fills on the next API sighting                                                |
 
 **Migration considerations:** new hash recipes at higher `hash_version` when invoice API lands; CSV rows with synthetic line ids remain valid; optional backfill to native API ids when endpoints ship. See [clinical-data-repository-architecture.md § Billing — path to API harvest](./clinical-data-repository-architecture.md#billing--path-to-api-harvest).
+
+## Patient intake form harvest (GET-only)
+
+When a practice has an active `cdr_intake_form_assignment`, the `intake_submission` ingest graph node pulls completed submissions incrementally via `GET /v1/forms/:formId/submissions/` using `updated_at__gte` from `cdr_intake_sync_state.submissions_updated_through` (advanced monotonically via SQL `CASE` only after a clean run completes). Operator schema proposals call `GET /v1/forms/:formId/` on demand and never read patient answers.
+
+- Only completed submissions are imported; drafts and in-progress submissions are skipped.
+- A dedicated 5-minute visit-day pull (Lane B inside `cdr_visit_window`, bounded to concurrency 2 with a 60-second budget and dedicated `cdr_intake_visit_day_lease`) refreshes intake submissions alongside appointment/patient visit-window syncs without sharing Lane A's org ingest lease.
+- Deactivating an assignment stops all Suno form HTTP calls on the next scheduled and visit-day ticks while leaving existing snapshots and unmatched rows readable.

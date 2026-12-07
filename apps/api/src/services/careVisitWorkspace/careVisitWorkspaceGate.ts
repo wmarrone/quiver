@@ -1,5 +1,5 @@
 import type { DataSource } from 'typeorm'
-import { PlatformSetting } from '../../entities/PlatformSetting'
+import { readDbOnlyBooleanSetting } from '../platformSettings/PlatformSettingsService'
 
 export type CareVisitWorkspaceGate = (effectiveOrgId: number) => Promise<boolean>
 
@@ -16,16 +16,7 @@ export async function isCareVisitWorkspaceEnabled(
   dataSource: DataSource,
   _effectiveOrgId: number,
 ): Promise<boolean> {
-  try {
-    const repo = dataSource.getRepository(PlatformSetting)
-    if (repo == null || typeof repo.findOne !== 'function') return false
-    const row = await repo.findOne({
-      where: { settingKey: 'platform.care_visit_workspace' },
-    })
-    return row != null && typeof row.valueJson === 'boolean' ? row.valueJson : false
-  } catch {
-    return false
-  }
+  return readDbOnlyBooleanSetting(dataSource, 'platform.care_visit_workspace')
 }
 
 export function createCareVisitWorkspaceGate(dataSource: DataSource): CareVisitWorkspaceGate {

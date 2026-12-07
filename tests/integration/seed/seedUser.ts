@@ -33,10 +33,9 @@ export async function seedUser(
     if (practice == null) {
       throw new Error('nonclinical scope "practice" is missing from the catalog')
     }
-    await ds.getRepository(UserOrgMembership).update(
-      { userId: saved.id, orgId: saved.orgId },
-      { nonclinicalScope: practice.code },
-    )
+    await ds
+      .getRepository(UserOrgMembership)
+      .update({ userId: saved.id, orgId: saved.orgId }, { nonclinicalScope: practice.code })
   }
   await grantEligiblePersonFeaturesForTest(ds, saved.id, saved.orgId)
   return saved
