@@ -2,7 +2,11 @@
 
 import { useXAxisScale, useYAxisScale } from 'recharts'
 
-import { AUDIOGRAM_DB_AXIS_ID, AUDIOGRAM_FREQ_AXIS_ID } from './audiogram-chart-utils.js'
+import {
+  AUDIOGRAM_DB_AXIS_ID,
+  AUDIOGRAM_EAR_OVERLAP_OFFSET_PX,
+  AUDIOGRAM_FREQ_AXIS_ID,
+} from './audiogram-chart-utils.js'
 import type { AudiogramComfortSeries } from './audiogram-comfort-series.js'
 import { AudiogramNoResponseArrow } from './audiogram-symbols.js'
 
@@ -14,8 +18,6 @@ function finiteScale(
   const plotted = scale(value)
   return typeof plotted === 'number' && Number.isFinite(plotted) ? plotted : null
 }
-
-const EAR_OVERLAP_OFFSET_PX = 6
 
 type ComfortCoord = {
   x: number
@@ -94,9 +96,9 @@ function ComfortSeriesMark({
   const arrowEar = series.earSide === 'left' ? 'left' : 'right'
   const earOffset =
     series.earSide === 'right'
-      ? -EAR_OVERLAP_OFFSET_PX
+      ? -AUDIOGRAM_EAR_OVERLAP_OFFSET_PX
       : series.earSide === 'left'
-        ? EAR_OVERLAP_OFFSET_PX
+        ? AUDIOGRAM_EAR_OVERLAP_OFFSET_PX
         : 0
   const coords = segments.flat()
   return (

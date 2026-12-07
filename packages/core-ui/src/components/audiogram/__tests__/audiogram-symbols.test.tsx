@@ -121,5 +121,22 @@ describe('AudiogramSymbol', () => {
       </svg>,
     )
     expect(right.container.querySelector('line')).not.toBeNull()
+    right.unmount()
+
+    // Sound-field NR arrows orient down-right for left ear and down-left for right ear.
+    const sfLeft = render(
+      <svg>
+        <AudiogramSymbol cx={20} cy={10} color="#0000FF" kind="sf" earSide="left" noResponse />
+      </svg>,
+    )
+    expect(sfLeft.container.querySelector('line[data-no-response-arrow="left"]')).not.toBeNull()
+    sfLeft.unmount()
+
+    const sfRight = render(
+      <svg>
+        <AudiogramSymbol cx={20} cy={10} color="#FF0000" kind="sf" earSide="right" noResponse />
+      </svg>,
+    )
+    expect(sfRight.container.querySelector('line[data-no-response-arrow="right"]')).not.toBeNull()
   })
 })

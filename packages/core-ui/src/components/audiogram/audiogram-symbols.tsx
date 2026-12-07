@@ -9,6 +9,8 @@ export type AudiogramSymbolProps = {
   cy: number
   color: string
   kind: AudiogramSymbolKind
+  /** Optional ear side used to orient directional no-response arrows on shared-glyph kinds (e.g. SF). */
+  earSide?: 'left' | 'right' | 'binaural' | 'unknown'
   noResponse?: boolean
   /** Offset right/left BC symbols horizontally across the frequency line (ANSI/ASHA). Disable in legends. */
   offsetBc?: boolean
@@ -67,6 +69,7 @@ export function AudiogramSymbol({
   cy,
   color,
   kind,
+  earSide,
   noResponse = false,
   offsetBc = true,
   label,
@@ -215,7 +218,8 @@ export function AudiogramSymbol({
     kind.startsWith('bc_left') ||
     kind.startsWith('ac_left') ||
     kind === 'unknown_cross' ||
-    kind === 'unknown_square'
+    kind === 'unknown_square' ||
+    (kind === 'sf' && earSide === 'left')
       ? 'left'
       : 'right'
 

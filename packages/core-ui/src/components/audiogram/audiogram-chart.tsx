@@ -39,6 +39,7 @@ import { AudiogramSymbol } from './audiogram-symbols.js'
 import {
   AUDIOGRAM_CHART_MARGIN,
   AUDIOGRAM_DB_AXIS_ID,
+  AUDIOGRAM_EAR_OVERLAP_OFFSET_PX,
   AUDIOGRAM_FREQ_AXIS_ID,
   audiogramHoverTooltipStyle,
 } from './audiogram-chart-utils.js'
@@ -92,19 +93,50 @@ type ChartDotProps = {
   seriesLabel: string
   earSide: AudiogramChartSeries['earSide']
   muted?: boolean
+  overlappingSfPoints?: ReadonlySet<string>
 }
+
+function sfOverlapKey(frequencyHz: number, levelDb: number): string {
+  return `${frequencyHz}:${levelDb}`
+}
+
+function overlappingSfPointKeys(series: AudiogramChartSeries[]): Set<string> {
+  const leftKeys = new Set<string>()
+  const rightKeys = new Set<string>()
+  for (const item of series) {
+    if (item.earSide !== 'left' && item.earSide !== 'right') continue
+    const target = item.earSide === 'left' ? leftKeys : rightKeys
+    for (const point of item.points) {
+      if (point.symbolKind !== 'sf' || point.levelDb == null) continue
+      target.add(sfOverlapKey(point.frequencyHz, point.levelDb))
+    }
+  }
+  const overlapping = new Set<string>()
+  for (const key of leftKeys) {
+    if (rightKeys.has(key)) overlapping.add(key)
+  }
+  return overlapping
+}
+
+type RechartsDotProps = Omit<
+  ChartDotProps,
+  'seriesKey' | 'seriesLabel' | 'earSide' | 'muted' | 'overlappingSfPoints'
+>
 
 // Recharts `dot` is a function, not a component.
 // eslint-disable-next-line react-refresh/only-export-components -- dot callback
-export function audiogramSeriesDot(series: AudiogramChartSeries) {
-  return (props: Omit<ChartDotProps, 'seriesKey' | 'seriesLabel' | 'earSide' | 'muted'>) =>
-    renderAudiogramSeriesDot(series, props)
+export function audiogramSeriesDot(
+  series: AudiogramChartSeries,
+  overlappingSfPoints?: ReadonlySet<string>,
+) {
+  return (props: RechartsDotProps) => renderAudiogramSeriesDot(series, props, overlappingSfPoints)
 }
 
 // eslint-disable-next-line react-refresh/only-export-components -- dot callback
 export function renderAudiogramSeriesDot(
   series: Pick<AudiogramChartSeries, 'key' | 'label' | 'earSide' | 'color' | 'muted'>,
-  props: Omit<ChartDotProps, 'seriesKey' | 'seriesLabel' | 'earSide' | 'muted'>,
+  props: RechartsDotProps,
+  overlappingSfPoints?: ReadonlySet<string>,
 ) {
   return (
     <ChartDot
@@ -114,6 +146,7 @@ export function renderAudiogramSeriesDot(
       seriesLabel={series.label}
       earSide={series.earSide}
       muted={series.muted}
+      overlappingSfPoints={overlappingSfPoints}
     />
   )
 }
@@ -127,10 +160,22 @@ function ChartDot({
   seriesLabel,
   earSide,
   muted = false,
+  overlappingSfPoints,
 }: ChartDotProps) {
   const registerTarget = useRegisterAudiogramHitTarget()
   const captureRef = React.useRef<SVGCircleElement>(null)
   const targetId = `${seriesKey}-${payload?.frequencyHz ?? 'na'}`
+  const sfOffset =
+    payload != null &&
+    payload.symbolKind === 'sf' &&
+    payload.levelDb != null &&
+    overlappingSfPoints?.has(sfOverlapKey(payload.frequencyHz, payload.levelDb))
+      ? earSide === 'right'
+        ? -AUDIOGRAM_EAR_OVERLAP_OFFSET_PX
+        : earSide === 'left'
+          ? AUDIOGRAM_EAR_OVERLAP_OFFSET_PX
+          : 0
+      : 0
 
   React.useLayoutEffect(() => {
     const el = captureRef.current
@@ -177,6 +222,7 @@ function ChartDot({
     registerTarget,
     seriesKey,
     seriesLabel,
+    sfOffset,
     targetId,
   ])
 
@@ -193,10 +239,11 @@ function ChartDot({
 
   const symbol = (
     <AudiogramSymbol
-      cx={cx}
+      cx={cx + sfOffset}
       cy={cy}
       color={color}
       kind={payload.symbolKind}
+      earSide={earSide}
       noResponse={payload.noResponse}
       captureRef={captureRef}
     />
@@ -279,6 +326,7 @@ function AudiogramChartBody({
   const frequencyAxis = audiogramFrequencyAxisConfig(maxPlottedFrequencyHz(series, comfortSeries))
   const dbHlTicks = audiogramDbHlAxisTicks()
   const renderKey = chartRenderKey(series, frequencyAxis.domain[1])
+  const overlappingSfPoints = React.useMemo(() => overlappingSfPointKeys(series), [series])
 
   const onPointerMove = React.useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
@@ -442,7 +490,7 @@ function AudiogramChartBody({
                 strokeOpacity={s.muted ? 0.55 : 1}
                 strokeWidth={s.muted ? 1.25 : 1.5}
                 connectNulls={false}
-                dot={audiogramSeriesDot(s)}
+                dot={audiogramSeriesDot(s, overlappingSfPoints)}
                 activeDot={false}
                 isAnimationActive={false}
               />

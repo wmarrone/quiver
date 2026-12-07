@@ -10,6 +10,9 @@ export const AUDIOGRAM_CHART_MARGIN = { top: 28, right: 20, bottom: 24, left: 48
 export const AUDIOGRAM_FREQ_AXIS_ID = 'audiogram-frequency'
 export const AUDIOGRAM_DB_AXIS_ID = 'audiogram-intensity'
 
+/** Horizontal separation (±px) for identical left/right glyphs (M, U, S) sharing one coordinate. */
+export const AUDIOGRAM_EAR_OVERLAP_OFFSET_PX = 6
+
 const LOG_FREQ_MIN = Math.log10(AUDIOGRAM_FREQUENCY_DOMAIN[0])
 const LOG_FREQ_MAX = Math.log10(AUDIOGRAM_FREQUENCY_DOMAIN[1])
 const DB_RANGE = AUDIOGRAM_DB_HL_DOMAIN[1] - AUDIOGRAM_DB_HL_DOMAIN[0]

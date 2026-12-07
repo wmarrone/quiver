@@ -378,4 +378,82 @@ describe('AudiogramChart', () => {
     )
     expect(nrBottomY).toBeLessThanOrEqual(clipBottom)
   })
+
+  it('QVR-286: splits overlapping right and left SF (S) glyphs horizontally while keeping non-overlapping and unknown SF centered', () => {
+    const sfOverlapAudg = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'SF',
+          transducer: 'sound_field',
+          hearingInstrumentCondition: 'UnAided',
+          tonePoints: [
+            { frequencyHz: 125, levelDb: 60, status: 'NoResponse', masked: false },
+            { frequencyHz: 1000, levelDb: 60, status: 'Normal', masked: false },
+            { frequencyHz: 4000, levelDb: 50, status: 'Normal', masked: false },
+            { frequencyHz: 8000, levelDb: 60, status: 'Normal', masked: false },
+          ],
+        },
+        {
+          earSide: 'left',
+          stimulusOutput: 'SF',
+          transducer: 'sound_field',
+          hearingInstrumentCondition: 'UnAided',
+          tonePoints: [
+            { frequencyHz: 125, levelDb: 60, status: 'NoResponse', masked: false },
+            { frequencyHz: 1000, levelDb: 60, status: 'Normal', masked: false },
+            { frequencyHz: 4000, levelDb: 70, status: 'Normal', masked: false },
+            { frequencyHz: 8000, levelDb: 60, status: 'Normal', masked: false },
+          ],
+        },
+        {
+          earSide: 'unknown',
+          stimulusOutput: 'SF',
+          transducer: 'sound_field',
+          tonePoints: [{ frequencyHz: 1000, levelDb: 60, status: 'Normal', masked: false }],
+        },
+      ],
+    })!
+
+    const { container } = render(<AudiogramChart audg={sfOverlapAudg} />)
+    const clipRect = container.querySelector('clipPath rect')!
+    const clipLeft = Number(clipRect.getAttribute('x'))
+    const clipRight = clipLeft + Number(clipRect.getAttribute('width'))
+
+    const sTexts = [...container.querySelectorAll('.recharts-line-dots text')].filter(
+      (t) => t.textContent === 'S',
+    )
+    const rightSs = sTexts.filter((t) => t.getAttribute('fill') === '#FF0000')
+    const leftSs = sTexts.filter((t) => t.getAttribute('fill') === '#0000FF')
+    // Right has 4 points, Left has 4 points, plus 1 unknown-ear SF (fallback color #0000FF, index 0).
+    expect(rightSs).toHaveLength(4)
+    expect(leftSs).toHaveLength(5)
+
+    // Unknown-ear SF stays centered at 1000 Hz; overlapping right/left split symmetrically (-6px / +6px) around it.
+    const unknown1000X = Number(leftSs[4]!.getAttribute('x'))
+    expect(Number(rightSs[1]!.getAttribute('x'))).toBeCloseTo(unknown1000X - 6, 3)
+    expect(Number(leftSs[1]!.getAttribute('x'))).toBeCloseTo(unknown1000X + 6, 3)
+
+    // Non-overlapping 4000 Hz SF (different levels: 50 vs 70 dB) stays centered at the same frequency x.
+    expect(Number(rightSs[2]!.getAttribute('x'))).toBeCloseTo(
+      Number(leftSs[2]!.getAttribute('x')),
+      3,
+    )
+
+    // Overlapping 125 Hz NR arrows track split centers and orient outward (right down-left, left down-right).
+    const rightNr = container.querySelector(
+      '.recharts-line-dots line[data-no-response-arrow="right"]',
+    )!
+    const leftNr = container.querySelector(
+      '.recharts-line-dots line[data-no-response-arrow="left"]',
+    )!
+    expect(Number(rightNr.getAttribute('x1'))).toBeCloseTo(Number(rightSs[0]!.getAttribute('x')), 3)
+    expect(Number(leftNr.getAttribute('x1'))).toBeCloseTo(Number(leftSs[0]!.getAttribute('x')), 3)
+    expect(Number(rightNr.getAttribute('x1'))).toBeLessThan(Number(leftNr.getAttribute('x1')))
+
+    // Edge-frequency split SF glyphs at 125 Hz and 8000 Hz remain well inside the plot clip rectangle.
+    expect(Number(rightSs[0]!.getAttribute('x'))).toBeGreaterThanOrEqual(clipLeft + 4)
+    expect(Number(leftSs[3]!.getAttribute('x'))).toBeLessThanOrEqual(clipRight - 4)
+  })
 })
