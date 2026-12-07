@@ -1,35 +1,27 @@
-{
-  "provenance": "Scrubbed copy of arrow-audiology/noah-tools fixtures/webhooks/patient-merged/events.json (QVR-73 QA capture, 2026-12-07). Synthetic GUIDs only; zero PHI.",
-  "postMergeGet": {
-    "source": { "status": 404, "errorCode": "not_found" },
-    "destination": { "status": 200 }
-  },
-  "observedFollowOnOrder": ["PatientMerged"],
-  "events": [
-    {
-      "NotificationEventId": "00000000-0000-4000-8000-000000000101",
-      "EventType": "PatientMerged",
-      "TenantId": "00000000-0000-4000-8000-000000000001",
-      "CorrelationId": null,
-      "TransmissionDate": "2026-10-16T00:00:00.0000000Z",
-      "Event": {
-        "EventDate": "2026-10-16T00:00:00.0000000Z",
-        "ResourceId": "00000000-0000-4000-8000-000000000011",
-        "References": [
-          {
-            "Rel": "selfLegacyId",
-            "ResourceId": "1000"
-          },
-          {
-            "Rel": "DestinationId",
-            "ResourceId": "00000000-0000-4000-8000-000000000012"
-          },
-          {
-            "Rel": "DestinationLegacyId",
-            "ResourceId": "1002"
-          }
-        ]
-      }
+[
+  {
+    "NotificationEventId": "00000000-0000-4000-8000-000000000101",
+    "EventType": "PatientMerged",
+    "TenantId": "00000000-0000-4000-8000-000000000001",
+    "CorrelationId": null,
+    "TransmissionDate": "2026-10-16T00:00:00.0000000Z",
+    "Event": {
+      "EventDate": "2026-10-16T00:00:00.0000000Z",
+      "ResourceId": "00000000-0000-4000-8000-000000000011",
+      "References": [
+        {
+          "Rel": "selfLegacyId",
+          "ResourceId": "1000"
+        },
+        {
+          "Rel": "DestinationId",
+          "ResourceId": "00000000-0000-4000-8000-000000000012"
+        },
+        {
+          "Rel": "DestinationLegacyId",
+          "ResourceId": "1002"
+        }
+      ]
     }
-  ]
-}
+  }
+]

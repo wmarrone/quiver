@@ -513,7 +513,9 @@ export async function applyPatientMerged(
     if (sourceTomb?.kind === 'merged') {
       const existingSurvivor =
         sourceTomb.mergedIntoGuid != null ? guidOf(sourceTomb.mergedIntoGuid) : null
-      if (existingSurvivor !== survivorGuid) {
+      const resolvedSurvivor =
+        survivor?.noahPatientGuid != null ? guidOf(survivor.noahPatientGuid) : survivorGuid
+      if (existingSurvivor !== survivorGuid && existingSurvivor !== resolvedSurvivor) {
         logNoahEsMergeDisagreement(input.target ?? 'api', input.eventId)
       }
       return empty('already_merged')

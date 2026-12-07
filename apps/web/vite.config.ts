@@ -31,9 +31,6 @@ export default defineConfig({
     },
   },
   server: {
-    // Bind every interface. The default `localhost` host resolves to ::1 only, so
-    // browsers that open 127.0.0.1 get a refused connection.
-    host: true,
     proxy: {
       '/api': { target: 'http://127.0.0.1:3000', changeOrigin: true },
       // API owns most /auth/* (callback, session, initiate POST, OTP, …).
