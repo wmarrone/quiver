@@ -97,6 +97,7 @@ describe('NOAH ES webhook increment', () => {
         correlationId: 'corr-1',
         tenantId: 'tenant-a',
         transmissionAt: new Date('2026-10-04T12:00:00.000Z'),
+        mergeSurvivorGuid: null,
         referenceIdsJson:
           '[{"rel":"selfLegacyId","resourceId":"1"},{"rel":"self","resourceId":"patient-1"}]',
       },
@@ -139,6 +140,7 @@ describe('NOAH ES webhook increment', () => {
         correlationId: 'corr-perm',
         tenantId: 'tenant-a',
         transmissionAt: new Date('2026-10-04T12:00:00.000Z'),
+        mergeSurvivorGuid: null,
         referenceIdsJson: null,
       },
     ])

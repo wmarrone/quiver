@@ -40,7 +40,13 @@ import {
 import type { DataSource } from 'typeorm'
 import { noahEsEventPatientLookupSql } from '../noahEsEventPatientLookup'
 import { handleNoahEsPatientMerged, requeueMergePartiesMissing } from '../noahEsPatientMerged'
-import { parseNoahReferenceIds, parseNoahTransmission } from '../noahEsReferenceIds'
+import {
+  parseMergeSurvivorGuid,
+  parseNoahReferenceIds,
+  parseNoahTransmission,
+} from '../noahEsReferenceIds'
+import { normalizeEvent } from '../NoahEsWebhookService'
+import patientMergedFixture from './fixtures/patient-merged.json'
 import type { NoahEsEvent } from '../../../entities/NoahEsEvent'
 
 function headers(deprecated: string | null, sunset: string | null, status = 200) {
@@ -176,6 +182,42 @@ describe('Noah reference ids and transmission', () => {
       resourceId: `id${index}`,
     }))
     expect(parseNoahReferenceIds(eight)).toHaveLength(8)
+  })
+
+  it('parses the QVR-73 PatientMerged fixture into mergeSurvivorGuid and fails closed when DestinationId is missing', () => {
+    const [parsed] = normalizeEvent(patientMergedFixture.events[0])
+    expect(parsed).toBeDefined()
+    expect(parsed!.eventType).toBe('PatientMerged')
+    expect(parsed!.resourceId).toBe('00000000-0000-4000-8000-000000000011')
+    expect(parsed!.mergeSurvivorGuid).toBe('00000000-0000-4000-8000-000000000012')
+    expect(parsed!.transmissionAt?.toISOString()).toBe('2026-10-16T00:00:00.000Z')
+    expect(JSON.parse(parsed!.referenceIdsJson!)).toEqual([
+      { rel: 'selfLegacyId', resourceId: '1000' },
+      { rel: 'DestinationId', resourceId: '00000000-0000-4000-8000-000000000012' },
+      { rel: 'DestinationLegacyId', resourceId: '1002' },
+    ])
+
+    // Malformed / missing DestinationId fails closed (null -> merge_parties_missing)
+    const [missingDest] = normalizeEvent({
+      ...patientMergedFixture.events[0],
+      Event: {
+        ResourceId: '00000000-0000-4000-8000-000000000011',
+        References: [{ Rel: 'selfLegacyId', ResourceId: '1000' }],
+      },
+    })
+    expect(missingDest!.mergeSurvivorGuid).toBeNull()
+
+    // Non-GUID DestinationId fails closed
+    expect(
+      parseMergeSurvivorGuid('PatientMerged', [{ rel: 'DestinationId', resourceId: 'not-a-guid' }]),
+    ).toBeNull()
+
+    // Non-PatientMerged events never populate mergeSurvivorGuid
+    expect(
+      parseMergeSurvivorGuid('PatientUpdated', [
+        { rel: 'DestinationId', resourceId: '00000000-0000-4000-8000-000000000012' },
+      ]),
+    ).toBeNull()
   })
 })
 

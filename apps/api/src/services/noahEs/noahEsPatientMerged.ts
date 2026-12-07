@@ -3,8 +3,10 @@ import type { NoahEsEvent } from '../../entities/NoahEsEvent'
 import { applyPatientMerged } from './noahEsLifecycleWriter'
 
 /**
- * The PatientMerged payload shape is not confirmed. Do not guess which stored
- * rel is the survivor. A later parser sets merge_survivor_guid and requeues.
+ * Apply a PatientMerged webhook once normalizeEvent has populated merge_survivor_guid
+ * from the confirmed References[Rel="DestinationId"] entry (QVR-73).
+ * Notices lacking merge_survivor_guid or source resourceId still fail closed as
+ * merge_parties_missing.
  */
 export async function handleNoahEsPatientMerged(
   dataSource: DataSource,

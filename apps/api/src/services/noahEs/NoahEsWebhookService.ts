@@ -8,7 +8,11 @@ import {
   NOAH_ES_WEBHOOK_IP_WINDOW_MS,
 } from './noahEsEventConstants'
 import { noahEsSelfHref } from './noahEsEventHref'
-import { parseNoahReferenceIds, parseNoahTransmission } from './noahEsReferenceIds'
+import {
+  parseMergeSurvivorGuid,
+  parseNoahReferenceIds,
+  parseNoahTransmission,
+} from './noahEsReferenceIds'
 import { noahEsWebhookSignatureMatches } from './noahEsWebhookSignature'
 import type { TypeOrmNoahEsStore } from './noahEsStore'
 
@@ -141,6 +145,7 @@ export type NoahEsIncomingEvent = {
   correlationId: string | null
   tenantId: string | null
   transmissionAt: Date | null
+  mergeSurvivorGuid: string | null
   referenceIdsJson: string | null
 }
 
@@ -162,6 +167,7 @@ export function normalizeEvent(entry: unknown): NoahEsIncomingEvent[] {
       correlationId: stringField(record, 'CorrelationId', 'correlationId'),
       tenantId: stringField(record, 'TenantId', 'tenantId'),
       transmissionAt: parseNoahTransmission(record.TransmissionDate ?? record.transmissionDate),
+      mergeSurvivorGuid: parseMergeSurvivorGuid(eventType, references),
       referenceIdsJson: references.length > 0 ? JSON.stringify(references) : null,
     },
   ]
@@ -207,7 +213,7 @@ async function insertEvents(
       skipped += 1
       continue
     }
-    placeholders.push('(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    placeholders.push('(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     params.push(
       connectionId,
       row.notificationEventId,
@@ -220,6 +226,7 @@ async function insertEvents(
       row.correlationId,
       row.tenantId,
       row.transmissionAt,
+      row.mergeSurvivorGuid,
       row.referenceIdsJson,
     )
   }
@@ -245,7 +252,8 @@ async function insertEvents(
     `
     INSERT INTO noah_es_event (
       connection_id, notification_event_id, event_type, status, attempt, available_at,
-      resource_id, href, correlation_id, tenant_id, transmission_at, reference_ids_json
+      resource_id, href, correlation_id, tenant_id, transmission_at,
+      merge_survivor_guid, reference_ids_json
     ) VALUES ${placeholders.join(', ')}
     ON DUPLICATE KEY UPDATE id = id
     `,
