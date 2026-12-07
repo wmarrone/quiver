@@ -621,7 +621,7 @@ export class PlatformSettingsService {
             valueJson: flat[def.key],
           })),
         )
-        const nextStored = { ...flat }
+        const nextStored: Record<PlatformSettingKey, PlatformSettingStoredValue> = { ...flat }
         for (const key of preservedKeys) {
           nextStored[key] = beforeStored[key]
         }
