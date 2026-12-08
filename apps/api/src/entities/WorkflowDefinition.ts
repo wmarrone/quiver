@@ -35,6 +35,9 @@ export class WorkflowDefinition {
   @Column({ type: 'boolean', name: 'is_phi', default: false })
   isPhi!: boolean
 
+  @Column({ type: 'boolean', name: 'is_assignable', default: true })
+  isAssignable!: boolean
+
   @Column({ type: 'varchar', length: 20, default: 'published' })
   status!: WorkflowDefinitionStatus
 

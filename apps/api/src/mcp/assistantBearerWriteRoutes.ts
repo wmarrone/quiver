@@ -47,6 +47,7 @@ export const ASSISTANT_NEVER_AGENT_ROUTES = [
   '/api/orgs/:slug/ehr-connection/sync-clinical-measures',
   '/api/orgs/:slug/locations/:sourceSlug/merge',
   '/api/orgs/:slug/noah-es-connection',
+  '/api/orgs/:slug/intake-assignment',
   '/api/rpt/patient-cohorts/recompute',
   '/api/cdr/sage-export-allowlist',
   '/api/questionnaires',

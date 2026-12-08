@@ -63,6 +63,7 @@ function emptyKindCounts(): KindCounts {
     visit: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
     device: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
     line_item: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
+    intake_submission: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
     noah_clinical: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
   }
 }

@@ -1,6 +1,7 @@
 import { ClinicalPracticeGate } from '@/components/clinical/ClinicalPracticeGate'
 import { useClinicalPracticeOptional } from '@/hooks/clinicalPracticeContext'
 import { useNoahDeletedGranted } from '@/hooks/useNoahDeleted'
+import { useSessionQuery } from '@/hooks/useSession'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 
 function useClinicalReviewBasePath(): string {
@@ -28,6 +29,8 @@ export function ClinicalReviewOutlet() {
   const basePath = useClinicalReviewBasePath()
   const clinical = useClinicalPracticeOptional()
   const deletedGranted = useNoahDeletedGranted()
+  const sessionQuery = useSessionQuery()
+  const intakeViewEnabled = sessionQuery.data?.patientIntakeViewEnabled === true
   // Preserve practice on tab nav so Clinical ↔ tabs keep the same portfolio practice.
   const search = basePath === '/clinical-review' ? practiceSearch(clinical?.practiceSlug) : ''
 
@@ -74,6 +77,14 @@ export function ClinicalReviewOutlet() {
               className={({ isActive }) => tabClass(isActive)}
             >
               Deleted in Noah
+            </NavLink>
+          ) : null}
+          {intakeViewEnabled ? (
+            <NavLink
+              to={`${basePath}/unmatched-intake${search}`}
+              className={({ isActive }) => tabClass(isActive)}
+            >
+              Unmatched intake
             </NavLink>
           ) : null}
         </nav>

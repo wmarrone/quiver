@@ -175,9 +175,7 @@ describe('UserMembershipsPanel home-org row', () => {
     server.use(
       http.get(`${testApiBase}/api/users/usr/memberships`, () =>
         HttpResponse.json({
-          memberships: [
-            membership(1, 'platform', 'Platform', { orgType: 0, isAdmin: true }),
-          ],
+          memberships: [membership(1, 'platform', 'Platform', { orgType: 0, isAdmin: true })],
         }),
       ),
       http.get(`${testApiBase}/api/users/usr/memberships/platform/feature-assignments`, () =>

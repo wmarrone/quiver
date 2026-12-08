@@ -536,6 +536,18 @@ When Suno ships sales/invoices, products, and payments endpoints, follow-up slic
 
 ---
 
+## 16b. Suno patient intake import (read-only snapshots)
+
+Practices may opt into Suno patient intake form import by assigning a Suno form ID and an append-only mapping version pinned to the canonical `arrow-patient-intake` template (`cdr_intake_form_assignment` and `cdr_intake_mapping_version`). When no active assignment exists for a practice, scheduled harvest and visit-day ticks make zero Suno form requests.
+
+- **Suno access:** strictly HTTP `GET` through `SunoClient` using the practice's existing EHR credentials (`GET /v1/forms/:formId/` and `GET /v1/forms/:formId/submissions/`). Form IDs are validated against a strict opaque-ID pattern and URL-encoded before requests; query parameters carry only non-PHI watermark/ordering/pagination keys. Never calls Jotform or NOAH.
+- **Immutable snapshots & versioning:** raw submission payloads land in `cdr_source_capture` (`ehr_record_kind = 'intake_submission'`). Each distinct canonical answer set (`canonical_answers_sha256`, invariant to header-role reconfigurations and capture hash-recipe bumps) creates a new immutable `cdr_intake_snapshot` row (`snapshot_version` 1, 2, ...). Editing a mapping creates a new mapping version without mutating prior snapshots.
+- **Mutable link & unmatched queue:** `cdr_intake_snapshot_link` holds one mutable link row per snapshot (`patient_id`, `visit_id`, `unmatched_reason`). Auto-attach matches exact active `cdr_patient` rows within the same practice and binds visits without overwriting `cdr_patient`, `cdr_patient_policy`, `consent_decision`, or `workflow_*` tables. Unmatched submissions appear in the view-only **Unmatched intake** queue (`patient_not_synced` or `missing_patient_id`) and auto-attach on subsequent syncs for up to 30 days.
+- **Drift & DSSI-11:** unknown questions, missing mapped questions, or changed options never abort a submission; raw values are preserved in `unmapped_answers_json`, non-PHI drift counts and question IDs are recorded in `cdr_intake_drift_event`, and status derives as `drifted` until a new mapping version is saved. DSSI-11 scores are computed by `evaluateDssi11Outcome` only when the published reference text and option bands match verbatim (currently gated on published reference approval and returning `unavailable` until populated); wording/option drift returns `withheld` rather than failing the snapshot.
+- **Deactivation retention & kill switch:** soft-deactivating an assignment stops all future Suno form reads while keeping previously imported snapshots and existing unmatched queue rows visible. Staff chart/visit/unmatched intake routes require `cdr.clinical-review.read`, `canAccessPhi`, fail-closed audit logging, and the DB-only `platform.patient_intake_view_enabled` switch (default off; returns `404` when off).
+
+---
+
 ## 17. Known limitations
 
 - Scheduled harvest is a one-off Fargate task (EventBridge every 30 minutes) for orgs that opt in. Due practices harvest concurrently under cluster-wide caps (`suno.scheduledHarvestMaxConcurrent` / `MaxConcurrentHeavy`); incrementals acquire before queued orgs (queued still sit in the `fulls` wave, then take an incremental lease). A queued `pending_full_resync_at` is due-now watermarked incremental on that same Fargate task — not `mode: full`. Attended Refresh API data / Break-glass full harvest, clinical measures, and billing CSV stay on-demand buttons and take a per-org lease (`class = attended`) outside those caps; that lease is unique per API task and is renewed while the run is live. **Bring current** is removed. See [Suno file feed — architecture](./suno-file-feed-architecture.md).

@@ -1,6 +1,7 @@
 {
-  "head": "1745645100149",
+  "head": "1745645100151",
   "names": [
+    "AddCdrIntakeImportTables1745645100151",
     "AddOrgScopedSecretCiphertext1745645100073",
     "AssistantDeactivateToken1745645100132",
     "AssistantGrantScopeLevel1745645100130",
@@ -162,6 +163,7 @@
     "VcpPlanHydrationVersion1745645100124",
     "VcpPlannerFeature1745645100021",
     "VcpPlannerInvoiceAndVisitIndexes1745645100053",
-    "VendorContractAndOpsLicense1745645100047"
+    "VendorContractAndOpsLicense1745645100047",
+    "WorkflowDefinitionAssignable1745645100150"
   ]
 }

@@ -3,7 +3,7 @@ import type { DataSource, Repository } from 'typeorm'
 import { CdrIngestAcquireLatch } from '../../entities/CdrIngestAcquireLatch'
 import { CdrOrgIngestLease, type CdrOrgIngestLeaseClass } from '../../entities/CdrOrgIngestLease'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
-import { OrgIngestBusyError, launchIngestWork } from './ingestRunRegistry'
+import { OrgIngestBusyError, launchIngestWork, orgIngestBlockingWhere } from './ingestRunRegistry'
 import {
   interruptRunningIngestsForOrg,
   isRunningIngestHeartbeatStale,
@@ -192,7 +192,7 @@ export async function acquireOrgIngestLease(
     }
 
     const liveRun = await manager.getRepository(CdrIngestionRun).findOne({
-      where: { orgId: opts.orgId, status: 'running' },
+      where: orgIngestBlockingWhere(opts.orgId),
       select: { id: true, updatedAt: true, sourceRef: true },
       order: { updatedAt: 'DESC' },
     })

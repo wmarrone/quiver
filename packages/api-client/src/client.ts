@@ -29,6 +29,7 @@ import { createOpsScopeApi, type OpsScopeApi } from './opsScope.js'
 import { createDocumentsApi, type DocumentsApi } from './documents.js'
 import { createExternalCredentialsApi, type ExternalCredentialsApi } from './externalCredentials.js'
 import { createOrgEhrConnectionsApi, type OrgEhrConnectionsApi } from './orgEhrConnections.js'
+import { createIntakeAssignmentsApi, type IntakeAssignmentsApi } from './intakeAssignments.js'
 import { createNoahEsApi, type NoahEsApi } from './noahEs.js'
 import { createOrgLocationsApi, type OrgLocationsApi } from './orgLocations.js'
 import { createCdrApi, type CdrApi } from './cdr.js'
@@ -198,6 +199,7 @@ export class ApiClient implements ApiRequester {
   readonly documents: DocumentsApi
   readonly externalCredentials: ExternalCredentialsApi
   readonly orgEhrConnections: OrgEhrConnectionsApi
+  readonly intakeAssignments: IntakeAssignmentsApi
   readonly noahEs: NoahEsApi
   readonly orgLocations: OrgLocationsApi
   readonly cdr: CdrApi
@@ -249,6 +251,7 @@ export class ApiClient implements ApiRequester {
     this.documents = createDocumentsApi(this)
     this.externalCredentials = createExternalCredentialsApi(this)
     this.orgEhrConnections = createOrgEhrConnectionsApi(this)
+    this.intakeAssignments = createIntakeAssignmentsApi(this)
     this.noahEs = createNoahEsApi(this)
     this.orgLocations = createOrgLocationsApi(this)
     this.cdr = createCdrApi(this)

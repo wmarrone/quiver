@@ -7,6 +7,10 @@ import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { canPrincipalAccessPhi } from '../services/authz/withinOrg'
 import { requirePrincipal } from '../util/principal'
 import {
+  assertAssignmentDefinitionsAssignable,
+  NonAssignableDefinitionError,
+} from '../services/workflows/assignableDefinitionGuard'
+import {
   addAssignmentItem,
   buildStaffAssignmentDetail,
   completeAssignmentManually,
@@ -50,6 +54,14 @@ export function createWorkflowsController(dataSource: DataSource) {
     }
   }
 
+  function sendIfNonAssignable(res: Response, error: unknown): boolean {
+    if (error instanceof NonAssignableDefinitionError) {
+      sendProblem(res, 409, PROBLEM_TYPES.conflict, error.message)
+      return true
+    }
+    return false
+  }
+
   async function listDefinitions(_req: Request, res: Response): Promise<void> {
     const defs = await listPublishedDefinitions(dataSource)
     res.json({
@@ -58,6 +70,7 @@ export function createWorkflowsController(dataSource: DataSource) {
         version: d.version,
         title: d.title,
         isPhi: d.isPhi,
+        isAssignable: d.isAssignable,
       })),
     })
   }
@@ -140,6 +153,7 @@ export function createWorkflowsController(dataSource: DataSource) {
         items,
       })
     } catch (e) {
+      if (sendIfNonAssignable(res, e)) return
       sendProblem(
         res,
         400,
@@ -241,6 +255,12 @@ export function createWorkflowsController(dataSource: DataSource) {
     if (assignment == null) {
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
       return
+    }
+    try {
+      await assertAssignmentDefinitionsAssignable(dataSource, assignment.id)
+    } catch (e) {
+      if (sendIfNonAssignable(res, e)) return
+      throw e
     }
     const body = req.body as { reissue?: unknown; sendEmail?: unknown }
     const reissue = body.reissue === true
@@ -372,6 +392,12 @@ export function createWorkflowsController(dataSource: DataSource) {
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
       return
     }
+    try {
+      await assertAssignmentDefinitionsAssignable(dataSource, assignment.id)
+    } catch (e) {
+      if (sendIfNonAssignable(res, e)) return
+      throw e
+    }
     await revokeActiveGrantsForAssignment(dataSource, assignment.id)
     const { grant, rawToken } = await createKioskGrant(dataSource, {
       assignmentId: assignment.id,
@@ -448,6 +474,7 @@ export function createWorkflowsController(dataSource: DataSource) {
               : undefined,
       })
     } catch (e) {
+      if (sendIfNonAssignable(res, e)) return
       const msg = e instanceof Error ? e.message : 'Invalid item'
       if (msg.includes('draft')) {
         sendProblem(res, 409, PROBLEM_TYPES.conflict, msg)

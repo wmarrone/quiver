@@ -30,6 +30,13 @@ describe('platformSettingsCatalog defaults', () => {
     expect(PLATFORM_SETTING_BY_KEY.get('suno.visitWindowRefreshEnabled')?.defaultValue).toBe(true)
     expect(PLATFORM_SETTING_BY_KEY.get('suno.visitWindowRefreshEnabled')?.envVar).toBeNull()
     expect(PLATFORM_SETTING_BY_KEY.get('workQueue.maxConcurrentHeavy')?.defaultValue).toBe(1)
+    expect(PLATFORM_SETTING_BY_KEY.get('platform.patient_intake_view_enabled')).toMatchObject({
+      group: 'platform',
+      field: 'patientIntakeViewEnabled',
+      valueKind: 'boolean',
+      defaultValue: false,
+      envVar: null,
+    })
   })
 
   it('QVR-247-AC1: exposes no visit-window duration or cadence tuning keys in PLATFORM_SETTING_KEYS', () => {
@@ -86,6 +93,7 @@ describe('putPlatformSettingsRequestSchema', () => {
       assistantMcpIpPerMinute: 300,
       documentsReaperEnabled: true,
       careVisitWorkspace: false,
+      patientIntakeViewEnabled: false,
     },
   }
 
@@ -228,6 +236,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
         careVisitWorkspace: false,
+        patientIntakeViewEnabled: false,
       },
       sources: {
         'suno.apiBaseUrl': 'default',
@@ -259,6 +268,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'platform.assistant_mcp_ip_per_minute': 'default',
         'platform.documents_reaper_enabled': 'default',
         'platform.care_visit_workspace': 'default',
+        'platform.patient_intake_view_enabled': 'default',
       },
       rejectedSources: {},
     })
@@ -301,6 +311,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
         careVisitWorkspace: false,
+        patientIntakeViewEnabled: false,
       },
       sources: {
         'suno.apiBaseUrl': 'default',
@@ -332,6 +343,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'platform.assistant_mcp_ip_per_minute': 'default',
         'platform.documents_reaper_enabled': 'default',
         'platform.care_visit_workspace': 'default',
+        'platform.patient_intake_view_enabled': 'default',
       },
       rejectedSources: {},
     })
@@ -374,6 +386,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
         careVisitWorkspace: false,
+        patientIntakeViewEnabled: false,
       },
       sources: {
         'suno.apiBaseUrl': 'terraform',
@@ -424,6 +437,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
         careVisitWorkspace: false,
+        patientIntakeViewEnabled: false,
       },
       sources: {
         'suno.apiBaseUrl': 'default',
@@ -455,6 +469,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'platform.assistant_mcp_ip_per_minute': 'default',
         'platform.documents_reaper_enabled': 'default',
         'platform.care_visit_workspace': 'default',
+        'platform.patient_intake_view_enabled': 'default',
       },
       rejectedSources: {},
     })
@@ -462,6 +477,101 @@ describe('platformSettingsMetaPayloadSchema', () => {
     if (r.success) {
       expect(r.data.suno.visitWindowRefreshEnabled).toBe(true)
       expect(r.data.sources['suno.visitWindowRefreshEnabled']).toBe('default')
+    }
+  })
+
+  it('QVR-45 rolling deploy: PUT allows omitting patientIntakeViewEnabled (keeps undefined) and GET defaults missing sources to default', () => {
+    const putWithoutIntake = putPlatformSettingsRequestSchema.safeParse({
+      suno: {
+        apiBaseUrl: 'https://prod.suno.tech',
+        appBaseUrl: 'https://app.suno.tech',
+        pageDelayMs: 1000,
+        maxRetries: 5,
+        rateLimitMaxRetries: 12,
+        autoSyncIntervalMinutes: 240,
+        scheduledHarvestMaxConcurrent: 2,
+        scheduledHarvestMaxConcurrentHeavy: 1,
+        fileFeedMissingTypeGraceHours: 6,
+        visitWindowRefreshEnabled: true,
+      },
+      workQueue: { maxConcurrentHeavy: 1 },
+      noahEs: {
+        maxConcurrentEventDrains: 2,
+        eventCatchUpOrgBatch: 8,
+        maxConcurrentCollapses: 1,
+        eventBurstCollapseThreshold: 200,
+        eventDrainClaimBatch: 25,
+        webhookMaxPerConnectionHour: 300,
+        eventBacklogAlarmSeconds: 3600,
+        subscriptionCheckIntervalMinutes: 360,
+      },
+      bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
+      platform: {
+        assistantMcp: false,
+        assistantMcpWrite: false,
+        assistantMcpOperator: false,
+        assistantMcpWritePerMinute: 300,
+        assistantMcpWritePerDay: 0,
+        assistantMcpDeactivatePerHour: 60,
+        assistantMcpUserPerMinute: 300,
+        assistantMcpIpPerMinute: 300,
+        documentsReaperEnabled: true,
+      },
+    })
+    expect(putWithoutIntake.success).toBe(true)
+    if (putWithoutIntake.success) {
+      expect(putWithoutIntake.data.platform.patientIntakeViewEnabled).toBeUndefined()
+      expect(putWithoutIntake.data.platform.careVisitWorkspace).toBeUndefined()
+    }
+
+    const getFromOlderApi = platformSettingsMetaPayloadSchema.safeParse({
+      suno: {
+        apiBaseUrl: 'https://prod.suno.tech',
+        appBaseUrl: 'https://app.suno.tech',
+        pageDelayMs: 1000,
+        maxRetries: 5,
+        rateLimitMaxRetries: 12,
+        autoSyncIntervalMinutes: 240,
+        scheduledHarvestMaxConcurrent: 2,
+        scheduledHarvestMaxConcurrentHeavy: 1,
+        fileFeedMissingTypeGraceHours: 6,
+      },
+      workQueue: { maxConcurrentHeavy: 1 },
+      noahEs: {
+        maxConcurrentEventDrains: 2,
+        eventCatchUpOrgBatch: 8,
+        maxConcurrentCollapses: 1,
+        eventBurstCollapseThreshold: 200,
+        eventDrainClaimBatch: 25,
+        webhookMaxPerConnectionHour: 300,
+        eventBacklogAlarmSeconds: 3600,
+        subscriptionCheckIntervalMinutes: 360,
+      },
+      bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
+      platform: {
+        assistantMcp: false,
+        assistantMcpWrite: false,
+        assistantMcpOperator: false,
+        assistantMcpWritePerMinute: 300,
+        assistantMcpWritePerDay: 0,
+        assistantMcpDeactivatePerHour: 60,
+        assistantMcpUserPerMinute: 300,
+        assistantMcpIpPerMinute: 300,
+        documentsReaperEnabled: true,
+      },
+      sources: {
+        'suno.apiBaseUrl': 'database',
+      },
+      rejectedSources: {},
+    })
+    expect(getFromOlderApi.success).toBe(true)
+    if (getFromOlderApi.success) {
+      expect(getFromOlderApi.data.platform.patientIntakeViewEnabled).toBe(false)
+      expect(getFromOlderApi.data.platform.careVisitWorkspace).toBe(false)
+      expect(getFromOlderApi.data.sources['suno.apiBaseUrl']).toBe('database')
+      expect(getFromOlderApi.data.sources['platform.patient_intake_view_enabled']).toBe('default')
+      expect(getFromOlderApi.data.sources['platform.care_visit_workspace']).toBe('default')
+      expect(getFromOlderApi.data.sources['suno.visitWindowRefreshEnabled']).toBe('default')
     }
   })
 })

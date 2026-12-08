@@ -34,11 +34,7 @@ const BATCH_DEFER_WEBHOOK_FETCH = {
   webhook: 'fetch-one',
 } as const satisfies GraphEdge['satisfaction']
 
-function node(
-  id: GraphNodeId,
-  profile: GraphNode['profile'],
-  harvestRunner: boolean,
-): GraphNode {
+function node(id: GraphNodeId, profile: GraphNode['profile'], harvestRunner: boolean): GraphNode {
   return {
     id,
     profile,
@@ -67,6 +63,7 @@ export const INGEST_NODES: readonly GraphNode[] = [
   node('device', 'api', true),
   node('noah_clinical', 'api', false),
   node('sale_item', 'api', true),
+  node('intake_submission', 'api', true),
 ]
 
 function edge(
@@ -117,6 +114,8 @@ export const INGEST_EDGES: readonly GraphEdge[] = [
   edge('referral_source', 'appointment', 'soft'),
   edge('managed_care_plan', 'patient', 'soft'),
   edge('tag', 'patient', 'soft'),
+  edge('patient', 'intake_submission', 'soft'),
+  edge('appointment', 'intake_submission', 'soft'),
 ]
 
 export const INGEST_NODE_BY_ID: ReadonlyMap<GraphNodeId, GraphNode> = new Map(

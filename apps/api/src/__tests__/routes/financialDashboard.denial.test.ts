@@ -33,9 +33,7 @@ const getOpportunityVisits = vi.fn()
 const resolvePracticeOrgs = vi.fn()
 const authorizedFinancialTree = vi.fn()
 
-function portfolioAssignmentDataSource(
-  orgFindOne: () => Promise<unknown>,
-): DataSource {
+function portfolioAssignmentDataSource(orgFindOne: () => Promise<unknown>): DataSource {
   return {
     getRepository: (entity: unknown) => {
       if (entity === Org) return { findOne: orgFindOne, find: async () => [] }

@@ -42,6 +42,7 @@ export type PlatformSettingsPayload = {
     assistantMcpIpPerMinute: number
     documentsReaperEnabled: boolean
     careVisitWorkspace: boolean
+    patientIntakeViewEnabled: boolean
   }
 }
 
@@ -56,11 +57,16 @@ export type PlatformSettingsMetaPayload = PlatformSettingsPayload & {
 
 /**
  * Request body for `PUT /api/internal/platform-settings`.
- * `platform.careVisitWorkspace` is optional on write so existing callers that omit it
- * leave the stored DB value unchanged (defaulting to `false` when unset).
+ * `platform.careVisitWorkspace` and `platform.patientIntakeViewEnabled` are
+ * optional on write so older callers that omit them leave their stored DB
+ * values unchanged (defaulting to `false` when unset).
  */
 export type PutPlatformSettingsRequest = Omit<PlatformSettingsPayload, 'platform'> & {
-  platform: Omit<PlatformSettingsPayload['platform'], 'careVisitWorkspace'> & {
+  platform: Omit<
+    PlatformSettingsPayload['platform'],
+    'careVisitWorkspace' | 'patientIntakeViewEnabled'
+  > & {
     careVisitWorkspace?: boolean
+    patientIntakeViewEnabled?: boolean
   }
 }

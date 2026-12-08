@@ -77,6 +77,7 @@ export type {
 } from './documents.js'
 export type { ExternalCredentialsApi, ExternalCredentialListQuery } from './externalCredentials.js'
 export type { OrgEhrConnectionsApi } from './orgEhrConnections.js'
+export type { IntakeAssignmentsApi } from './intakeAssignments.js'
 export type {
   CdrApi,
   CdrEhrUsersListQuery,

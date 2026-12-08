@@ -321,6 +321,7 @@ function emptyCounts(): KindCounts {
     visit: zero(),
     device: zero(),
     line_item: zero(),
+    intake_submission: zero(),
     noah_clinical: zero(),
   }
 }
