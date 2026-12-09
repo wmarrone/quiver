@@ -1448,7 +1448,17 @@ export {
   type SessionPrincipal,
   type SessionResponse,
 } from './api/session.js'
-export type { SunoSidecarClinicMatch, SunoSidecarClinicResponse } from './api/sunoSidecar.js'
+export type {
+  SunoSidecarClinicMatch,
+  SunoSidecarClinicResponse,
+  SunoSidecarLastSyncStatus,
+} from './api/sunoSidecar.js'
+export {
+  LAUNCH_LOOKUP_APPOINTMENT_ID_MAX_LEN,
+  LAUNCH_LOOKUP_MAX_TODAYS_VISITS,
+  type CdrLaunchLookupResponse,
+  type CdrLaunchLookupVisitItem,
+} from './api/cdrLaunchLookup.js'
 export type {
   OperatorDocDetailResponse,
   OperatorDocGroup,
@@ -2186,7 +2196,9 @@ export {
   CARE_PRESENTER_TEST_SCREEN_KEYS,
   calendarDateInZone,
   isKnownCarePresenterTestScreenKey,
+  isSameCalendarDayInZone,
   isSameDayContinuation,
+  resolvePresenterTimeZone,
   type CarePresenterClientEndReason,
   type CarePresenterEndReason,
   type CarePresenterPatientLabel,

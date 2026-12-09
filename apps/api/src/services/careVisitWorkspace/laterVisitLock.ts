@@ -13,6 +13,15 @@ const EXCLUDED_VISIT_STATUSES: ReadonlySet<string> = new Set([
 ])
 
 /**
+ * Single source of truth for excluded visit statuses (canceled, no_show, rescheduled, draft).
+ * A null/empty status is never excluded.
+ */
+export function isExcludedVisitStatus(status: string | null | undefined): boolean {
+  const normalized = (status ?? '').trim().toLowerCase()
+  return EXCLUDED_VISIT_STATUSES.has(normalized)
+}
+
+/**
  * Visit statuses that prove a same-day or today visit has actually taken place (FLO224P-7a).
  */
 const TAKEN_PLACE_STATUSES: ReadonlySet<string> = new Set(['arrived', 'ready', 'completed'])
@@ -72,8 +81,8 @@ export function evaluateLaterVisitTakenPlace(
 
   for (const candidate of candidates) {
     if (candidate.visitId === current.visitId) continue
+    if (isExcludedVisitStatus(candidate.status)) continue
     const status = (candidate.status ?? '').trim().toLowerCase()
-    if (EXCLUDED_VISIT_STATUSES.has(status)) continue
 
     const candidateDate = resolveVisitCalendarDate(
       candidate.visitDate,

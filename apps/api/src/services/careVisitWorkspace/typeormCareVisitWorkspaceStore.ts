@@ -16,6 +16,7 @@ import { CareVisitWorkspace } from '../../entities/CareVisitWorkspace'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrVisit } from '../../entities/CdrVisit'
 import { isActivePatient } from '../cdr/activePatient'
+import { liveAppointmentType, liveVisitWhere } from '../cdr/liveVisit'
 import { resolveVisitCalendarDate } from '../cdr/visitAnchorDate'
 import { resolveCivilTimeZone } from '../time/civilDate'
 import type {
@@ -134,15 +135,12 @@ async function resolveLiveVisitWithManager(
   if (patient == null || !isActivePatient(patient)) return null
 
   const visit = await em.getRepository(CdrVisit).findOne({
-    where: { orgId, slug: visitSlug, patientId: patient.id, deactivatedAt: IsNull() },
+    where: { ...liveVisitWhere(orgId, patient.id), slug: visitSlug },
     relations: { appointmentType: true, location: true },
   })
   if (visit == null) return null
 
-  const liveType =
-    visit.appointmentType != null && visit.appointmentType.deactivatedAt == null
-      ? visit.appointmentType
-      : null
+  const liveType = liveAppointmentType(visit)
   const rawKey = liveType?.quiverAppointmentTypeKey ?? null
   const appointmentTypeKey: QuiverAppointmentTypeKey | null =
     rawKey != null && isQuiverAppointmentTypeKey(rawKey) ? rawKey : null
