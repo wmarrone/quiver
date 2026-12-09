@@ -10,6 +10,7 @@ export const audgTransducerSchema = z.enum(['headphone', 'insert', 'bone', 'soun
 
 export const AUDG_TONE_POINT_STATUSES = [
   'Normal',
+  'AlwaysResponse',
   'NoResponse',
   'CouldNotTest',
   'DidNotTest',
@@ -43,16 +44,17 @@ export function canonicalizeTonePointStatus(raw: unknown): AudgTonePointStatus {
   if (normalized.length === 0) return 'Unrecognized'
   if (normalized === 'noresponse') return 'NoResponse'
   if (normalized === 'normal') return 'Normal'
+  if (normalized === 'alwaysresponse') return 'AlwaysResponse'
   if (normalized === 'couldnottest') return 'CouldNotTest'
   if (normalized === 'didnottest') return 'DidNotTest'
   if (normalized === 'notmeasurable') return 'NotMeasurable'
   return 'Unrecognized'
 }
 
-/** True only for Normal and NoResponse. A missing status is not a threshold. */
+/** True only for Normal, AlwaysResponse, and NoResponse. A missing status is not a threshold. */
 export function isToneThreshold(status: unknown): boolean {
   const canonical = canonicalizeTonePointStatus(status)
-  return canonical === 'Normal' || canonical === 'NoResponse'
+  return canonical === 'Normal' || canonical === 'AlwaysResponse' || canonical === 'NoResponse'
 }
 
 export function toneThresholdPoints<T extends { status?: unknown; levelDb?: number | null }>(
@@ -70,6 +72,23 @@ export function toneThresholdPoints<T extends { status?: unknown; levelDb?: numb
 /** Scale of a tone point's raw `levelDb`. Absent on a row this slice has not rewritten. */
 export const audgLevelUnitSchema = z.enum(['hl', 'spl', 'unknown'])
 
+/** Format 502 nested AdditionalMaskingPoint carried on a primary tone point. */
+export const audgToneAdditionalPointV1Schema = z
+  .object({
+    levelDb: z.number().optional(),
+    maskingLevelDb: z.number().optional(),
+    status: z.preprocess(canonicalizeTonePointStatus, audgTonePointStatusSchema),
+  })
+  .superRefine((point, ctx) => {
+    if (!isToneThreshold(point.status)) return
+    if (typeof point.levelDb === 'number' && Number.isFinite(point.levelDb)) return
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['levelDb'],
+      message: 'A Normal, AlwaysResponse, or NoResponse additional point requires levelDb',
+    })
+  })
+
 /**
  * `levelDb` may be omitted on a non-threshold point. A Normal or NoResponse
  * point still requires a finite level. The schema does not invent one.
@@ -83,14 +102,15 @@ export const audgTonePointV1Schema = z
     status: z.preprocess(canonicalizeTonePointStatus, audgTonePointStatusSchema),
     masked: z.boolean(),
     maskingLevelDb: z.number().optional(),
+    additionalMaskingPoint: audgToneAdditionalPointV1Schema.optional(),
   })
   .superRefine((point, ctx) => {
-    if (point.status !== 'Normal' && point.status !== 'NoResponse') return
+    if (!isToneThreshold(point.status)) return
     if (typeof point.levelDb === 'number' && Number.isFinite(point.levelDb)) return
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['levelDb'],
-      message: 'A Normal or NoResponse point requires levelDb',
+      message: 'A Normal, AlwaysResponse, or NoResponse point requires levelDb',
     })
   })
 
@@ -130,11 +150,19 @@ export const audgEarV1Schema = z.object({
   tonePoints: z.array(audgTonePointV1Schema),
 })
 
+/** Format 502 nested AdditionalMaskingPoint carried on a speech point. */
+export const audgSpeechAdditionalPointV1Schema = z.object({
+  stimulusLevelDb: z.number().optional(),
+  maskingLevelDb: z.number().optional(),
+  status: z.string().optional(),
+})
+
 export const audgSpeechPointV1Schema = z.object({
   stimulusLevelDb: z.number().optional(),
   scorePercent: z.number().optional(),
   status: z.string().optional(),
   maskingLevelDb: z.number().optional(),
+  additionalMaskingPoint: audgSpeechAdditionalPointV1Schema.optional(),
 })
 
 export const audgSpeechSectionV1Schema = z.object({
@@ -148,6 +176,7 @@ export const audgSpeechSectionV1Schema = z.object({
 
 export const audgDataV1Schema = z.object({
   noahStandardVersion: z.string(),
+  convertedFromDataStandard: z.string().optional(),
   projectionSource: z.enum(['himsa', 'private_blob']).optional(),
   audiometer: z
     .object({
@@ -176,6 +205,8 @@ export const audgDataV1Schema = z.object({
 export type AudgDataV1 = z.infer<typeof audgDataV1Schema>
 export type AudgEarV1 = z.infer<typeof audgEarV1Schema>
 export type AudgTonePointV1 = z.infer<typeof audgTonePointV1Schema>
+export type AudgToneAdditionalPointV1 = z.infer<typeof audgToneAdditionalPointV1Schema>
+export type AudgSpeechAdditionalPointV1 = z.infer<typeof audgSpeechAdditionalPointV1Schema>
 export type AudgStimulusOutput = z.infer<typeof audgStimulusOutputSchema>
 export type AudgEarSide = z.infer<typeof audgEarSideSchema>
 export type AudgTransducer = z.infer<typeof audgTransducerSchema>

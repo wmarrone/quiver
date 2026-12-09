@@ -160,6 +160,40 @@ describe('audg-data', () => {
     expect(resolvePointSymbol({ earSide: 'unknown', stimulusOutput: 'OTHER', masked: false })).toBe(
       'unknown_circle',
     )
+    expect(resolvePointSymbol({ earSide: 'right', stimulusOutput: 'SF', masked: false })).toBe('sf')
+    expect(resolvePointSymbol({ earSide: 'right', stimulusOutput: 'SF', masked: true })).toBe(
+      'sf_masked',
+    )
+    expect(
+      resolvePointSymbol({ earSide: 'right', stimulusOutput: 'SF', masked: false, aided: true }),
+    ).toBe('sf_aided')
+    expect(
+      resolvePointSymbol({ earSide: 'left', stimulusOutput: 'SF', masked: true, aided: true }),
+    ).toBe('sf_aided_masked')
+    expect(resolvePointSymbol({ earSide: 'binaural', stimulusOutput: 'AC', masked: false })).toBe(
+      'binaural',
+    )
+    expect(resolvePointSymbol({ earSide: 'binaural', stimulusOutput: 'AC', masked: true })).toBe(
+      'binaural_masked',
+    )
+    expect(resolvePointSymbol({ earSide: 'binaural', stimulusOutput: 'BC', masked: false })).toBe(
+      'binaural_bc',
+    )
+    expect(resolvePointSymbol({ earSide: 'binaural', stimulusOutput: 'BC', masked: true })).toBe(
+      'binaural_bc_masked',
+    )
+    expect(resolvePointSymbol({ earSide: 'binaural', stimulusOutput: 'SF', masked: false })).toBe(
+      'binaural_sf',
+    )
+    expect(resolvePointSymbol({ earSide: 'binaural', stimulusOutput: 'SF', masked: true })).toBe(
+      'binaural_sf_masked',
+    )
+    expect(
+      resolvePointSymbol({ earSide: 'binaural', stimulusOutput: 'SF', masked: false, aided: true }),
+    ).toBe('binaural_sf_aided')
+    expect(
+      resolvePointSymbol({ earSide: 'binaural', stimulusOutput: 'SF', masked: true, aided: true }),
+    ).toBe('binaural_sf_aided_masked')
   })
 
   it('detects no-response status on points', () => {
@@ -338,7 +372,7 @@ describe('audg-data', () => {
     )
     expect(series.find((s) => s.stimulusOutput === 'SF')?.points[0]?.symbolKind).toBe('sf')
     expect(series.find((s) => s.earSide === 'binaural')?.points[0]?.symbolKind).toBe('binaural')
-    expect(series.find((s) => s.earSide === 'binaural')?.label).toBe('Binaural')
+    expect(series.find((s) => s.earSide === 'binaural')?.label).toBe('Binaural AC')
     expect(formatFrequencyHz(1000)).toBe('1000')
     expect(frequencyTickValues(series)).toEqual(audiogramFrequencyAxisTicks())
     for (const seriesRow of series) {
@@ -665,6 +699,70 @@ describe('audg-data', () => {
     })
     expect(kept?.speechUncomfortableLevel?.[0]?.points[0]?.maskingLevelDb).toBe(20)
     expect(kept?.speechUncomfortableLevel?.[0]?.points[0]?.stimulusLevelDb).toBe(90)
+  })
+
+  it('tolerates valid and malformed Format 502 nested additionalMaskingPoint on tone and speech points', () => {
+    const parsed = parseAudgData({
+      noahStandardVersion: '502',
+      ears: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          tonePoints: [
+            {
+              frequencyHz: 1000,
+              levelDb: 10,
+              status: 'Normal',
+              masked: false,
+              additionalMaskingPoint: { levelDb: 30, maskingLevelDb: 40, status: 'AlwaysResponse' },
+            },
+            {
+              frequencyHz: 1500,
+              levelDb: 10,
+              status: 'Normal',
+              masked: false,
+              additionalMaskingPoint: { levelDb: 'bad', status: 'Normal' },
+            },
+            {
+              frequencyHz: 2000,
+              levelDb: 10,
+              status: 'Normal',
+              masked: false,
+              additionalMaskingPoint: 'invalid',
+            },
+          ],
+        },
+      ],
+      speechDiscrimination: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          points: [
+            {
+              stimulusLevelDb: 50,
+              scorePercent: 100,
+              additionalMaskingPoint: { stimulusLevelDb: 60, maskingLevelDb: 'bad' },
+            },
+            {
+              stimulusLevelDb: 55,
+              scorePercent: 100,
+              additionalMaskingPoint: 'invalid',
+            },
+          ],
+        },
+      ],
+    })
+    expect(parsed?.ears[0]?.tonePoints[0]?.additionalMaskingPoint).toEqual({
+      levelDb: 30,
+      maskingLevelDb: 40,
+      status: 'AlwaysResponse',
+    })
+    expect(parsed?.ears[0]?.tonePoints[1]?.additionalMaskingPoint).toBeUndefined()
+    expect(parsed?.ears[0]?.tonePoints[2]?.additionalMaskingPoint).toBeUndefined()
+    expect(parsed?.speechDiscrimination?.[0]?.points[0]?.additionalMaskingPoint).toEqual({
+      stimulusLevelDb: 60,
+    })
+    expect(parsed?.speechDiscrimination?.[0]?.points[1]?.additionalMaskingPoint).toBeUndefined()
   })
 })
 

@@ -36,6 +36,15 @@ function mapPtaAverages(std: Record<string, unknown>): AudgDataV1['ptaAverages']
   }
 }
 
+function parseStandardCode(raw: unknown): string | undefined {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return String(raw)
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (/^\d+$/.test(trimmed)) return trimmed
+  }
+  return undefined
+}
+
 export function projectAudgFromHimsa(
   normalized: Record<string, unknown>,
   fallbackEar: EarSideKey,
@@ -43,7 +52,14 @@ export function projectAudgFromHimsa(
 ): AudgDataV1 | null {
   const std = normalized.HIMSAAudiometricStandard
   if (!isRecord(std)) return null
-  const version = typeof std['@Version'] === 'string' ? std['@Version'] : '500'
+  const version =
+    parseStandardCode(std['@Version']) ??
+    (typeof std['@Version'] === 'string' && std['@Version'].trim().length > 0
+      ? std['@Version'].trim()
+      : '500')
+  const convertedRaw = parseStandardCode(std['@ConvertedFromDataStandard'])
+  const convertedFromDataStandard =
+    convertedRaw != null && convertedRaw !== version ? convertedRaw : undefined
   const notes = isRecord(std.ToneNotes) ? std.ToneNotes : null
   const ears = mapAudiogramEarSections(
     asArray(std.ToneThresholdAudiogram),
@@ -87,6 +103,7 @@ export function projectAudgFromHimsa(
 
   return {
     noahStandardVersion: version,
+    ...(convertedFromDataStandard != null ? { convertedFromDataStandard } : {}),
     projectionSource: 'himsa',
     audiometer: notes
       ? {

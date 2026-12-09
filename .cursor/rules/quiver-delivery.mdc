@@ -38,7 +38,7 @@ Any other status change happens only when the human asks in this session, naming
 
 The session-end comment is drafted and shown first. Post it only after the human OKs it.
 
-Cloud-agent builders have no Linear login. Ford carries the card to them. This rule is for attended sessions.
+Cloud-agent builders have no Linear login. Ford carries the card to them. Linear writes in this section are for attended sessions.
 
 ## Statuses
 
@@ -78,7 +78,18 @@ A review verdict is one line, **OK** or **Send back**, then a numbered punch lis
 - **SME** — SME Validation in test.
 - **Release watch** — moves included cards to Released and comments with the tag.
 - **Dwight** — maps work to HITRUST controls. Not a stage owner.
+- **Thomas** — human developer.
 - **Galen** — human on the sidecar. Same stages and gates.
+
+## Questions
+
+When a card's Linear assignee is a human developer (currently Thomas or Galen), ask that developer questions about the spec, the plan, the build, or the review. Ask on the card or the pull request (for example in a pull request comment that mentions them) and in the team's Dev Team Chat. Do not send every question to Mark.
+
+Mark keeps the merge gate: merges to `master` and `v*` tags. The assigned developer decides when to bring Mark in. This rule does not change the stage and gate rules elsewhere in this file (for example, who may move a card to **Build Plan Approved** or **Done**).
+
+A question goes to Mark if the assigned developer has not answered after one business day, or if the agent and the developer disagree.
+
+Cloud-agent builders follow this section. They ask in a pull request comment that mentions the developer, and in Dev Team Chat.
 
 ## Artifacts
 

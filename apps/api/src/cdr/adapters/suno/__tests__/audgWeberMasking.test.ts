@@ -836,4 +836,92 @@ describe('Weber and AdditionalMasking', () => {
     ).toBeUndefined()
     expect(onUnrecognized).not.toHaveBeenCalled()
   })
+
+  it('projects Format 502 tone and speech AdditionalMaskingPoint entries and skips empty ones', () => {
+    const projected = projectAudgFromHimsa(
+      himsa({
+        '@Version': '502',
+        ToneThresholdAudiogram: {
+          EarSide: 'Right',
+          AudMeasurementConditions: { StimulusSignalOutput: 'InsertPhoneRight' },
+          TonePoints: [
+            {
+              StimulusFrequency: 500,
+              StimulusLevel: 10,
+              TonePointStatus: 'Normal',
+              AdditionalMaskingPoint: [
+                { AdditionalMaskingPointStatus: 'Normal' },
+                {
+                  AdditionalStimulusLevel: 30,
+                  AdditionalMaskingLevel: 40,
+                  AdditionalMaskingPointStatus: 'Normal',
+                },
+              ],
+            },
+            {
+              StimulusFrequency: 1500,
+              StimulusLevel: 10,
+              TonePointStatus: 'Normal',
+              AdditionalMaskingPoint: {
+                AdditionalMaskingPointStatus: 'NotMeasurable',
+              },
+            },
+            {
+              StimulusFrequency: 2000,
+              StimulusLevel: 10,
+              TonePointStatus: 'Normal',
+              AdditionalMaskingPoint: {
+                AdditionalMaskingPointStatus: 'VendorUnknown',
+              },
+            },
+          ],
+        },
+        SpeechDiscriminationAudiogram: {
+          AudMeasurementConditions: { StimulusSignalOutput: 'InsertPhoneRight' },
+          SpeechDiscriminationPoints: [
+            {
+              StimulusLevel: 50,
+              ScorePercent: 100,
+              MaskingLevel: 60,
+              AdditionalMaskingPoint: [
+                { AdditionalMaskingLevel: 80 },
+                {
+                  AdditionalStimulusLevel: 60,
+                  AdditionalMaskingLevel: 80,
+                  AdditionalMaskingPointStatus: 'Normal',
+                },
+              ],
+            },
+            {
+              StimulusLevel: 55,
+              ScorePercent: 90,
+              AdditionalMaskingPoint: {
+                AdditionalStimulusLevel: 65,
+                AdditionalMaskingPointStatus: '   ',
+              },
+            },
+          ],
+        },
+      }),
+      'unknown',
+    )
+
+    expect(projected?.ears[0]?.tonePoints[0]?.additionalMaskingPoint).toEqual({
+      levelDb: 30,
+      maskingLevelDb: 40,
+      status: 'Normal',
+    })
+    expect(projected?.ears[0]?.tonePoints[1]?.additionalMaskingPoint).toEqual({
+      status: 'NotMeasurable',
+    })
+    expect(projected?.ears[0]?.tonePoints[2]?.additionalMaskingPoint).toBeUndefined()
+    expect(projected?.speechDiscrimination?.[0]?.points[0]?.additionalMaskingPoint).toEqual({
+      stimulusLevelDb: 60,
+      maskingLevelDb: 80,
+      status: 'Normal',
+    })
+    expect(projected?.speechDiscrimination?.[0]?.points[1]?.additionalMaskingPoint).toEqual({
+      stimulusLevelDb: 65,
+    })
+  })
 })
