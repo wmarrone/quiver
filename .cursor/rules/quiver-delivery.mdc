@@ -85,7 +85,7 @@ A review verdict is one line, **OK** or **Send back**, then a numbered punch lis
 
 When a card's Linear assignee is a human developer (currently Thomas or Galen), ask that developer questions about the spec, the plan, the build, or the review. Ask on the card or the pull request (for example in a pull request comment that mentions them) and in the team's Dev Team Chat. Do not send every question to Mark.
 
-These stay with Mark: approving plans (**Build Plan Approved**), merges to `master`, `v*` tags, moving cards to **Done**, scope or priority calls, and anything about HITRUST, privacy, or PHI.
+Mark keeps the merge gate: merges to `master` and `v*` tags. The assigned developer decides when to bring Mark in. This rule does not change the stage and gate rules elsewhere in this file (for example, who may move a card to **Build Plan Approved** or **Done**).
 
 A question goes to Mark if the assigned developer has not answered after one business day, or if the agent and the developer disagree.
 
