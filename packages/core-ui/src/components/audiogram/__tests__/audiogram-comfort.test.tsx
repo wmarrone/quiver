@@ -2,7 +2,11 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { parseAudgData } from '../audg-data.js'
 import { AudiogramChart } from '../audiogram-chart.js'
-import { comfortSeriesFromAudg } from '../audiogram-comfort-series.js'
+import {
+  comfortSeriesFromAudg,
+  comfortStatusMarkersFromAudg,
+  comfortTransducerCue,
+} from '../audiogram-comfort-series.js'
 import { ALL_ON_AUDIOGRAM_DISPLAY_KEY } from '../audiogram-display-key.js'
 import { installAudiogramResizeObserver } from './installAudiogramResizeObserver.js'
 
@@ -368,5 +372,106 @@ describe('audiogram comfort series and layer', () => {
     expect((uPolylines[0]?.getAttribute('points') ?? '').trim().split(/\s+/)).toHaveLength(2)
     expect((uPolylines[1]?.getAttribute('points') ?? '').trim().split(/\s+/)).toHaveLength(2)
     expect(comfortLayer.querySelectorAll('text')).toHaveLength(4)
+  })
+
+  it('draws masked frames, transducer cues when multiple transducers coexist, aided A cues, overlapping dash offsets, and comfort status markers', () => {
+    const audg = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          tonePoints: [{ frequencyHz: 1000, levelDb: 10, status: 'Normal', masked: false }],
+        },
+      ],
+      mostComfortableLevel: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          transducer: 'headphone',
+          hearingInstrumentCondition: 'UnAided',
+          tonePoints: [
+            { frequencyHz: 500, levelDb: 50, status: 'Normal', masked: false },
+            { frequencyHz: 1000, levelDb: 50, status: 'Normal', masked: true },
+            { frequencyHz: 8000, levelDb: 50, status: 'DidNotTest', masked: false },
+          ],
+        },
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          transducer: 'insert',
+          hearingInstrumentCondition: 'Aided1',
+          tonePoints: [
+            { frequencyHz: 500, levelDb: 50, status: 'Normal', masked: false },
+            { frequencyHz: 1000, levelDb: 50, status: 'Normal', masked: false },
+          ],
+        },
+        {
+          earSide: 'binaural',
+          stimulusOutput: 'BC',
+          transducer: 'bone',
+          tonePoints: [{ frequencyHz: 1000, levelDb: 60, status: 'Normal', masked: false }],
+        },
+        {
+          earSide: 'right',
+          stimulusOutput: 'SF',
+          transducer: 'sound_field',
+          tonePoints: [{ frequencyHz: 1000, levelDb: 45, status: 'Normal', masked: false }],
+        },
+      ],
+      uncomfortableLevel: [
+        {
+          earSide: 'unknown',
+          tonePoints: [
+            { frequencyHz: 0, levelDb: 90, status: 'DidNotTest', masked: false },
+            { frequencyHz: 4000, levelDb: 90, status: 'NotMeasurable', masked: false },
+          ],
+        },
+      ],
+    })!
+
+    const series = comfortSeriesFromAudg(audg, ALL_ON_AUDIOGRAM_DISPLAY_KEY)
+    expect(series.map(comfortTransducerCue)).toEqual(['H', 'I', 'B', 'S'])
+    expect(
+      comfortTransducerCue({
+        key: 'M-unknown-0',
+        glyph: 'M',
+        color: '#000',
+        earSide: 'unknown',
+        points: [],
+      }),
+    ).toBeNull()
+
+    const statusMarkers = comfortStatusMarkersFromAudg(audg, ALL_ON_AUDIOGRAM_DISPLAY_KEY)
+    expect(statusMarkers).toHaveLength(2)
+    expect(statusMarkers[0]).toMatchObject({
+      frequencyHz: 8000,
+      earSide: 'right',
+      curveTag: 'MCL',
+      statusLabel: 'DNT',
+    })
+    expect(statusMarkers[1]).toMatchObject({
+      frequencyHz: 4000,
+      earSide: 'unknown',
+      curveTag: 'UCL',
+      statusLabel: 'NM',
+    })
+    expect(
+      comfortStatusMarkersFromAudg(audg, { ...ALL_ON_AUDIOGRAM_DISPLAY_KEY, statusMarkers: false }),
+    ).toEqual([])
+
+    const { container } = render(<AudiogramChart audg={audg} />)
+    const comfortLayer = container.querySelector('.audiogram-comfort-layer')!
+    expect(comfortLayer.querySelectorAll('rect[data-comfort-masked="true"]')).toHaveLength(1)
+    expect(comfortLayer.querySelector('[data-comfort-transducer="H"]')).not.toBeNull()
+    expect(comfortLayer.querySelector('[data-comfort-transducer="I"]')).not.toBeNull()
+    expect(comfortLayer.querySelector('[data-comfort-transducer="B"]')).not.toBeNull()
+    expect(comfortLayer.querySelector('[data-comfort-transducer="S"]')).not.toBeNull()
+    expect(comfortLayer.querySelector('[data-comfort-aided="true"]')?.textContent).toBe('A')
+
+    const leftPolyline = [
+      ...comfortLayer.querySelectorAll('polyline[data-comfort-glyph="M"]'),
+    ].find((line) => line.getAttribute('stroke') === '#0000FF')
+    expect(leftPolyline?.getAttribute('stroke-dashoffset')).toBe('3.5')
   })
 })

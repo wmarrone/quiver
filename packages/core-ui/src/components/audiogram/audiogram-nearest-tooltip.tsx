@@ -27,10 +27,19 @@ export function AudiogramNearestTooltip({ hit, style }: AudiogramNearestTooltipP
       )}
       {hit.statusLabel == null && hit.status !== 'Normal' ? (
         <p className="text-muted-foreground mt-0.5">
-          Status: {isNoResponseStatus(hit.status) ? 'No response' : hit.status}
+          Status:{' '}
+          {isNoResponseStatus(hit.status)
+            ? 'No response'
+            : hit.status === 'AlwaysResponse'
+              ? 'Always response'
+              : hit.status}
         </p>
       ) : null}
-      {hit.masked ? <p className="text-muted-foreground mt-0.5">Masked</p> : null}
+      {hit.masked ? (
+        <p className="text-muted-foreground mt-0.5">
+          {hit.maskingLevelDb != null ? `Masked (${hit.maskingLevelDb} dB HL)` : 'Masked'}
+        </p>
+      ) : null}
     </div>
   )
 }

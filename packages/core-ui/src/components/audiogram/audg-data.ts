@@ -47,11 +47,73 @@ export type AudiogramSymbolKind =
   | 'bc_left_bracket'
   | 'bc_left_bracket_masked'
   | 'sf'
+  | 'sf_masked'
+  | 'sf_aided'
+  | 'sf_aided_masked'
   | 'binaural'
+  | 'binaural_masked'
+  | 'binaural_bc'
+  | 'binaural_bc_masked'
+  | 'binaural_sf'
+  | 'binaural_sf_masked'
+  | 'binaural_sf_aided'
+  | 'binaural_sf_aided_masked'
   | 'unknown_circle'
   | 'unknown_cross'
   | 'unknown_square'
   | 'status_marker'
+
+export type AudiogramSymbolCategory = 'ac' | 'bc' | 'sf' | 'binaural' | 'other'
+
+export type AudiogramSymbolKindMeta = {
+  category: AudiogramSymbolCategory
+  masked: boolean
+  aided: boolean
+  /** True for wide threshold glyphs (AC O/X/△/□ and masked boxed SF/aided letters, 7px half-width). */
+  wideGlyph: boolean
+}
+
+export const AUDIOGRAM_SYMBOL_META: Record<AudiogramSymbolKind, AudiogramSymbolKindMeta> = {
+  ac_right_circle: { category: 'ac', masked: false, aided: false, wideGlyph: true },
+  ac_right_triangle: { category: 'ac', masked: true, aided: false, wideGlyph: true },
+  ac_left_cross: { category: 'ac', masked: false, aided: false, wideGlyph: true },
+  ac_left_square: { category: 'ac', masked: true, aided: false, wideGlyph: true },
+  bc_right_bracket: { category: 'bc', masked: false, aided: false, wideGlyph: false },
+  bc_right_bracket_masked: { category: 'bc', masked: true, aided: false, wideGlyph: false },
+  bc_left_bracket: { category: 'bc', masked: false, aided: false, wideGlyph: false },
+  bc_left_bracket_masked: { category: 'bc', masked: true, aided: false, wideGlyph: false },
+  sf: { category: 'sf', masked: false, aided: false, wideGlyph: false },
+  sf_masked: { category: 'sf', masked: true, aided: false, wideGlyph: true },
+  sf_aided: { category: 'sf', masked: false, aided: true, wideGlyph: false },
+  sf_aided_masked: { category: 'sf', masked: true, aided: true, wideGlyph: true },
+  binaural: { category: 'binaural', masked: false, aided: false, wideGlyph: false },
+  binaural_masked: { category: 'binaural', masked: true, aided: false, wideGlyph: true },
+  binaural_bc: { category: 'binaural', masked: false, aided: false, wideGlyph: false },
+  binaural_bc_masked: { category: 'binaural', masked: true, aided: false, wideGlyph: true },
+  binaural_sf: { category: 'binaural', masked: false, aided: false, wideGlyph: false },
+  binaural_sf_masked: { category: 'binaural', masked: true, aided: false, wideGlyph: true },
+  binaural_sf_aided: { category: 'binaural', masked: false, aided: true, wideGlyph: false },
+  binaural_sf_aided_masked: { category: 'binaural', masked: true, aided: true, wideGlyph: true },
+  unknown_circle: { category: 'other', masked: false, aided: false, wideGlyph: false },
+  unknown_cross: { category: 'other', masked: false, aided: false, wideGlyph: false },
+  unknown_square: { category: 'other', masked: false, aided: false, wideGlyph: false },
+  status_marker: { category: 'other', masked: false, aided: false, wideGlyph: false },
+}
+
+export function audiogramEarSortRank(earSide: AudgEarV1['earSide']): number {
+  if (earSide === 'right') return 0
+  if (earSide === 'left') return 1
+  if (earSide === 'binaural') return 2
+  return 3
+}
+
+export function isSfSymbolKind(kind: AudiogramSymbolKind): boolean {
+  return AUDIOGRAM_SYMBOL_META[kind].category === 'sf'
+}
+
+export function isBinauralSymbolKind(kind: AudiogramSymbolKind): boolean {
+  return AUDIOGRAM_SYMBOL_META[kind].category === 'binaural'
+}
 
 export type AudiogramStatusMarkerLabel = 'CNT' | 'DNT' | 'NM' | 'Unrecognized'
 
@@ -61,6 +123,7 @@ export type AudiogramChartPoint = {
   levelDb: number | null
   status: string
   masked: boolean
+  maskingLevelDb?: number
   symbolKind: AudiogramSymbolKind
   noResponse: boolean
   statusLabel?: AudiogramStatusMarkerLabel
@@ -78,6 +141,8 @@ export type AudiogramChartSeries = {
   color: string
   /** Renders reference series subdued so active condition traces stand out. */
   muted?: boolean
+  /** Companion Format 502 additional masked points plotted alongside primary thresholds. */
+  isAdditionalMasking?: boolean
   points: AudiogramChartPoint[]
 }
 
@@ -217,7 +282,11 @@ export function audiogramPointCaption(point: AudiogramChartPoint): {
   }
   return {
     levelText: point.levelDb == null ? null : `${point.levelDb} dB HL`,
-    statusText: point.noResponse ? 'No response' : point.status,
+    statusText: point.noResponse
+      ? 'No response'
+      : point.status === 'AlwaysResponse'
+        ? 'Always response'
+        : point.status,
   }
 }
 
@@ -291,14 +360,33 @@ function unknownSymbol(params: {
   return 'unknown_circle'
 }
 
+function resolveBinauralSymbol(params: {
+  stimulusOutput?: AudgEarV1['stimulusOutput']
+  masked: boolean
+  aided?: boolean
+}): AudiogramSymbolKind {
+  if (params.stimulusOutput === 'BC') {
+    return params.masked ? 'binaural_bc_masked' : 'binaural_bc'
+  }
+  if (params.stimulusOutput === 'SF') {
+    if (params.aided) return params.masked ? 'binaural_sf_aided_masked' : 'binaural_sf_aided'
+    return params.masked ? 'binaural_sf_masked' : 'binaural_sf'
+  }
+  return params.masked ? 'binaural_masked' : 'binaural'
+}
+
 export function resolvePointSymbol(params: {
   earSide: AudgEarV1['earSide']
   stimulusOutput?: AudgEarV1['stimulusOutput']
   masked: boolean
+  aided?: boolean
   unknownEarHint?: 'left' | 'right'
 }): AudiogramSymbolKind {
-  if (params.earSide === 'binaural') return 'binaural'
-  if (params.stimulusOutput === 'SF') return 'sf'
+  if (params.earSide === 'binaural') return resolveBinauralSymbol(params)
+  if (params.stimulusOutput === 'SF') {
+    if (params.aided) return params.masked ? 'sf_aided_masked' : 'sf_aided'
+    return params.masked ? 'sf_masked' : 'sf'
+  }
   if (params.stimulusOutput !== 'AC' && params.stimulusOutput !== 'BC') {
     return unknownSymbol(params)
   }
@@ -370,6 +458,51 @@ function unknownEarHint(unknownIndex: number): 'left' | 'right' | undefined {
   return undefined
 }
 
+function buildChartPoint(input: {
+  frequencyHz: number
+  levelDb: number | null | undefined
+  rawStatus: string
+  masked: boolean
+  maskingLevelDb?: number
+  ear: AudgEarV1
+  aided: boolean
+  hint: 'left' | 'right' | undefined
+}): AudiogramChartPoint | null {
+  const status = canonicalizeTonePointStatus(input.rawStatus)
+  const maskingProp =
+    input.maskingLevelDb != null && Number.isFinite(input.maskingLevelDb)
+      ? { maskingLevelDb: input.maskingLevelDb }
+      : {}
+  if (!isToneThreshold(status)) {
+    return {
+      frequencyHz: input.frequencyHz,
+      levelDb: null,
+      status,
+      masked: input.masked,
+      ...maskingProp,
+      noResponse: false,
+      symbolKind: 'status_marker',
+      statusLabel: tonePointStatusMarkerLabel(status) ?? 'Unrecognized',
+    }
+  }
+  if (input.levelDb == null || !Number.isFinite(input.levelDb)) return null
+  return {
+    frequencyHz: input.frequencyHz,
+    levelDb: input.levelDb,
+    status,
+    masked: input.masked,
+    ...maskingProp,
+    noResponse: isNoResponseStatus(status),
+    symbolKind: resolvePointSymbol({
+      earSide: input.ear.earSide,
+      stimulusOutput: input.ear.stimulusOutput,
+      masked: input.masked,
+      aided: input.aided,
+      unknownEarHint: input.hint,
+    }),
+  }
+}
+
 export function toChartSeries(
   audg: AudgDataV1,
   options?: ToChartSeriesOptions,
@@ -396,55 +529,76 @@ export function toChartSeries(
     const earIndex = ear.earSide === 'unknown' ? unknownIndex++ : index
     const hint = ear.earSide === 'unknown' ? unknownEarHint(earIndex) : undefined
     const points: AudiogramChartPoint[] = []
+    const additionalPoints: AudiogramChartPoint[] = []
     for (const p of rawPoints) {
-      const status = canonicalizeTonePointStatus(p.status)
-      if (!isToneThreshold(status)) {
-        points.push({
-          frequencyHz: p.frequencyHz,
-          levelDb: null,
-          status,
-          masked: p.masked,
-          noResponse: false,
-          symbolKind: 'status_marker',
-          statusLabel: tonePointStatusMarkerLabel(status) ?? 'Unrecognized',
-        })
-        continue
-      }
-      if (p.levelDb == null || !Number.isFinite(p.levelDb)) continue
-      points.push({
+      const primary = buildChartPoint({
         frequencyHz: p.frequencyHz,
         levelDb: p.levelDb,
-        status,
+        rawStatus: p.status,
         masked: p.masked,
-        noResponse: isNoResponseStatus(p.status),
-        symbolKind: resolvePointSymbol({
-          earSide: ear.earSide,
-          stimulusOutput: ear.stimulusOutput,
-          masked: p.masked,
-          unknownEarHint: hint,
-        }),
+        maskingLevelDb: p.maskingLevelDb,
+        ear,
+        aided,
+        hint,
       })
+      if (primary != null) points.push(primary)
+
+      const amp = p.additionalMaskingPoint
+      if (amp != null) {
+        const ampLevel = isToneThreshold(canonicalizeTonePointStatus(amp.status))
+          ? chartHearingLevel({ levelDb: amp.levelDb, levelUnit: p.levelUnit })
+          : null
+        const additional = buildChartPoint({
+          frequencyHz: p.frequencyHz,
+          levelDb: ampLevel,
+          rawStatus: amp.status,
+          masked: true,
+          maskingLevelDb: amp.maskingLevelDb,
+          ear,
+          aided,
+          hint,
+        })
+        if (additional != null) additionalPoints.push(additional)
+      }
     }
-    if (points.length === 0) continue
+    if (points.length === 0 && additionalPoints.length === 0) continue
 
     const conditionTag = aided ? 'aided' : 'unaided'
     const key = `${ear.earSide}-${ear.stimulusOutput ?? 'na'}-${conditionTag}-${index}`
-    results.push({
-      key,
-      label: earDisplayLabel(
-        ear.earSide,
-        earIndex,
-        ear.stimulusOutput,
-        ear.transducer,
-        ear.hearingInstrumentCondition,
-      ),
-      earSide: ear.earSide,
-      stimulusOutput: ear.stimulusOutput,
-      transducer: ear.transducer,
-      hearingInstrumentCondition: ear.hearingInstrumentCondition,
-      color: seriesColor(ear.earSide, earIndex),
-      points,
-    })
+    const baseLabel = earDisplayLabel(
+      ear.earSide,
+      earIndex,
+      ear.stimulusOutput,
+      ear.transducer,
+      ear.hearingInstrumentCondition,
+      { includeBinauralConduction: true },
+    )
+    const color = seriesColor(ear.earSide, earIndex)
+    if (points.length > 0) {
+      results.push({
+        key,
+        label: baseLabel,
+        earSide: ear.earSide,
+        stimulusOutput: ear.stimulusOutput,
+        transducer: ear.transducer,
+        hearingInstrumentCondition: ear.hearingInstrumentCondition,
+        color,
+        points,
+      })
+    }
+    if (additionalPoints.length > 0) {
+      results.push({
+        key: `${key}-additional`,
+        label: `${baseLabel} (additional masked)`,
+        earSide: ear.earSide,
+        stimulusOutput: ear.stimulusOutput,
+        transducer: ear.transducer,
+        hearingInstrumentCondition: ear.hearingInstrumentCondition,
+        color,
+        isAdditionalMasking: true,
+        points: additionalPoints,
+      })
+    }
   }
   return results
 }
