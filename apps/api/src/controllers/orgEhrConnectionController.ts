@@ -31,6 +31,7 @@ import { Org } from '../entities/Org'
 import { User } from '../entities/User'
 import { isOperator } from '../services/authz/operatorAccess'
 import { OrgEhrConnection } from '../entities/OrgEhrConnection'
+import { hasLiveOrgIngestRun } from '../services/cdr/ingestRunRegistry'
 import { sendIngestLaunchProblem } from './ingestLaunchProblem'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { parseBody } from '../util/zodBody'
@@ -405,10 +406,8 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
     if (orgId == null) {
       return { platformAutoSyncIntervalMinutes, ingestRunning: false }
     }
-    const runningCount = await deps.dataSource.getRepository(CdrIngestionRun).count({
-      where: { orgId, status: 'running' },
-    })
-    return { platformAutoSyncIntervalMinutes, ingestRunning: runningCount > 0 }
+    const ingestRunning = await hasLiveOrgIngestRun(deps.dataSource, orgId)
+    return { platformAutoSyncIntervalMinutes, ingestRunning }
   }
 
   return {

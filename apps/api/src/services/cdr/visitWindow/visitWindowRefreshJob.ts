@@ -9,6 +9,10 @@ import {
 import { HarvestBudgetAbortedError } from '../harvestAbortOutcome'
 import { createVisitWindowLeaseHolder, VISIT_WINDOW_ORG_LEASE_MS } from '../orgIngestLease'
 import { interruptStaleRunningIngests } from '../staleIngestRuns'
+import {
+  runVisitDayIntakeForDueOrgs,
+  type VisitDayIntakeOrgResult,
+} from '../intake/visitDayIntakePull'
 import { runVisitWindowCandidatePool } from './candidatePool'
 import {
   filterAndSortVisitWindowCandidates,
@@ -45,6 +49,13 @@ export type VisitWindowTickCounts = {
   singleFlightBusy: number
 }
 
+export type VisitWindowIntakeLaneCounts = {
+  readonly orgs: number
+  readonly succeeded: number
+  readonly failed: number
+  readonly skipped: number
+}
+
 export type VisitWindowTickResult = {
   holder: string | null
   enabled: boolean
@@ -52,6 +63,8 @@ export type VisitWindowTickResult = {
   due: number
   results: VisitWindowOrgResult[]
   counts: VisitWindowTickCounts
+  /** Optional Lane B intake-pull summary alongside Lane A counts (Bob Nit 3). */
+  intakeLaneCounts?: VisitWindowIntakeLaneCounts
 }
 
 export type VisitWindowRefreshJobDeps = {
@@ -70,6 +83,12 @@ export type VisitWindowRefreshJobDeps = {
   orgLeaseMs?: number
   orgLeaseRenewMs?: number
   onHardExit?: () => void
+  runIntakeLane?: (opts: {
+    openCandidates: readonly Awaited<ReturnType<typeof loadOpenVisitWindowCandidates>>[number][]
+    holder: string
+    nowFn: () => Date
+    tickSignal: AbortSignal
+  }) => Promise<VisitDayIntakeOrgResult[]>
 }
 
 function emptyCounts(overrides: Partial<VisitWindowTickCounts> = {}): VisitWindowTickCounts {
@@ -178,19 +197,66 @@ async function executeLockedTick(opts: {
       platformSettings: deps.platformSettings,
     })
 
-  const { results: poolResults, unauditedSkips } = await runVisitWindowCandidatePool({
-    dataSource: deps.dataSource,
-    harvestService,
-    candidates: runnable,
-    holder,
-    caps,
-    nowFn,
-    budgetDeadlineMs: startedAt.getTime() + budgetMs,
-    launchReserveMs: deps.launchReserveMs ?? VISIT_WINDOW_LAUNCH_RESERVE_MS,
-    orgLeaseMs: deps.orgLeaseMs ?? VISIT_WINDOW_ORG_LEASE_MS,
-    orgLeaseRenewMs: deps.orgLeaseRenewMs ?? VISIT_WINDOW_ORG_LEASE_RENEW_MS,
-    tickSignal,
-  })
+  const runLaneB =
+    deps.runIntakeLane ??
+    ((laneOpts) =>
+      runVisitDayIntakeForDueOrgs({
+        dataSource: deps.dataSource,
+        encryptedFields: deps.encryptedFields,
+        openCandidates: laneOpts.openCandidates,
+        holder: laneOpts.holder,
+        nowFn: laneOpts.nowFn,
+        tickSignal: laneOpts.tickSignal,
+      }))
+
+  const [laneASettled, laneBSettled] = await Promise.allSettled([
+    runVisitWindowCandidatePool({
+      dataSource: deps.dataSource,
+      harvestService,
+      candidates: runnable,
+      holder,
+      caps,
+      nowFn,
+      budgetDeadlineMs: startedAt.getTime() + budgetMs,
+      launchReserveMs: deps.launchReserveMs ?? VISIT_WINDOW_LAUNCH_RESERVE_MS,
+      orgLeaseMs: deps.orgLeaseMs ?? VISIT_WINDOW_ORG_LEASE_MS,
+      orgLeaseRenewMs: deps.orgLeaseRenewMs ?? VISIT_WINDOW_ORG_LEASE_RENEW_MS,
+      tickSignal,
+    }),
+    runLaneB({
+      openCandidates,
+      holder,
+      nowFn,
+      tickSignal,
+    }),
+  ])
+
+  let intakeLaneCounts: VisitWindowIntakeLaneCounts | undefined
+  if (laneBSettled.status === 'rejected') {
+    console.error(`${VISIT_WINDOW_LOG_PREFIX} intake-lane-error`, laneBSettled.reason)
+  } else {
+    const succeeded = laneBSettled.value.filter((r) => r.status === 'succeeded').length
+    const failed = laneBSettled.value.filter((r) => r.status === 'failed').length
+    const skipped = laneBSettled.value.filter(
+      (r) => r.status !== 'succeeded' && r.status !== 'failed',
+    ).length
+    if (laneBSettled.value.length > 0) {
+      intakeLaneCounts = {
+        orgs: laneBSettled.value.length,
+        succeeded,
+        failed,
+        skipped,
+      }
+      console.log(
+        `${VISIT_WINDOW_LOG_PREFIX} intake-lane orgs=${laneBSettled.value.length} ok=${succeeded} failed=${failed} skipped=${skipped}`,
+      )
+    }
+  }
+
+  if (laneASettled.status === 'rejected') {
+    throw laneASettled.reason
+  }
+  const { results: poolResults, unauditedSkips } = laneASettled.value
 
   const allResults = [...preSkipped, ...poolResults]
   await auditScheduledHarvestOrgTerminals(deps.dataSource, [...preSkipped, ...unauditedSkips], {
@@ -215,6 +281,7 @@ async function executeLockedTick(opts: {
     due: openCandidates.length,
     results: allResults,
     counts,
+    ...(intakeLaneCounts != null ? { intakeLaneCounts } : {}),
   }
 }
 

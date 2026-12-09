@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { isConsentQuestion, type Question, type QuestionnaireSchema } from '@quiver/types'
-import { staffAnswerRows } from './answerRows'
+import { staffAnswerRows } from '@/lib/questionnaires/staffAnswerRows'
 import { formatStaffAnswer } from './formatAnswer'
 import { useQuestionnaireDetail, useQuestionnaireResponse } from '@/hooks/useQuestionnaires'
 import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'

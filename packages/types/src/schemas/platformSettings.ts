@@ -94,13 +94,22 @@ const platformSettingsGroupSchema = z
     assistantMcpUserPerMinute: z.number().int().min(0),
     assistantMcpIpPerMinute: z.number().int().min(0),
     documentsReaperEnabled: z.boolean(),
+    patientIntakeViewEnabled: z.boolean(),
     careVisitWorkspace: z.boolean(),
+  })
+  .strict()
+
+const platformSettingsReadGroupSchema = platformSettingsGroupSchema
+  .extend({
+    patientIntakeViewEnabled: z.boolean().default(false),
+    careVisitWorkspace: z.boolean().default(false),
   })
   .strict()
 
 const putPlatformSettingsGroupSchema = platformSettingsGroupSchema
   .extend({
     careVisitWorkspace: z.boolean().optional(),
+    patientIntakeViewEnabled: z.boolean().optional(),
   })
   .strict()
 
@@ -121,16 +130,16 @@ const settingSourceValueSchema = z.enum(['env', 'database', 'default'])
 
 const sourcesSchema = z.preprocess(
   (input) => {
-    if (
-      input != null &&
-      typeof input === 'object' &&
-      !Array.isArray(input) &&
-      !('suno.visitWindowRefreshEnabled' in input)
-    ) {
-      return {
-        ...(input as Record<string, unknown>),
-        'suno.visitWindowRefreshEnabled': 'default',
+    if (input != null && typeof input === 'object' && !Array.isArray(input)) {
+      const record = input as Record<string, unknown>
+      let patched: Record<string, unknown> | null = null
+      for (const key of PLATFORM_SETTING_KEYS) {
+        if (!(key in record)) {
+          patched ??= { ...record }
+          patched[key] = 'default'
+        }
       }
+      return patched ?? input
     }
     return input
   },
@@ -149,7 +158,7 @@ export const platformSettingsMetaPayloadSchema = z
     workQueue: workQueueSettingsSchema,
     noahEs: noahEsSettingsSchema,
     bullseye: bullseyeSettingsSchema,
-    platform: platformSettingsGroupSchema,
+    platform: platformSettingsReadGroupSchema,
     sources: sourcesSchema,
     rejectedSources: rejectedSourcesSchema,
   })

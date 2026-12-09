@@ -9,6 +9,8 @@ export type WorkflowDefinitionSummary = {
   version: number
   title: string
   isPhi: boolean
+  /** False for render-only definitions that cannot be assigned or sent via guest links or kiosk. */
+  isAssignable?: boolean
 }
 
 export type CreateWorkflowAssignmentRequest = {

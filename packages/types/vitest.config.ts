@@ -32,6 +32,12 @@ export default defineConfig({
         'src/schemas/questionnaires/acceptVisibleAnswers.ts',
         'src/schemas/questionnaires/fieldChecks.ts',
         'src/schemas/questionnaires/plainText.ts',
+        'src/intake/concepts.ts',
+        'src/intake/consents.ts',
+        'src/intake/dssi11Outcome.ts',
+        'src/intake/seams.ts',
+        'src/intake/templates.ts',
+        'src/intake/snapshotDto.ts',
       ],
       thresholds: {
         perFile: true,

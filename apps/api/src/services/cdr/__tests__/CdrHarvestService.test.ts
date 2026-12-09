@@ -57,6 +57,7 @@ function emptyKindCounts(): KindCounts {
     visit: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
     device: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
     line_item: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
+    intake_submission: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
     noah_clinical: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
   }
 }
@@ -263,6 +264,7 @@ describe('CdrHarvestService HARVEST_ORDER', () => {
         'visit',
         'device',
         'line_item',
+        'intake_submission',
       ]),
     )
     expect(HARVEST_ORDER).not.toContain('hearing_aid')
@@ -270,6 +272,7 @@ describe('CdrHarvestService HARVEST_ORDER', () => {
     expect(HARVEST_ORDER.indexOf('patient')).toBeLessThan(HARVEST_ORDER.indexOf('visit'))
     expect(HARVEST_ORDER.indexOf('patient')).toBeLessThan(HARVEST_ORDER.indexOf('device'))
     expect(HARVEST_ORDER.indexOf('patient')).toBeLessThan(HARVEST_ORDER.indexOf('line_item'))
+    expect(HARVEST_ORDER.indexOf('visit')).toBeLessThan(HARVEST_ORDER.indexOf('intake_submission'))
   })
 })
 

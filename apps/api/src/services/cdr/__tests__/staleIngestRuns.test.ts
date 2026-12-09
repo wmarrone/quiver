@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { type DataSource, In, LessThan } from 'typeorm'
+import { type DataSource, In, LessThan, Not } from 'typeorm'
 import { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
 import {
   interruptRunningIngestsForOrg,
@@ -8,6 +8,7 @@ import {
   SCHEDULED_HARVEST_SOURCE_REFS,
   STALE_RUNNING_INGEST_MAX_AGE_MS,
   staleRunningUpdatedAtCutoff,
+  VISIT_DAY_INTAKE_SOURCE_REF,
   VISIT_WINDOW_CATCH_UP_SOURCE_REF,
   VISIT_WINDOW_HEARTBEAT_STALE_MS,
   VISIT_WINDOW_SOURCE_REFS,
@@ -47,7 +48,9 @@ describe('staleIngestRuns', () => {
       { status: string; errorsSummary: { stale_after_ms: number } },
     ]
     expect(vwWhere.status).toBe('running')
-    expect(vwWhere.sourceRef).toEqual(In([...VISIT_WINDOW_SOURCE_REFS]))
+    expect(vwWhere.sourceRef).toEqual(
+      In([...VISIT_WINDOW_SOURCE_REFS, VISIT_DAY_INTAKE_SOURCE_REF]),
+    )
     expect(vwWhere.updatedAt).toEqual(LessThan(staleRunningUpdatedAtCutoff(now, 90_000)))
     expect(vwSet.status).toBe('interrupted')
     expect(vwSet.errorsSummary.stale_after_ms).toBe(90_000)
@@ -76,7 +79,7 @@ describe('staleIngestRuns', () => {
     const n = await interruptRunningIngestsForOrg(ds, 11, { now })
     expect(n).toBe(1)
     expect(update).toHaveBeenCalledWith(
-      { orgId: 11, status: 'running' },
+      { orgId: 11, status: 'running', sourceRef: Not(VISIT_DAY_INTAKE_SOURCE_REF) },
       expect.objectContaining({
         status: 'interrupted',
         errorsSummary: expect.objectContaining({

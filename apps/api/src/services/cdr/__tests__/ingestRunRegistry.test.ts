@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { DataSource } from 'typeorm'
+import { type DataSource, Not } from 'typeorm'
 import { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
 import {
   assertAcceptingNewIngest,
@@ -12,6 +12,7 @@ import {
   registerInFlightIngest,
   resetIngestRunRegistryForTests,
   stopAcceptingNewIngest,
+  VISIT_DAY_INTAKE_SOURCE_REF,
 } from '../ingestRunRegistry'
 
 afterEach(() => {
@@ -35,7 +36,7 @@ describe('ingestRunRegistry', () => {
 
     await expect(assertNoRunningIngestForOrg(ds, 7)).rejects.toBeInstanceOf(OrgIngestBusyError)
     expect(findOne).toHaveBeenCalledWith({
-      where: { orgId: 7, status: 'running' },
+      where: { orgId: 7, status: 'running', sourceRef: Not(VISIT_DAY_INTAKE_SOURCE_REF) },
       select: { id: true },
     })
   })

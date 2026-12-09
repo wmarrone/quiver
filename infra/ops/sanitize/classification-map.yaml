@@ -1,4 +1,4 @@
-map_version: 21
+map_version: 22
 contact_scrub:
   - table: location
     column: email
@@ -70,6 +70,73 @@ safe_secrets_null:
   - table: org_relationship
     column: metadata
 key_remap:
+  - table: cdr_intake_form_assignment
+    column: id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap (QVR-221).
+  - table: cdr_intake_form_assignment
+    column: slug
+    remap_format: slug
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap (QVR-221).
+  - table: cdr_intake_form_assignment
+    column: org_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: Safe-table key remap (QVR-221).
+  - table: cdr_intake_form_assignment
+    column: active_mapping_version_id
+    remap_format: surrogate_int
+    remap_domain: cdr_intake_mapping_version
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap (QVR-221).
+  - table: cdr_intake_form_assignment
+    column: created_by_user_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: Safe-table key remap (QVR-221).
+  - table: cdr_intake_form_assignment
+    column: updated_by_user_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: Safe-table key remap (QVR-221).
+  - table: cdr_intake_mapping_version
+    column: id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap (QVR-221).
+  - table: cdr_intake_mapping_version
+    column: slug
+    remap_format: slug
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap (QVR-221).
+  - table: cdr_intake_mapping_version
+    column: assignment_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap (QVR-221).
+  - table: cdr_intake_mapping_version
+    column: org_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: Safe-table key remap (QVR-221).
+  - table: cdr_intake_mapping_version
+    column: created_by_user_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: Safe-table key remap (QVR-221).
   - table: platform_job_run
     column: id
     remap_format: surrogate_int
@@ -1063,6 +1130,15 @@ safe_table_waivers:
   - table: typeorm_migrations
     column: id
     reason: TypeORM migration history key. Not a Quiver entity id.
+  - table: cdr_intake_form_assignment
+    column: suno_form_id
+    reason: Vendor Suno form catalog key stored as text. Not a Quiver row id.
+  - table: cdr_intake_form_assignment
+    column: active_org_id
+    reason: Generated scope key for active-row uniqueness. Not a Quiver row id.
+  - table: cdr_intake_mapping_version
+    column: definition_slug
+    reason: Canonical Arrow Care intake template slug stored as text. Not a remapped row slug.
 key_path_remap:
   - table: rpt_org_location_monthly_kpi_snapshot
     path: primitives
@@ -1310,6 +1386,11 @@ audit_resource_id:
     lookup: noah_es_connection
     else_lookup: org
     notes: 'Connection id at noahEsConnectionService.ts:234, noahEsConnectionService.ts:644, noahEsConnectionService.ts:667, noahEsLifecycleWriter.ts:144, and noahEsEventDrain.ts:784. Org id when no connection exists at noahEsConnectionService.ts:220, and on submit before a connection at noahEsConnectionService.ts:261 and noahEsConnectionService.ts:276.'
+  - resource_type: cdr_intake_form_assignment
+    action: lookup
+    lookup: cdr_intake_form_assignment
+    else_lookup: org
+    notes: 'Assignment or org id on operator intake assignment routes at orgIntakeAssignmentController.ts (QVR-221).'
 entries:
   - table: assistant_oauth_grant
     class: delete_rows
@@ -9761,3 +9842,421 @@ entries:
     semantic_role: operational_metadata
     identifies: none
     notes: Row bookkeeping stamp. D5b.
+  - table: cdr_intake_form_assignment
+    class: safe
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Per-practice Suno intake form assignment (QVR-221). Non-PHI operator configuration; id, slug, org_id, active_mapping_version_id, and user FKs remap via key_remap.
+  - table: cdr_intake_mapping_version
+    class: safe
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Append-only Suno form schema to Arrow Care intake mapping rules (QVR-221). Non-PHI operator configuration; ids, slug, and FKs remap via key_remap.
+  - table: cdr_intake_drift_event
+    class: phi
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Per-run intake schema drift metadata (QVR-221). Counts and strict opaque question IDs only; surrogates remap.
+  - table: cdr_intake_drift_event
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Quiver primary key in the closed set. D1.
+    remap_format: surrogate_int
+  - table: cdr_intake_drift_event
+    column: slug
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Quiver opaque slug in the closed set. D1.
+    remap_format: slug
+  - table: cdr_intake_drift_event
+    column: org_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: FK org.id. D1.
+    remap_format: surrogate_int
+    remap_domain: org
+  - table: cdr_intake_drift_event
+    column: assignment_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: FK cdr_intake_form_assignment.id. D1.
+    remap_format: surrogate_int
+  - table: cdr_intake_drift_event
+    column: mapping_version_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: FK cdr_intake_mapping_version.id. D1.
+    remap_format: surrogate_int
+  - table: cdr_intake_drift_event
+    column: ingestion_run_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: FK cdr_ingestion_run.id. D1.
+    remap_format: surrogate_int
+  - table: cdr_intake_drift_event
+    column: submissions_checked_count
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Count of submissions checked in run. D17.
+  - table: cdr_intake_drift_event
+    column: drifted_submissions_count
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Count of drifted submissions in run. D17.
+  - table: cdr_intake_drift_event
+    column: unknown_question_ids_json
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Strict opaque Suno question IDs validated by sunoQuestionIdSchema (BH221P-2).
+    guard: plain_path_segments
+  - table: cdr_intake_drift_event
+    column: missing_question_ids_json
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Strict opaque Suno question IDs validated by sunoQuestionIdSchema (BH221P-2).
+    guard: plain_path_segments
+  - table: cdr_intake_drift_event
+    column: changed_option_question_ids_json
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Strict opaque Suno question IDs validated by sunoQuestionIdSchema (BH221P-2).
+    guard: plain_path_segments
+  - table: cdr_intake_drift_event
+    column: detected_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Drift detection timestamp. D5b.
+  - table: cdr_intake_drift_event
+    column: created_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: cdr_intake_snapshot
+    class: phi
+    action: keep
+    semantic_role: operational_metadata
+    identifies: patient
+    notes: Immutable patient intake submission snapshot (QVR-221). Surrogates remap; external IDs and submitted name/email scrub; answers, consents, and unmapped answers JSON columns are whole-column secrets_null; strict non-PHI status JSON columns keep.
+  - table: cdr_intake_snapshot
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: patient
+    notes: Quiver primary key in the closed set. D1.
+    remap_format: surrogate_int
+  - table: cdr_intake_snapshot
+    column: slug
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: patient
+    notes: Quiver opaque slug in the closed set. D1.
+    remap_format: slug
+  - table: cdr_intake_snapshot
+    column: org_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: FK org.id. D1.
+    remap_format: surrogate_int
+    remap_domain: org
+  - table: cdr_intake_snapshot
+    column: assignment_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: FK cdr_intake_form_assignment.id. D1.
+    remap_format: surrogate_int
+  - table: cdr_intake_snapshot
+    column: mapping_version_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: FK cdr_intake_mapping_version.id. D1.
+    remap_format: surrogate_int
+  - table: cdr_intake_snapshot
+    column: source_capture_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: patient
+    notes: FK cdr_source_capture.id. D1.
+    remap_format: surrogate_int
+  - table: cdr_intake_snapshot
+    column: suno_form_id
+    action: keep
+    semantic_role: external_catalog_key
+    identifies: none
+    notes: Practice-level Suno form catalog identifier. D17.
+  - table: cdr_intake_snapshot
+    column: suno_submission_id
+    action: scrub_fake
+    semantic_role: external_person_key
+    identifies: patient
+    notes: External EHR submission identifier tied to a patient intake.
+    fake_format: opaque
+  - table: cdr_intake_snapshot
+    column: suno_patient_id
+    action: scrub_fake
+    semantic_role: external_person_key
+    identifies: patient
+    notes: External EHR patient identifier on the submission.
+    fake_format: opaque
+  - table: cdr_intake_snapshot
+    column: suno_appointment_id
+    action: scrub_fake
+    semantic_role: external_person_key
+    identifies: patient
+    notes: External EHR appointment identifier on the submission.
+    fake_format: opaque
+  - table: cdr_intake_snapshot
+    column: snapshot_version
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Per-submission monotonic version number. D17.
+  - table: cdr_intake_snapshot
+    column: canonical_answers_sha256
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: SHA-256 digest of canonical normalized submission answers. D17.
+  - table: cdr_intake_snapshot
+    column: definition_slug
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Canonical Arrow Care intake definition slug. D17.
+  - table: cdr_intake_snapshot
+    column: definition_version
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Canonical Arrow Care intake definition version. D17.
+  - table: cdr_intake_snapshot
+    column: submitted_name
+    action: scrub_fake
+    semantic_role: direct_identifier
+    identifies: patient
+    notes: Patient-submitted name from intake header. D2.
+    fake_format: name_full
+  - table: cdr_intake_snapshot
+    column: submitted_email
+    action: scrub_fake
+    semantic_role: direct_identifier
+    identifies: patient
+    notes: Patient-submitted email from intake header. D2.
+    fake_format: email
+  - table: cdr_intake_snapshot
+    column: original_submitted_at
+    action: keep
+    semantic_role: clinical_chronology
+    identifies: none
+    notes: Initial Suno submission timestamp for unmatched wait duration. D5b.
+  - table: cdr_intake_snapshot
+    column: submitted_at
+    action: keep
+    semantic_role: clinical_chronology
+    identifies: none
+    notes: Effective submission or revision timestamp. D5b.
+  - table: cdr_intake_snapshot
+    column: suno_updated_at
+    action: keep
+    semantic_role: clinical_chronology
+    identifies: none
+    notes: Suno submission revision timestamp used for monotonic snapshot ordering (Bob B1). D5b.
+  - table: cdr_intake_snapshot
+    column: imported_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Import timestamp. D5b.
+  - table: cdr_intake_snapshot
+    column: answers_json
+    action: secrets_null
+    semantic_role: free_text
+    identifies: patient
+    notes: Patient clinical intake answers JSON. Whole-column secrets_null (Q221-BH2).
+  - table: cdr_intake_snapshot
+    column: section_verification_json
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Strict section-number to verification-state enum map (BH221P-2).
+    guard: open_map_scalars_or_short_codes
+  - table: cdr_intake_snapshot
+    column: concept_verification_json
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Strict concept-key to verification-state enum map (BH221P-2).
+    guard: open_map_scalars_or_short_codes
+  - table: cdr_intake_snapshot
+    column: completeness_json
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Strict completeness summary written via strict Zod schema (BH221P-2).
+  - table: cdr_intake_snapshot
+    column: dssi11_json
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Strict DSSI-11 outcome written via strict Zod schema (BH221P-2).
+  - table: cdr_intake_snapshot
+    column: imported_consents_json
+    action: secrets_null
+    semantic_role: free_text
+    identifies: patient
+    notes: Imported Section V consent records with signer names. Whole-column secrets_null (Q221-BH2).
+  - table: cdr_intake_snapshot
+    column: unmapped_answers_json
+    action: secrets_null
+    semantic_role: free_text
+    identifies: patient
+    notes: Unmapped raw Suno answers JSON. Whole-column secrets_null (Q221-BH2).
+  - table: cdr_intake_snapshot
+    column: created_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: cdr_intake_snapshot_link
+    class: phi
+    action: keep
+    semantic_role: operational_metadata
+    identifies: patient
+    notes: Mutable patient and visit link beside immutable cdr_intake_snapshot (QVR-221). Surrogates remap; unmatched_reason and timestamps keep.
+  - table: cdr_intake_snapshot_link
+    column: snapshot_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: patient
+    notes: PK and FK cdr_intake_snapshot.id. D1.
+    remap_format: surrogate_int
+  - table: cdr_intake_snapshot_link
+    column: org_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: FK org.id. D1.
+    remap_format: surrogate_int
+    remap_domain: org
+  - table: cdr_intake_snapshot_link
+    column: patient_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: patient
+    notes: FK cdr_patient.id. D1.
+    remap_format: surrogate_int
+  - table: cdr_intake_snapshot_link
+    column: visit_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: patient
+    notes: FK cdr_visit.id. D1.
+    remap_format: surrogate_int
+  - table: cdr_intake_snapshot_link
+    column: unmatched_reason
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Controlled unmatched reason code. D17.
+  - table: cdr_intake_snapshot_link
+    column: linked_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Link timestamp. D5b.
+  - table: cdr_intake_snapshot_link
+    column: updated_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: cdr_intake_sync_state
+    class: phi
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Per-practice monotonic Suno intake watermark state (QVR-221).
+  - table: cdr_intake_sync_state
+    column: org_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: PK and FK org.id. D1.
+    remap_format: surrogate_int
+    remap_domain: org
+  - table: cdr_intake_sync_state
+    column: submissions_updated_through
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Monotonic intake watermark timestamp. D17.
+  - table: cdr_intake_sync_state
+    column: last_run_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: FK cdr_ingestion_run.id. D1.
+    remap_format: surrogate_int
+  - table: cdr_intake_sync_state
+    column: last_synced_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Last successful sync timestamp. D17.
+  - table: cdr_intake_sync_state
+    column: updated_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: cdr_intake_visit_day_lease
+    class: phi
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Dedicated per-practice visit-day intake pull lease (QVR-221, BH221R2-3).
+  - table: cdr_intake_visit_day_lease
+    column: org_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: PK and FK org.id. D1.
+    remap_format: surrogate_int
+    remap_domain: org
+  - table: cdr_intake_visit_day_lease
+    column: holder
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Ephemeral worker lease holder token. D17.
+  - table: cdr_intake_visit_day_lease
+    column: acquired_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Lease acquisition timestamp. D17.
+  - table: cdr_intake_visit_day_lease
+    column: expires_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Lease expiry timestamp. D17.

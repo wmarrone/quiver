@@ -145,4 +145,26 @@ describe('buildOrgDetailNav', () => {
     expect(titles(hidden)).not.toContain('Deleted in Noah')
     expect(titles(shown)).toContain('Deleted in Noah')
   })
+
+  it('shows Intake assignment on practice orgs and gates Unmatched intake on patientIntakeViewEnabled', () => {
+    const off = buildOrgDetailNav({
+      orgSlug: 'acme',
+      orgName: 'Acme Audiology',
+      orgType: AUD_PRACTICE,
+      features: ['cdr.clinical-review.read'],
+      patientIntakeViewEnabled: false,
+    })
+    const on = buildOrgDetailNav({
+      orgSlug: 'acme',
+      orgName: 'Acme Audiology',
+      orgType: AUD_PRACTICE,
+      features: ['cdr.clinical-review.read'],
+      patientIntakeViewEnabled: true,
+    })
+    const titles = (groups: ReturnType<typeof buildOrgDetailNav>) =>
+      groups.flatMap((group) => group.items.map((item) => item.title))
+    expect(titles(off)).toContain('Intake assignment')
+    expect(titles(off)).not.toContain('Unmatched intake')
+    expect(titles(on)).toContain('Unmatched intake')
+  })
 })
