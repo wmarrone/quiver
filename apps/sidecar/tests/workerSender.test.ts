@@ -427,7 +427,7 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
       },
     } as unknown as Response
 
-    // Session 401, 500, bad JSON
+    // Session 401, 403, 500, bad JSON
     const s401 = await handleArrowRefresh(BASE_REQ, sender, {
       ownExtensionId: OWN_ID,
       sunoOrigin: PROD_SUNO_ORIGIN,
@@ -435,6 +435,14 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
       fetchImpl: (async () => jsonRes(401, {})) as unknown as typeof fetch,
     })
     expect(s401?.view).toEqual({ kind: 'signed_out' })
+
+    const s403 = await handleArrowRefresh(BASE_REQ, sender, {
+      ownExtensionId: OWN_ID,
+      sunoOrigin: PROD_SUNO_ORIGIN,
+      sunoPathPrefix: '',
+      fetchImpl: (async () => jsonRes(403, {})) as unknown as typeof fetch,
+    })
+    expect(s403?.view).toEqual({ kind: 'error' })
 
     const s500 = await handleArrowRefresh(BASE_REQ, sender, {
       ownExtensionId: OWN_ID,
