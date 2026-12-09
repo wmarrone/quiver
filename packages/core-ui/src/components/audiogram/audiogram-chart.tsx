@@ -1,16 +1,7 @@
-'use client'
+﻿'use client'
 
 import * as React from 'react'
-import {
-  DefaultZIndexes,
-  Line,
-  LineChart,
-  useXAxisScale,
-  useYAxisScale,
-  XAxis,
-  YAxis,
-  ZIndexLayer,
-} from 'recharts'
+import { Line, LineChart, XAxis, YAxis } from 'recharts'
 
 import { ChartContainer, type ChartConfig } from '@quiver/core-ui/components/ui/chart'
 import { cn } from '@quiver/core-ui/lib/utils'
@@ -27,7 +18,6 @@ import {
   formatAudiogramFrequencyTick,
   formatFrequencyHz,
   isAidedHearingInstrumentCondition,
-  isSfSymbolKind,
   toChartSeries,
   type AudiogramChartPoint,
   type AudiogramChartSeries,
@@ -46,15 +36,21 @@ import {
 import { AudiogramGrid } from './audiogram-grid.js'
 import { AudiogramNearestTooltip } from './audiogram-nearest-tooltip.js'
 import { AudiogramSeverityBands } from './audiogram-severity-bands.js'
-import { AudiogramNoResponseArrow, AudiogramSymbol } from './audiogram-symbols.js'
+import { AudiogramSymbol } from './audiogram-symbols.js'
+import {
+  AudiogramNoResponseArrowsLayer,
+  AudiogramStatusMarkerLayer,
+  AudiogramStatusSummary,
+  AudiogramThresholdLinesLayer,
+} from './audiogram-chart-layers.js'
 import {
   AUDIOGRAM_CHART_MARGIN,
   AUDIOGRAM_DB_AXIS_ID,
   AUDIOGRAM_FREQ_AXIS_ID,
+  AUDIOGRAM_STATUS_STRIP_ROW_HEIGHT_PX,
   audiogramHoverTooltipStyle,
-  audiogramNoResponseArrowEar,
-  audiogramOverlapHalfOffsetPx,
-  audiogramSymbolAnchorX,
+  overlappingThresholdPointKeys,
+  thresholdPointOverlapOffsetPx,
 } from './audiogram-chart-utils.js'
 import { AudiogramComfortLayer } from './audiogram-comfort-layer.js'
 import {
@@ -63,11 +59,7 @@ import {
   type AudiogramComfortSeries,
   type AudiogramComfortStatusMarker,
 } from './audiogram-comfort-series.js'
-import {
-  buildAudiogramStatusMarkerLayout,
-  type AudiogramStatusMarkerLayout,
-  type AudiogramStatusSummaryGroup,
-} from './audiogram-status-markers.js'
+import { buildAudiogramStatusMarkerLayout } from './audiogram-status-markers.js'
 import {
   ALL_ON_AUDIOGRAM_DISPLAY_KEY,
   AUDIOGRAM_CHART_FILTER_IDS,
@@ -116,9 +108,11 @@ export type AudiogramChartProps = {
   caption?: string
   /** SPL rows for the screen-reader table. They are absent from the dB HL table. */
   withheldSpl?: WithheldSplRow[]
-  /** Stacked (default, for cards) or split (chart left, tables right on desktop). */
+  /** Stacked (default, for cards) or split (chart left, key panel right on desktop). */
   layout?: AudiogramChartLayout
-  /** Optional metadata block placed below tables in split mode or below the chart when stacked. */
+  /** Explicit key panel mode: 'chart' (3-way ear + split masked/unmasked) or 'legacy' (QVR-68 14 toggles). Defaults to 'chart' in split layout and 'legacy' in stacked layout. */
+  keyMode?: 'legacy' | 'chart'
+  /** Optional metadata block placed in the key panel in split mode or below the chart when stacked. */
   sideFooter?: React.ReactNode
 }
 
@@ -134,55 +128,6 @@ type ChartDotProps = {
   muted?: boolean
   overlappingEarPoints?: ReadonlySet<string>
   suppressNoResponseArrow?: boolean
-}
-
-function earOverlapGroup(kind: AudiogramSymbolKind): 'sf' | 'ac' | null {
-  if (isSfSymbolKind(kind)) return 'sf'
-  if (kind.startsWith('ac_')) return 'ac'
-  return null
-}
-
-function earOverlapKey(group: 'sf' | 'ac', frequencyHz: number, levelDb: number): string {
-  return `${group}:${frequencyHz}:${levelDb}`
-}
-
-function earOverlapOffsetPx(
-  earSide: AudiogramChartSeries['earSide'],
-  point: AudiogramChartPoint | undefined,
-  overlappingEarPoints?: ReadonlySet<string>,
-): number {
-  if (point == null || point.levelDb == null) return 0
-  const group = earOverlapGroup(point.symbolKind)
-  if (
-    group == null ||
-    !overlappingEarPoints?.has(earOverlapKey(group, point.frequencyHz, point.levelDb))
-  ) {
-    return 0
-  }
-  const offset = audiogramOverlapHalfOffsetPx(point.symbolKind)
-  if (earSide === 'right') return -offset
-  if (earSide === 'left') return offset
-  return 0
-}
-
-function overlappingEarPointKeys(series: AudiogramChartSeries[]): Set<string> {
-  const leftKeys = new Set<string>()
-  const rightKeys = new Set<string>()
-  for (const item of series) {
-    if (item.earSide !== 'left' && item.earSide !== 'right') continue
-    const target = item.earSide === 'left' ? leftKeys : rightKeys
-    for (const point of item.points) {
-      if (point.levelDb == null) continue
-      const group = earOverlapGroup(point.symbolKind)
-      if (group == null) continue
-      target.add(earOverlapKey(group, point.frequencyHz, point.levelDb))
-    }
-  }
-  const overlapping = new Set<string>()
-  for (const key of leftKeys) {
-    if (rightKeys.has(key)) overlapping.add(key)
-  }
-  return overlapping
 }
 
 type RechartsDotProps = Omit<
@@ -248,7 +193,7 @@ function ChartDot({
   const registerTarget = useRegisterAudiogramHitTarget()
   const captureRef = React.useRef<SVGCircleElement>(null)
   const targetId = `${seriesKey}-${payload?.frequencyHz ?? 'na'}`
-  const earOffset = earOverlapOffsetPx(earSide, payload, overlappingEarPoints)
+  const earOffset = thresholdPointOverlapOffsetPx(earSide, payload, overlappingEarPoints)
 
   React.useLayoutEffect(() => {
     const el = captureRef.current
@@ -423,13 +368,15 @@ function AudiogramChartBody({
   const frequencyAxis = audiogramFrequencyAxisConfig(maxPlottedFrequencyHz(series, comfortSeries))
   const dbHlTicks = audiogramDbHlAxisTicks()
   const renderKey = chartRenderKey(series, frequencyAxis.domain[1])
-  const overlappingEarPoints = React.useMemo(() => overlappingEarPointKeys(series), [series])
+  const overlappingEarPoints = React.useMemo(() => overlappingThresholdPointKeys(series), [series])
   const statusLayout = React.useMemo(
     () => buildAudiogramStatusMarkerLayout(series, comfortStatusMarkers),
     [series, comfortStatusMarkers],
   )
   const bottomPadding =
-    statusLayout.maxRowsPerFrequency > 0 ? 18 + 8 + statusLayout.maxRowsPerFrequency * 12 : 18
+    statusLayout.maxRowsPerFrequency > 0
+      ? 18 + 8 + statusLayout.maxRowsPerFrequency * AUDIOGRAM_STATUS_STRIP_ROW_HEIGHT_PX
+      : 18
 
   const onPointerMove = React.useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
@@ -515,7 +462,7 @@ function AudiogramChartBody({
           return (
             <span
               key={s.key}
-              title={interactive ? `${s.label} — click to toggle` : s.label}
+              title={interactive ? `${s.label} â€” click to toggle` : s.label}
               tabIndex={interactive ? 0 : undefined}
               onClick={interactive ? () => onToggleCategory(category) : undefined}
               onKeyDown={
@@ -645,6 +592,7 @@ function AudiogramChartBody({
             interOctaveTicks={frequencyAxis.interOctaveTicks}
           />
           <AudiogramThresholdLinesLayer series={series} />
+          {/* Recharts Line carries symbol dots only; AudiogramThresholdLinesLayer draws lines so they break across NoResponse/status points (HIMSA). */}
           {series.map((s) => (
             <Line
               key={s.key}
@@ -767,311 +715,6 @@ function AudiogramChartBody({
   )
 }
 
-function thresholdSegmentKey(f1: number, db1: number, f2: number, db2: number): string {
-  return `${f1}:${db1}->${f2}:${db2}`
-}
-
-type ThresholdSegment = {
-  key: string
-  segKey: string
-  seriesKey: string
-  earSide: AudiogramChartSeries['earSide']
-  color: string
-  muted: boolean
-  isAdditionalMasking: boolean
-  f1: number
-  db1: number
-  f2: number
-  db2: number
-}
-
-function collectThresholdSegments(series: AudiogramChartSeries[]): {
-  segments: ThresholdSegment[]
-  overlappingLeftRight: Set<string>
-} {
-  const segments: ThresholdSegment[] = []
-  const rightSegs = new Set<string>()
-  const leftSegs = new Set<string>()
-
-  for (const s of series) {
-    const color = typeof s.color === 'string' ? s.color : '#000000'
-    let prev: { frequencyHz: number; levelDb: number } | null = null
-    for (const p of s.points) {
-      if (p.symbolKind === 'status_marker' || p.levelDb == null || p.noResponse) {
-        prev = null
-        continue
-      }
-      if (!Number.isFinite(p.frequencyHz) || p.frequencyHz <= 0) {
-        prev = null
-        continue
-      }
-      if (prev != null) {
-        const segKey = thresholdSegmentKey(prev.frequencyHz, prev.levelDb, p.frequencyHz, p.levelDb)
-        if (s.earSide === 'right') rightSegs.add(segKey)
-        else if (s.earSide === 'left') leftSegs.add(segKey)
-        segments.push({
-          key: `${s.key}-${prev.frequencyHz}-${p.frequencyHz}`,
-          segKey,
-          seriesKey: s.key,
-          earSide: s.earSide,
-          color,
-          muted: Boolean(s.muted),
-          isAdditionalMasking: Boolean(s.isAdditionalMasking),
-          f1: prev.frequencyHz,
-          db1: prev.levelDb,
-          f2: p.frequencyHz,
-          db2: p.levelDb,
-        })
-      }
-      prev = { frequencyHz: p.frequencyHz, levelDb: p.levelDb }
-    }
-  }
-
-  const overlappingLeftRight = new Set<string>()
-  for (const key of leftSegs) {
-    if (rightSegs.has(key)) overlappingLeftRight.add(key)
-  }
-  return { segments, overlappingLeftRight }
-}
-
-/**
- * Draws threshold connecting segments while breaking lines across NoResponse and status points,
- * and dashes coincident Left segments so overlapping Right/Left lines both remain visible.
- */
-function AudiogramThresholdLinesLayer({ series }: { series: AudiogramChartSeries[] }) {
-  const xScale = useXAxisScale(AUDIOGRAM_FREQ_AXIS_ID)
-  const yScale = useYAxisScale(AUDIOGRAM_DB_AXIS_ID)
-  if (xScale == null || yScale == null) return null
-  const { segments, overlappingLeftRight } = collectThresholdSegments(series)
-  if (segments.length === 0) return null
-
-  const solidSegments: ThresholdSegment[] = []
-  const dashedSegments: ThresholdSegment[] = []
-  for (const seg of segments) {
-    if (seg.earSide === 'left' && overlappingLeftRight.has(seg.segKey)) {
-      dashedSegments.push(seg)
-    } else {
-      solidSegments.push(seg)
-    }
-  }
-  const orderedSegments = [...solidSegments, ...dashedSegments]
-
-  return (
-    <ZIndexLayer zIndex={DefaultZIndexes.bar}>
-      <g aria-hidden className="audiogram-threshold-lines">
-        {orderedSegments.map((seg) => {
-          const x1 = xScale(seg.f1)
-          const y1 = yScale(seg.db1)
-          const x2 = xScale(seg.f2)
-          const y2 = yScale(seg.db2)
-          if (
-            typeof x1 !== 'number' ||
-            typeof y1 !== 'number' ||
-            typeof x2 !== 'number' ||
-            typeof y2 !== 'number' ||
-            !Number.isFinite(x1) ||
-            !Number.isFinite(y1) ||
-            !Number.isFinite(x2) ||
-            !Number.isFinite(y2)
-          ) {
-            return null
-          }
-          const overlapDashed = seg.earSide === 'left' && overlappingLeftRight.has(seg.segKey)
-          const dashArray = overlapDashed ? '5 5' : seg.isAdditionalMasking ? '3 3' : undefined
-          return (
-            <line
-              key={seg.key}
-              data-threshold-segment={seg.seriesKey}
-              data-overlap-dashed={overlapDashed ? 'true' : undefined}
-              data-additional-masked={seg.isAdditionalMasking ? 'true' : undefined}
-              x1={x1}
-              y1={y1}
-              x2={x2}
-              y2={y2}
-              stroke={seg.color}
-              strokeOpacity={seg.muted ? 0.55 : 1}
-              strokeWidth={seg.muted ? 1.25 : 2}
-              strokeDasharray={dashArray}
-            />
-          )
-        })}
-      </g>
-    </ZIndexLayer>
-  )
-}
-
-/**
- * Renders threshold NoResponse arrows in a dedicated SVG layer above all symbol dots so
- * adjacent or overlapping ears (e.g., 5 dB spacing) never paint over another ear's NR arrow.
- */
-function AudiogramNoResponseArrowsLayer({
-  series,
-  overlappingEarPoints,
-}: {
-  series: AudiogramChartSeries[]
-  overlappingEarPoints: ReadonlySet<string>
-}) {
-  const xScale = useXAxisScale(AUDIOGRAM_FREQ_AXIS_ID)
-  const yScale = useYAxisScale(AUDIOGRAM_DB_AXIS_ID)
-  if (xScale == null || yScale == null) return null
-
-  const items: {
-    key: string
-    cx: number
-    cy: number
-    color: string
-    earSide: 'left' | 'right'
-    muted: boolean
-  }[] = []
-  for (const s of series) {
-    const color = typeof s.color === 'string' ? s.color : '#000000'
-    for (const p of s.points) {
-      if (!p.noResponse || p.symbolKind === 'status_marker' || p.levelDb == null) continue
-      const x = xScale(p.frequencyHz)
-      const y = yScale(p.levelDb)
-      if (
-        typeof x !== 'number' ||
-        typeof y !== 'number' ||
-        !Number.isFinite(x) ||
-        !Number.isFinite(y)
-      ) {
-        continue
-      }
-      const earOffset = earOverlapOffsetPx(s.earSide, p, overlappingEarPoints)
-      const anchorX = audiogramSymbolAnchorX(x + earOffset, p.symbolKind, true)
-      items.push({
-        key: `${s.key}-${p.frequencyHz}-${p.levelDb}`,
-        cx: anchorX,
-        cy: y,
-        color,
-        earSide: audiogramNoResponseArrowEar(p.symbolKind, s.earSide),
-        muted: Boolean(s.muted),
-      })
-    }
-  }
-  if (items.length === 0) return null
-
-  return (
-    <ZIndexLayer zIndex={DefaultZIndexes.scatter}>
-      <g aria-hidden className="audiogram-no-response-arrows">
-        {items.map((item) => (
-          <g key={item.key} opacity={item.muted ? 0.55 : undefined}>
-            <AudiogramNoResponseArrow
-              cx={item.cx}
-              cy={item.cy}
-              color={item.color}
-              earSide={item.earSide}
-            />
-          </g>
-        ))}
-      </g>
-    </ZIndexLayer>
-  )
-}
-
-function AudiogramStatusMarkerLayer({
-  layout,
-  domain,
-}: {
-  layout: AudiogramStatusMarkerLayout
-  domain: [number, number]
-}) {
-  const xScale = useXAxisScale(AUDIOGRAM_FREQ_AXIS_ID)
-  const yScale = useYAxisScale(AUDIOGRAM_DB_AXIS_ID)
-  if (xScale == null || yScale == null || layout.stripMarkers.length === 0) return null
-  const bottomDbY = yScale(AUDIOGRAM_DB_HL_DOMAIN[1])
-  if (typeof bottomDbY !== 'number' || !Number.isFinite(bottomDbY)) return null
-  const dividerY = bottomDbY + 16
-  const stripStartY = bottomDbY + 24
-
-  return (
-    <ZIndexLayer zIndex={DefaultZIndexes.bar}>
-      <g aria-hidden className="audiogram-status-markers">
-        <line
-          x1={0}
-          x2="100%"
-          y1={dividerY}
-          y2={dividerY}
-          stroke="#888888"
-          strokeOpacity={0.35}
-          strokeDasharray="3 3"
-        />
-        {layout.stripMarkers.map((marker) => {
-          if (marker.frequencyHz < domain[0] || marker.frequencyHz > domain[1]) return null
-          const x = xScale(marker.frequencyHz)
-          if (typeof x !== 'number' || !Number.isFinite(x)) return null
-          return (
-            <AudiogramSymbol
-              key={marker.key}
-              cx={x}
-              cy={stripStartY + marker.rowIndex * 12}
-              color={marker.color}
-              kind="status_marker"
-              label={marker.statusLabel}
-            />
-          )
-        })}
-      </g>
-    </ZIndexLayer>
-  )
-}
-
-function AudiogramStatusSummary({
-  groups,
-  variant = 'inline',
-}: {
-  groups: AudiogramStatusSummaryGroup[]
-  variant?: 'inline' | 'panel'
-}) {
-  if (groups.length === 0) return null
-  if (variant === 'panel') {
-    return (
-      <div
-        data-audiogram-status-summary
-        className="border-border/60 bg-muted/20 text-muted-foreground rounded-lg border p-3 text-xs leading-snug"
-      >
-        <p className="text-foreground mb-1.5 font-medium">Not Measurable Frequencies</p>
-        <ul className="space-y-1">
-          {groups.map((group) => (
-            <li key={group.frequencyHz} className="flex flex-wrap items-baseline gap-x-1.5">
-              <span className="text-foreground font-medium">
-                {formatFrequencyHz(group.frequencyHz)} Hz:
-              </span>
-              {group.entries.map((entry, idx) => (
-                <span key={entry.key} style={{ color: entry.color }} className="font-medium">
-                  {entry.earLabel} {entry.curves.join('/')} ({entry.statusLabel})
-                  {idx < group.entries.length - 1 ? ',' : ''}
-                </span>
-              ))}
-            </li>
-          ))}
-        </ul>
-      </div>
-    )
-  }
-  return (
-    <div
-      data-audiogram-status-summary
-      className="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] leading-tight"
-    >
-      <span className="text-foreground font-medium">Not Measurable Frequencies:</span>
-      {groups.map((group) => (
-        <span key={group.frequencyHz} className="inline-flex flex-wrap items-center gap-x-1.5">
-          <span className="text-foreground font-medium">
-            {formatFrequencyHz(group.frequencyHz)} Hz:
-          </span>
-          {group.entries.map((entry, idx) => (
-            <span key={entry.key} style={{ color: entry.color }} className="font-medium">
-              {entry.earLabel} {entry.curves.join('/')} ({entry.statusLabel})
-              {idx < group.entries.length - 1 ? ',' : ''}
-            </span>
-          ))}
-        </span>
-      ))}
-    </div>
-  )
-}
-
 function useAudiogramDisplayKey(
   preset: AudiogramDisplayKey | undefined,
   viewGeneration: number | undefined,
@@ -1124,7 +767,8 @@ function AudiogramKeyedChart({ audg, ...props }: AudiogramChartProps & { audg: A
   const present = React.useMemo(() => presentAudiogramEntries(audg), [audg])
   const chartFilterPresent = React.useMemo(() => presentAudiogramChartFilters(audg), [audg])
   const { buildThresholdSeries } = props
-  const chartOnlyKey = props.layout === 'split'
+  const chartOnlyKey =
+    (props.keyMode ?? (props.layout === 'split' ? 'chart' : 'legacy')) === 'chart'
   const allSeries = React.useMemo(
     () =>
       (buildThresholdSeries ?? toChartSeries)(

@@ -7,7 +7,7 @@ import {
   type AudgWeberLateralization,
 } from '@quiver/types'
 
-import { earDisplayLabel } from './audg-data.js'
+import { audiogramEarSortRank, earDisplayLabel } from './audg-data.js'
 import {
   AUDIOGRAM_DISPLAY_LEGEND_LABELS,
   type AudiogramDisplayKey,
@@ -86,13 +86,6 @@ function conductionSortRank(
   return 5
 }
 
-function earSortRank(earSide: SpeechSection['earSide']): number {
-  if (earSide === 'right') return 0
-  if (earSide === 'left') return 1
-  if (earSide === 'binaural') return 2
-  return 3
-}
-
 function conditionToken(section: SpeechSection, ...keys: string[]): string | null {
   const conditions = section.conditions
   if (conditions == null) return null
@@ -153,7 +146,7 @@ function rowMeta(section: SpeechSection, index: number, inNoise = false): Speech
     aidedRank: aided ? 1 : 0,
     noiseRank: inNoise ? 1 : 0,
     conductionRank: conductionSortRank(section.stimulusOutput, section.transducer),
-    earRank: earSortRank(section.earSide),
+    earRank: audiogramEarSortRank(section.earSide),
   }
 }
 

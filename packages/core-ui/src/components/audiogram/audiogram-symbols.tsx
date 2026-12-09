@@ -18,6 +18,11 @@ export type AudiogramSymbolProps = {
   earSide?: 'left' | 'right' | 'binaural' | 'unknown'
   /** Optional aided modifier (renders a compact superscript A on AC/binaural-AC symbols). */
   aided?: boolean
+  /**
+   * Renders the downward-angled NoResponse arrow on standalone symbols.
+   * AudiogramChart passes `suppressNoResponseArrow` so arrows render on the top
+   * `AudiogramNoResponseArrowsLayer` above all adjacent/overlapping symbols.
+   */
   noResponse?: boolean
   /** Offset right/left BC symbols horizontally across the frequency line (ANSI/ASHA). Disable in legends. */
   offsetBc?: boolean
@@ -76,6 +81,65 @@ export function AudiogramNoResponseArrow({
   )
 }
 
+export const AUDIOGRAM_LETTER_MASKED_FONT_SIZE = 11
+export const AUDIOGRAM_LETTER_UNMASKED_FONT_SIZE = 14
+export const AUDIOGRAM_BOXED_LETTER_HALF_SIZE = SIZE
+
+/**
+ * Shared letter glyph (S, A, B, M, U) with optional masked box frame, used by threshold
+ * symbols, comfort marks, and the interactive Key Panel.
+ */
+export function AudiogramBoxedLetter({
+  cx,
+  cy,
+  color,
+  letter,
+  masked,
+  maskDataAttr = 'data-masked-modifier',
+}: {
+  cx: number
+  cy: number
+  color: string
+  letter: 'S' | 'A' | 'B' | 'M' | 'U'
+  masked: boolean
+  maskDataAttr?: 'data-masked-modifier' | 'data-comfort-masked'
+}) {
+  const s = AUDIOGRAM_BOXED_LETTER_HALF_SIZE
+  const text = (
+    <text
+      x={cx}
+      y={cy}
+      textAnchor="middle"
+      dominantBaseline="central"
+      fill={color}
+      fontSize={masked ? AUDIOGRAM_LETTER_MASKED_FONT_SIZE : AUDIOGRAM_LETTER_UNMASKED_FONT_SIZE}
+      fontWeight={700}
+    >
+      {letter}
+    </text>
+  )
+  if (!masked) return text
+  const rectProps =
+    maskDataAttr === 'data-comfort-masked'
+      ? { 'data-comfort-masked': 'true' }
+      : { 'data-masked-modifier': 'true' }
+  return (
+    <g>
+      <rect
+        {...rectProps}
+        x={cx - s}
+        y={cy - s}
+        width={2 * s}
+        height={2 * s}
+        fill="none"
+        stroke={color}
+        strokeWidth={1.5}
+      />
+      {text}
+    </g>
+  )
+}
+
 function LetterGlyph({
   cx,
   cy,
@@ -89,36 +153,7 @@ function LetterGlyph({
   letter: 'S' | 'A' | 'B'
   masked: boolean
 }) {
-  const s = SIZE
-  const text = (
-    <text
-      x={cx}
-      y={cy}
-      textAnchor="middle"
-      dominantBaseline="central"
-      fill={color}
-      fontSize={masked ? 11 : 14}
-      fontWeight={700}
-    >
-      {letter}
-    </text>
-  )
-  if (!masked) return text
-  return (
-    <g>
-      <rect
-        data-masked-modifier="true"
-        x={cx - s}
-        y={cy - s}
-        width={2 * s}
-        height={2 * s}
-        fill="none"
-        stroke={color}
-        strokeWidth={1.5}
-      />
-      {text}
-    </g>
-  )
+  return <AudiogramBoxedLetter cx={cx} cy={cy} color={color} letter={letter} masked={masked} />
 }
 
 export function AudiogramSymbol({

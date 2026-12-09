@@ -146,6 +146,7 @@ export function AudiogramDialog({
               caption={caption ?? undefined}
               withheldSpl={withheldSpl}
               layout="split"
+              keyMode="chart"
               sideFooter={audg != null ? <AudiometerMetadata audg={audg} /> : undefined}
             />
           )}

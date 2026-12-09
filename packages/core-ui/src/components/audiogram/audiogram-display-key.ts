@@ -7,9 +7,9 @@ import {
 } from '@quiver/types'
 
 import {
-  isBinauralSymbolKind,
-  isSfSymbolKind,
+  AUDIOGRAM_SYMBOL_META,
   resolvePointSymbol,
+  type AudiogramSymbolCategory,
   type AudiogramSymbolKind,
 } from './audg-data.js'
 import {
@@ -101,31 +101,46 @@ function toneHasPoint(sections: AudgDataV1['uncomfortableLevel'] | undefined): b
   return (sections ?? []).some((section) => section.tonePoints.length > 0)
 }
 
-function pointKind(ear: AudgEarV1, point: AudgEarV1['tonePoints'][number]): AudiogramSymbolKind {
-  return resolvePointSymbol({
+function pointCategory(ear: AudgEarV1, masked: boolean): AudiogramSymbolCategory {
+  const kind: AudiogramSymbolKind = resolvePointSymbol({
     earSide: ear.earSide,
     stimulusOutput: ear.stimulusOutput,
-    masked: point.masked,
+    masked,
     aided: isAidedHearingInstrumentCondition(ear.hearingInstrumentCondition),
   })
+  return AUDIOGRAM_SYMBOL_META[kind].category
 }
 
-function earHasKind(audg: AudgDataV1, match: (kind: AudiogramSymbolKind) => boolean): boolean {
+/**
+ * Checks if any tone threshold point (or Format 502 additional masked point when maskedFilter !== false)
+ * belongs to `category`. When `maskedFilter` is omitted, matches both masked and unmasked points.
+ */
+function earHasCategory(
+  audg: AudgDataV1,
+  category: AudiogramSymbolCategory,
+  maskedFilter?: boolean,
+): boolean {
   for (const ear of audg.ears) {
     for (const point of ear.tonePoints) {
-      if (!isToneThreshold(point.status)) continue
-      if (match(pointKind(ear, point))) return true
+      if (
+        isToneThreshold(point.status) &&
+        (maskedFilter == null || point.masked === maskedFilter) &&
+        pointCategory(ear, point.masked) === category
+      ) {
+        return true
+      }
+      const amp = point.additionalMaskingPoint
+      if (
+        maskedFilter === true &&
+        amp != null &&
+        isToneThreshold(amp.status) &&
+        pointCategory(ear, true) === category
+      ) {
+        return true
+      }
     }
   }
   return false
-}
-
-function isAcKind(kind: AudiogramSymbolKind): boolean {
-  return kind.startsWith('ac_')
-}
-
-function isBcKind(kind: AudiogramSymbolKind): boolean {
-  return kind.startsWith('bc_')
 }
 
 function hasMasking(audg: AudgDataV1): boolean {
@@ -168,10 +183,10 @@ function hasStatusMarker(audg: AudgDataV1): boolean {
 
 export function presentAudiogramEntries(audg: AudgDataV1): AudiogramDisplayPresence {
   return {
-    acThresholds: earHasKind(audg, isAcKind),
-    bcThresholds: earHasKind(audg, isBcKind),
-    soundField: earHasKind(audg, isSfSymbolKind),
-    binaural: earHasKind(audg, isBinauralSymbolKind),
+    acThresholds: earHasCategory(audg, 'ac'),
+    bcThresholds: earHasCategory(audg, 'bc'),
+    soundField: earHasCategory(audg, 'sf'),
+    binaural: earHasCategory(audg, 'binaural'),
     masking: hasMasking(audg),
     noResponse: hasNoResponse(audg),
     statusMarkers: hasStatusMarker(audg),
@@ -185,57 +200,16 @@ export function presentAudiogramEntries(audg: AudgDataV1): AudiogramDisplayPrese
   }
 }
 
-function primaryOn(kind: AudiogramSymbolKind, key: AudiogramDisplayKey): boolean {
-  if (isBinauralSymbolKind(kind)) return key.binaural
-  if (isSfSymbolKind(kind)) return key.soundField
-  if (isBcKind(kind)) return key.bcThresholds
-  if (isAcKind(kind)) return key.acThresholds
-  return true
-}
-
-function keptAdditionalMaskingPoint(
-  ear: AudgEarV1,
-  point: AudgEarV1['tonePoints'][number],
-  key: AudiogramDisplayKey,
-): AudgEarV1['tonePoints'][number]['additionalMaskingPoint'] {
-  const amp = point.additionalMaskingPoint
-  if (amp == null || !key.masking) return undefined
-  if (!isToneThreshold(amp.status)) return key.statusMarkers ? amp : undefined
-  if (isNoResponseStatus(amp.status) && !key.noResponse) return undefined
-  const maskedKind = resolvePointSymbol({
-    earSide: ear.earSide,
-    stimulusOutput: ear.stimulusOutput,
-    masked: true,
-    aided: isAidedHearingInstrumentCondition(ear.hearingInstrumentCondition),
-  })
-  return primaryOn(maskedKind, key) ? amp : undefined
-}
-
-function keptTonePoint(
-  ear: AudgEarV1,
-  point: AudgEarV1['tonePoints'][number],
-  key: AudiogramDisplayKey,
-): AudgEarV1['tonePoints'][number] | null {
-  const amp = keptAdditionalMaskingPoint(ear, point, key)
-  if (!isToneThreshold(point.status)) {
-    if (!key.statusMarkers) return null
-    return amp === point.additionalMaskingPoint ? point : { ...point, additionalMaskingPoint: amp }
-  }
-  if (isNoResponseStatus(point.status) && !key.noResponse) return null
-  if (!primaryOn(pointKind(ear, point), key)) return null
-  const nextMasked = key.masking ? point.masked : false
-  if (nextMasked === point.masked && amp === point.additionalMaskingPoint) return point
-  return { ...point, masked: nextMasked, additionalMaskingPoint: amp }
-}
-
-/** Ears passed to the threshold series. Comfort and speech stay on the original record. */
+/** Ears passed to the threshold series for legacy stacked display key (QVR-68). */
 export function thresholdEarsForDisplay(audg: AudgDataV1, key: AudiogramDisplayKey): AudgDataV1 {
+  const filter = chartFilterFromDisplayKey(key)
+  const stripPrimaryMasking = !key.masking
   return {
     ...audg,
     ears: audg.ears.map((ear) => ({
       ...ear,
       tonePoints: ear.tonePoints.flatMap((point) => {
-        const kept = keptTonePoint(ear, point, key)
+        const kept = filterTonePoint(ear, point, filter, stripPrimaryMasking)
         return kept == null ? [] : [kept]
       }),
     })),
@@ -318,35 +292,6 @@ export function comfortDisplayKeyFromChartFilter(
   }
 }
 
-function earHasKindAndMasking(
-  audg: AudgDataV1,
-  match: (kind: AudiogramSymbolKind) => boolean,
-  masked: boolean,
-): boolean {
-  for (const ear of audg.ears) {
-    for (const point of ear.tonePoints) {
-      if (
-        isToneThreshold(point.status) &&
-        point.masked === masked &&
-        match(pointKind(ear, point))
-      ) {
-        return true
-      }
-      const amp = point.additionalMaskingPoint
-      if (masked && amp != null && isToneThreshold(amp.status)) {
-        const maskedKind = resolvePointSymbol({
-          earSide: ear.earSide,
-          stimulusOutput: ear.stimulusOutput,
-          masked: true,
-          aided: isAidedHearingInstrumentCondition(ear.hearingInstrumentCondition),
-        })
-        if (match(maskedKind)) return true
-      }
-    }
-  }
-  return false
-}
-
 function hasEarSideInToneSections(audg: AudgDataV1, earSide: 'left' | 'right'): boolean {
   return toneSections(audg).some(
     (section) => section.earSide === earSide && section.tonePoints.length > 0,
@@ -357,14 +302,14 @@ export function presentAudiogramChartFilters(audg: AudgDataV1): AudiogramChartFi
   return {
     rightEar: hasEarSideInToneSections(audg, 'right'),
     leftEar: hasEarSideInToneSections(audg, 'left'),
-    acUnmasked: earHasKindAndMasking(audg, isAcKind, false),
-    acMasked: earHasKindAndMasking(audg, isAcKind, true),
-    bcUnmasked: earHasKindAndMasking(audg, isBcKind, false),
-    bcMasked: earHasKindAndMasking(audg, isBcKind, true),
-    sfUnmasked: earHasKindAndMasking(audg, isSfSymbolKind, false),
-    sfMasked: earHasKindAndMasking(audg, isSfSymbolKind, true),
-    binauralUnmasked: earHasKindAndMasking(audg, isBinauralSymbolKind, false),
-    binauralMasked: earHasKindAndMasking(audg, isBinauralSymbolKind, true),
+    acUnmasked: earHasCategory(audg, 'ac', false),
+    acMasked: earHasCategory(audg, 'ac', true),
+    bcUnmasked: earHasCategory(audg, 'bc', false),
+    bcMasked: earHasCategory(audg, 'bc', true),
+    sfUnmasked: earHasCategory(audg, 'sf', false),
+    sfMasked: earHasCategory(audg, 'sf', true),
+    binauralUnmasked: earHasCategory(audg, 'binaural', false),
+    binauralMasked: earHasCategory(audg, 'binaural', true),
     noResponse: hasNoResponse(audg),
     statusMarkers: hasStatusMarker(audg),
     toneUcl: toneHasPoint(audg.uncomfortableLevel),
@@ -378,50 +323,46 @@ function earSideAllowed(earSide: AudgEarV1['earSide'], filter: AudiogramChartFil
   return true
 }
 
-function curveFilterOn(
-  kind: AudiogramSymbolKind,
+function categoryAllowed(
+  category: AudiogramSymbolCategory,
   masked: boolean,
   filter: AudiogramChartFilter,
 ): boolean {
-  if (isBinauralSymbolKind(kind)) return masked ? filter.binauralMasked : filter.binauralUnmasked
-  if (isSfSymbolKind(kind)) return masked ? filter.sfMasked : filter.sfUnmasked
-  if (isBcKind(kind)) return masked ? filter.bcMasked : filter.bcUnmasked
-  if (isAcKind(kind)) return masked ? filter.acMasked : filter.acUnmasked
+  if (category === 'binaural') return masked ? filter.binauralMasked : filter.binauralUnmasked
+  if (category === 'sf') return masked ? filter.sfMasked : filter.sfUnmasked
+  if (category === 'bc') return masked ? filter.bcMasked : filter.bcUnmasked
+  if (category === 'ac') return masked ? filter.acMasked : filter.acUnmasked
   return true
 }
 
-function filterTonePointForChart(
+function filterTonePoint(
   ear: AudgEarV1,
   point: AudgEarV1['tonePoints'][number],
   filter: AudiogramChartFilter,
+  stripPrimaryMasking: boolean,
 ): AudgEarV1['tonePoints'][number] | null {
   const amp = point.additionalMaskingPoint
-  const maskedKind = resolvePointSymbol({
-    earSide: ear.earSide,
-    stimulusOutput: ear.stimulusOutput,
-    masked: true,
-    aided: isAidedHearingInstrumentCondition(ear.hearingInstrumentCondition),
-  })
   const ampVisible =
     amp != null &&
     (!isToneThreshold(amp.status)
       ? filter.statusMarkers
       : (!isNoResponseStatus(amp.status) || filter.noResponse) &&
-        curveFilterOn(maskedKind, true, filter))
+        categoryAllowed(pointCategory(ear, true), true, filter))
 
+  const effectivePrimaryMasked = stripPrimaryMasking ? false : point.masked
   const primaryVisible = !isToneThreshold(point.status)
     ? filter.statusMarkers
     : (!isNoResponseStatus(point.status) || filter.noResponse) &&
-      curveFilterOn(pointKind(ear, point), point.masked, filter)
+      categoryAllowed(pointCategory(ear, effectivePrimaryMasked), effectivePrimaryMasked, filter)
 
   if (primaryVisible) {
-    return ampVisible
-      ? point
-      : amp == null
-        ? point
-        : { ...point, additionalMaskingPoint: undefined }
+    const nextAmp = ampVisible ? amp : undefined
+    if (effectivePrimaryMasked === point.masked && nextAmp === point.additionalMaskingPoint) {
+      return point
+    }
+    return { ...point, masked: effectivePrimaryMasked, additionalMaskingPoint: nextAmp }
   }
-  if (ampVisible && amp != null) {
+  if (!stripPrimaryMasking && ampVisible && amp != null) {
     return {
       frequencyHz: point.frequencyHz,
       levelDb: amp.levelDb,
@@ -434,7 +375,7 @@ function filterTonePointForChart(
   return null
 }
 
-/** Filters threshold and comfort tone sections for the interactive split Key Panel without altering tables. */
+/** Filters threshold and comfort tone sections for the interactive chart Key Panel without altering tables. */
 export function filterAudgForChart(audg: AudgDataV1, filter: AudiogramChartFilter): AudgDataV1 {
   return {
     ...audg,
@@ -443,7 +384,7 @@ export function filterAudgForChart(audg: AudgDataV1, filter: AudiogramChartFilte
       .map((ear) => ({
         ...ear,
         tonePoints: ear.tonePoints.flatMap((point) => {
-          const kept = filterTonePointForChart(ear, point, filter)
+          const kept = filterTonePoint(ear, point, filter, false)
           return kept == null ? [] : [kept]
         }),
       })),

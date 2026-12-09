@@ -83,11 +83,9 @@ function mapToneAdditionalMaskingPoint(
 ): z.infer<typeof audgEarV1Schema>['tonePoints'][number]['additionalMaskingPoint'] {
   const candidates = asArray(raw).filter(isRecord)
   for (const amp of candidates) {
-    const levelDb = parseNum(amp.AdditionalStimulusLevel ?? amp.StimulusLevel)
-    const maskingLevelDb = parseNum(amp.AdditionalMaskingLevel ?? amp.MaskingLevel)
-    const status = canonicalizeTonePointStatus(
-      amp.AdditionalMaskingPointStatus ?? amp.TonePointStatus,
-    )
+    const levelDb = parseNum(amp.AdditionalStimulusLevel)
+    const maskingLevelDb = parseNum(amp.AdditionalMaskingLevel)
+    const status = canonicalizeTonePointStatus(amp.AdditionalMaskingPointStatus)
     if (isToneThreshold(status) && levelDb == null) continue
     if (levelDb == null && maskingLevelDb == null && status === 'Unrecognized') continue
     return {
@@ -196,13 +194,13 @@ function speechPointStatus(pt: Record<string, unknown>): string | undefined {
 function mapSpeechAdditionalMaskingPoint(raw: unknown): SpeechPoint['additionalMaskingPoint'] {
   const candidates = asArray(raw).filter(isRecord)
   for (const amp of candidates) {
-    const stimulusLevelDb = parseNum(amp.AdditionalStimulusLevel ?? amp.StimulusLevel)
-    const maskingLevelDb = parseNum(amp.AdditionalMaskingLevel ?? amp.MaskingLevel)
+    const stimulusLevelDb = parseNum(amp.AdditionalStimulusLevel)
+    if (stimulusLevelDb == null) continue
+    const maskingLevelDb = parseNum(amp.AdditionalMaskingLevel)
     const status =
       typeof amp.AdditionalMaskingPointStatus === 'string'
         ? amp.AdditionalMaskingPointStatus.trim() || undefined
         : undefined
-    if (stimulusLevelDb == null) continue
     return {
       stimulusLevelDb,
       ...(maskingLevelDb != null ? { maskingLevelDb } : {}),

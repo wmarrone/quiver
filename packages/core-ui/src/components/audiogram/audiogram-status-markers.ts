@@ -1,6 +1,10 @@
 import { isAidedHearingInstrumentCondition, type AudgEarV1 } from '@quiver/types'
 
-import type { AudiogramChartSeries, AudiogramStatusMarkerLabel } from './audg-data.js'
+import {
+  audiogramEarSortRank,
+  type AudiogramChartSeries,
+  type AudiogramStatusMarkerLabel,
+} from './audg-data.js'
 import type { AudiogramComfortStatusMarker } from './audiogram-comfort-series.js'
 
 export type AudiogramStripStatusMarker = {
@@ -38,13 +42,6 @@ type RawStatusItem = {
   color: string
   curveTag: string
   statusLabel: AudiogramStatusMarkerLabel
-}
-
-function earSortOrder(earSide: AudgEarV1['earSide']): number {
-  if (earSide === 'right') return 0
-  if (earSide === 'left') return 1
-  if (earSide === 'binaural') return 2
-  return 3
 }
 
 function earShortName(earSide: AudgEarV1['earSide']): string {
@@ -131,7 +128,7 @@ export function buildAudiogramStatusMarkerLayout(
     }
     const entries = [...grouped.values()].sort(
       (a, b) =>
-        earSortOrder(a.earSide) - earSortOrder(b.earSide) ||
+        audiogramEarSortRank(a.earSide) - audiogramEarSortRank(b.earSide) ||
         a.statusLabel.localeCompare(b.statusLabel),
     )
     maxRowsPerFrequency = Math.max(maxRowsPerFrequency, entries.length)

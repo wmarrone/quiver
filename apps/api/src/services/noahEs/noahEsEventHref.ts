@@ -1,5 +1,6 @@
 import { isIP } from 'node:net'
 import { allowlistedHttpsUrl } from './allowlist'
+import { NOAH_ES_ACTION_DATA_FMT } from './noahEsHarvestHttp'
 import { isPrivateAddress } from '../marketing/webhookDestination'
 
 const ACTION_HREF = /\/Patients\/([^/]+)\/([^/]+)\/action\/([^/]+)\/?$/i
@@ -88,8 +89,11 @@ export function noahEsActionSessionFromHref(href: string): {
   }
 }
 
-/** Sets dataFmt (default 500) on the same host and path. An existing value is replaced. */
-export function noahEsActionFetchUrl(href: string, dataFmt = 500): string | null {
+/** Sets dataFmt (default NOAH_ES_ACTION_DATA_FMT = 500) on the same host and path. An existing value is replaced. */
+export function noahEsActionFetchUrl(
+  href: string,
+  dataFmt = NOAH_ES_ACTION_DATA_FMT,
+): string | null {
   let url: URL
   try {
     url = new URL(href)

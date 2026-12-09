@@ -4,8 +4,9 @@ import { cn } from '@quiver/core-ui/lib/utils'
 
 import {
   AUDIOGRAM_EAR_COLORS,
-  isBinauralSymbolKind,
-  isSfSymbolKind,
+  AUDIOGRAM_SYMBOL_META,
+  audiogramEarSortRank,
+  type AudiogramChartPoint,
   type AudiogramChartSeries,
   type AudiogramSymbolKind,
 } from './audg-data.js'
@@ -22,6 +23,7 @@ import {
   type AudiogramDisplayPresence,
   type AudiogramEarView,
 } from './audiogram-display-key.js'
+import { AudiogramNoResponseArrow, AudiogramSymbol } from './audiogram-symbols.js'
 
 export type AudiogramDisplayLegendProps = {
   present: AudiogramDisplayPresence
@@ -36,274 +38,121 @@ type KeySwatch = {
   key: string
   kind: AudiogramSymbolKind
   color: string
+  earRank: number
 }
 
-function categoryForKind(kind: AudiogramSymbolKind): AudiogramDisplayKeyId | null {
-  if (isBinauralSymbolKind(kind)) return 'binaural'
-  if (isSfSymbolKind(kind)) return 'soundField'
-  if (kind.startsWith('bc_')) return 'bcThresholds'
-  if (kind.startsWith('ac_')) return 'acThresholds'
-  return null
+const PILL_BASE_CLASS =
+  'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors'
+const PILL_ACTIVE_CLASS =
+  'border-border bg-background text-foreground shadow-2xs hover:bg-muted/60 font-medium'
+const PILL_INACTIVE_CLASS =
+  'border-border/50 text-muted-foreground hover:bg-muted/40 bg-transparent opacity-60 line-through'
+
+const SWATCH_STEP_PX = 12
+const SWATCH_SCALE = 0.58
+
+function displayCategoryForKind(kind: AudiogramSymbolKind): AudiogramDisplayKeyId | null {
+  switch (AUDIOGRAM_SYMBOL_META[kind].category) {
+    case 'binaural':
+      return 'binaural'
+    case 'sf':
+      return 'soundField'
+    case 'bc':
+      return 'bcThresholds'
+    case 'ac':
+      return 'acThresholds'
+    default:
+      return null
+  }
 }
 
-function swatchesForCategory(
-  id: AudiogramDisplayKeyId,
+function chartFilterForPoint(
+  kind: AudiogramSymbolKind,
+  masked: boolean,
+): AudiogramChartFilterId | null {
+  switch (AUDIOGRAM_SYMBOL_META[kind].category) {
+    case 'binaural':
+      return masked ? 'binauralMasked' : 'binauralUnmasked'
+    case 'sf':
+      return masked ? 'sfMasked' : 'sfUnmasked'
+    case 'bc':
+      return masked ? 'bcMasked' : 'bcUnmasked'
+    case 'ac':
+      return masked ? 'acMasked' : 'acUnmasked'
+    default:
+      return null
+  }
+}
+
+function collectKeySwatches(
   series: AudiogramChartSeries[] | undefined,
+  matches: (point: AudiogramChartPoint) => boolean,
 ): KeySwatch[] {
   if (series == null || series.length === 0) return []
   const seen = new Set<string>()
   const result: KeySwatch[] = []
   for (const s of series) {
+    const earRank = audiogramEarSortRank(s.earSide)
     for (const p of s.points) {
       if (p.symbolKind === 'status_marker' || p.levelDb == null) continue
-      if (categoryForKind(p.symbolKind) !== id) continue
+      if (!matches(p)) continue
       const dedupeKey = `${p.symbolKind}:${s.color}`
       if (seen.has(dedupeKey)) continue
       seen.add(dedupeKey)
-      result.push({ key: dedupeKey, kind: p.symbolKind, color: s.color })
-      if (result.length === 4) return result
+      result.push({ key: dedupeKey, kind: p.symbolKind, color: s.color, earRank })
     }
   }
-  return result
+  result.sort((a, b) => a.earRank - b.earRank)
+  return result.slice(0, 4)
 }
 
-function seriesLabelsForCategory(
-  id: AudiogramDisplayKeyId,
+function collectSeriesLabels(
   series: AudiogramChartSeries[] | undefined,
+  matches: (s: AudiogramChartSeries) => boolean,
 ): string | undefined {
   if (series == null || series.length === 0) return undefined
   const labels: string[] = []
   for (const s of series) {
-    const matches =
-      id === 'masking'
-        ? Boolean(s.isAdditionalMasking)
-        : s.points.some(
-            (p) =>
-              p.symbolKind !== 'status_marker' &&
-              p.levelDb != null &&
-              categoryForKind(p.symbolKind) === id,
-          )
-    if (matches && !labels.includes(s.label)) labels.push(s.label)
+    if (matches(s) && !labels.includes(s.label)) labels.push(s.label)
   }
   return labels.length > 0 ? labels.join(' · ') : undefined
 }
 
-/**
- * Pure vector glyph (no SVG `<text>`) so button `textContent` remains the exact fixed legend label.
- */
-function KeyGlyph({ kind, color, cx }: { kind: AudiogramSymbolKind; color: string; cx: number }) {
-  const r = 3.5
-  const cy = 6
-  const maskedBox = (
-    <rect
-      x={cx - 4}
-      y={cy - 4.5}
-      width={8}
-      height={9}
-      fill="none"
-      stroke={color}
-      strokeWidth={1.1}
-    />
+function SwatchRowIcon({ swatches }: { swatches: KeySwatch[] }) {
+  const width = swatches.length * SWATCH_STEP_PX + 2
+  return (
+    <svg aria-hidden width={width} height={14} viewBox={`0 0 ${width} 14`} className="shrink-0">
+      {swatches.map((swatch, idx) => {
+        const cx = 7 + idx * SWATCH_STEP_PX
+        return (
+          <g
+            key={swatch.key}
+            transform={`translate(${cx} 7) scale(${SWATCH_SCALE}) translate(${-cx} -7)`}
+          >
+            <AudiogramSymbol
+              cx={cx}
+              cy={7}
+              color={swatch.color}
+              kind={swatch.kind}
+              offsetBc={false}
+            />
+          </g>
+        )
+      })}
+    </svg>
   )
-  switch (kind) {
-    case 'ac_right_circle':
-      return <circle cx={cx} cy={cy} r={r} fill="none" stroke={color} strokeWidth={1.6} />
-    case 'ac_left_cross':
-      return (
-        <g stroke={color} strokeWidth={1.6} strokeLinecap="round">
-          <line x1={cx - r} y1={cy - r} x2={cx + r} y2={cy + r} />
-          <line x1={cx + r} y1={cy - r} x2={cx - r} y2={cy + r} />
-        </g>
-      )
-    case 'ac_right_triangle':
-      return (
-        <polygon
-          points={`${cx},${cy - r} ${cx - r},${cy + r} ${cx + r},${cy + r}`}
-          fill="none"
-          stroke={color}
-          strokeWidth={1.5}
-          strokeLinejoin="round"
-        />
-      )
-    case 'ac_left_square':
-      return (
-        <rect
-          x={cx - r}
-          y={cy - r}
-          width={r * 2}
-          height={r * 2}
-          fill="none"
-          stroke={color}
-          strokeWidth={1.5}
-        />
-      )
-    case 'bc_right_bracket':
-      return (
-        <path
-          d={`M ${cx + 2} ${cy - 3.5} L ${cx - 2} ${cy} L ${cx + 2} ${cy + 3.5}`}
-          fill="none"
-          stroke={color}
-          strokeWidth={1.6}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      )
-    case 'bc_left_bracket':
-      return (
-        <path
-          d={`M ${cx - 2} ${cy - 3.5} L ${cx + 2} ${cy} L ${cx - 2} ${cy + 3.5}`}
-          fill="none"
-          stroke={color}
-          strokeWidth={1.6}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      )
-    case 'bc_right_bracket_masked':
-      return (
-        <path
-          d={`M ${cx + 2} ${cy - 3.5} H ${cx - 1.5} V ${cy + 3.5} H ${cx + 2}`}
-          fill="none"
-          stroke={color}
-          strokeWidth={1.6}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      )
-    case 'bc_left_bracket_masked':
-      return (
-        <path
-          d={`M ${cx - 2} ${cy - 3.5} H ${cx + 1.5} V ${cy + 3.5} H ${cx - 2}`}
-          fill="none"
-          stroke={color}
-          strokeWidth={1.6}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      )
-    case 'sf':
-    case 'sf_masked':
-    case 'binaural_sf':
-    case 'binaural_sf_masked':
-      return (
-        <g>
-          {kind === 'sf_masked' || kind === 'binaural_sf_masked' ? maskedBox : null}
-          <path
-            d={`M ${cx + 2} ${cy - 2.5} C ${cx + 2} ${cy - 3.6} ${cx - 2} ${cy - 3.6} ${cx - 2} ${cy - 1.5} C ${cx - 2} ${cy} ${cx + 2} ${cy} ${cx + 2} ${cy + 1.6} C ${cx + 2} ${cy + 3.6} ${cx - 2} ${cy + 3.6} ${cx - 2} ${cy + 2.5}`}
-            fill="none"
-            stroke={color}
-            strokeWidth={1.4}
-            strokeLinecap="round"
-          />
-        </g>
-      )
-    case 'sf_aided':
-    case 'sf_aided_masked':
-    case 'binaural_sf_aided':
-    case 'binaural_sf_aided_masked':
-      return (
-        <g>
-          {kind === 'sf_aided_masked' || kind === 'binaural_sf_aided_masked' ? maskedBox : null}
-          <path
-            d={`M ${cx - 2.5} ${cy + 3.2} L ${cx} ${cy - 3.2} L ${cx + 2.5} ${cy + 3.2} M ${cx - 1.5} ${cy + 1} H ${cx + 1.5}`}
-            fill="none"
-            stroke={color}
-            strokeWidth={1.35}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </g>
-      )
-    case 'binaural_bc':
-    case 'binaural_bc_masked':
-      return (
-        <g>
-          {kind === 'binaural_bc_masked' ? maskedBox : null}
-          <path
-            d={`M ${cx - 2} ${cy - 3.2} V ${cy + 3.2} H ${cx + 0.8} C ${cx + 2.3} ${cy + 3.2} ${cx + 2.3} ${cy} ${cx + 0.6} ${cy} H ${cx - 2} M ${cx - 2} ${cy - 3.2} H ${cx + 0.5} C ${cx + 2} ${cy - 3.2} ${cx + 2} ${cy} ${cx + 0.5} ${cy}`}
-            fill="none"
-            stroke={color}
-            strokeWidth={1.3}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </g>
-      )
-    default:
-      return (
-        <g>
-          {kind === 'binaural_masked' ? maskedBox : null}
-          <polygon
-            points={`${cx},${cy - 3.5} ${cx + 3.5},${cy} ${cx},${cy + 3.5} ${cx - 3.5},${cy}`}
-            fill="none"
-            stroke={color}
-            strokeWidth={1.5}
-          />
-        </g>
-      )
-  }
 }
 
-function KeyIcon({
-  id,
-  series,
-}: {
-  id: AudiogramDisplayKeyId
-  series: AudiogramChartSeries[] | undefined
-}) {
-  const swatches = swatchesForCategory(id, series)
-  if (swatches.length > 0) {
-    const step = 11
-    const width = swatches.length * step + 2
-    return (
-      <svg aria-hidden width={width} height={12} viewBox={`0 0 ${width} 12`} className="shrink-0">
-        {swatches.map((swatch, idx) => (
-          <KeyGlyph
-            key={swatch.key}
-            kind={swatch.kind}
-            color={swatch.color}
-            cx={6.5 + idx * step}
-          />
-        ))}
-      </svg>
-    )
-  }
-
+function OverlayKeyIcon({ id }: { id: 'masking' | 'noResponse' | 'toneMcl' | 'toneUcl' }) {
   switch (id) {
-    case 'acThresholds':
-      return (
-        <svg aria-hidden width={24} height={12} viewBox="0 0 24 12" className="shrink-0">
-          <KeyGlyph kind="ac_right_circle" color={AUDIOGRAM_EAR_COLORS.right} cx={6.5} />
-          <KeyGlyph kind="ac_left_cross" color={AUDIOGRAM_EAR_COLORS.left} cx={17.5} />
-        </svg>
-      )
-    case 'bcThresholds':
-      return (
-        <svg aria-hidden width={22} height={12} viewBox="0 0 22 12" className="shrink-0">
-          <KeyGlyph kind="bc_right_bracket" color={AUDIOGRAM_EAR_COLORS.right} cx={6} />
-          <KeyGlyph kind="bc_left_bracket" color={AUDIOGRAM_EAR_COLORS.left} cx={16} />
-        </svg>
-      )
-    case 'soundField':
-      return (
-        <svg aria-hidden width={12} height={12} viewBox="0 0 12 12" className="shrink-0">
-          <KeyGlyph kind="sf" color="currentColor" cx={6} />
-        </svg>
-      )
-    case 'binaural':
-      return (
-        <svg aria-hidden width={12} height={12} viewBox="0 0 12 12" className="shrink-0">
-          <KeyGlyph kind="binaural" color="currentColor" cx={6} />
-        </svg>
-      )
     case 'masking':
       return (
-        <svg aria-hidden width={16} height={12} viewBox="0 0 16 12" className="shrink-0">
+        <svg aria-hidden width={16} height={14} viewBox="0 0 16 14" className="shrink-0">
           <line
             x1={1}
-            y1={6}
+            y1={7}
             x2={15}
-            y2={6}
+            y2={7}
             stroke="currentColor"
             strokeWidth={1.6}
             strokeDasharray="3 2"
@@ -312,24 +161,10 @@ function KeyIcon({
       )
     case 'noResponse':
       return (
-        <svg aria-hidden width={12} height={12} viewBox="0 0 12 12" className="shrink-0">
-          <line
-            x1={9}
-            y1={3}
-            x2={3}
-            y2={9}
-            stroke="currentColor"
-            strokeWidth={1.5}
-            strokeLinecap="round"
-          />
-          <path
-            d="M 3 5.5 V 9 H 6.5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.5}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+        <svg aria-hidden width={14} height={14} viewBox="0 0 14 14" className="shrink-0">
+          <g transform="translate(11 3) scale(0.7) translate(-11 -3)">
+            <AudiogramNoResponseArrow cx={11} cy={3} color="currentColor" earSide="right" />
+          </g>
         </svg>
       )
     case 'toneMcl':
@@ -357,66 +192,39 @@ function KeyIcon({
           />
         </svg>
       )
-    default:
-      return null
   }
 }
 
-const PILL_BASE_CLASS =
-  'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors'
-const PILL_ACTIVE_CLASS =
-  'border-border bg-background text-foreground shadow-2xs hover:bg-muted/60 font-medium'
-const PILL_INACTIVE_CLASS =
-  'border-border/50 text-muted-foreground hover:bg-muted/40 bg-transparent opacity-60 line-through'
+const FALLBACK_SWATCHES: Partial<Record<AudiogramDisplayKeyId, KeySwatch[]>> = {
+  acThresholds: [
+    { key: 'ac-r', kind: 'ac_right_circle', color: AUDIOGRAM_EAR_COLORS.right, earRank: 0 },
+    { key: 'ac-l', kind: 'ac_left_cross', color: AUDIOGRAM_EAR_COLORS.left, earRank: 1 },
+  ],
+  bcThresholds: [
+    { key: 'bc-r', kind: 'bc_right_bracket', color: AUDIOGRAM_EAR_COLORS.right, earRank: 0 },
+    { key: 'bc-l', kind: 'bc_left_bracket', color: AUDIOGRAM_EAR_COLORS.left, earRank: 1 },
+  ],
+  soundField: [{ key: 'sf', kind: 'sf', color: 'currentColor', earRank: 2 }],
+  binaural: [{ key: 'bin', kind: 'binaural', color: 'currentColor', earRank: 2 }],
+}
 
-function filterIdForPoint(
-  kind: AudiogramSymbolKind,
-  masked: boolean,
-): AudiogramChartFilterId | null {
-  if (isBinauralSymbolKind(kind)) return masked ? 'binauralMasked' : 'binauralUnmasked'
-  if (isSfSymbolKind(kind)) return masked ? 'sfMasked' : 'sfUnmasked'
-  if (kind.startsWith('bc_')) return masked ? 'bcMasked' : 'bcUnmasked'
-  if (kind.startsWith('ac_')) return masked ? 'acMasked' : 'acUnmasked'
+function KeyIcon({
+  id,
+  series,
+}: {
+  id: AudiogramDisplayKeyId
+  series: AudiogramChartSeries[] | undefined
+}) {
+  const swatches = collectKeySwatches(series, (p) => displayCategoryForKind(p.symbolKind) === id)
+  if (swatches.length > 0) return <SwatchRowIcon swatches={swatches} />
+
+  const fallback = FALLBACK_SWATCHES[id]
+  if (fallback != null) return <SwatchRowIcon swatches={fallback} />
+
+  if (id === 'masking' || id === 'noResponse' || id === 'toneMcl' || id === 'toneUcl') {
+    return <OverlayKeyIcon id={id} />
+  }
   return null
-}
-
-function swatchesForChartFilter(
-  id: AudiogramChartFilterId,
-  series: AudiogramChartSeries[] | undefined,
-): KeySwatch[] {
-  if (series == null || series.length === 0) return []
-  const seen = new Set<string>()
-  const result: KeySwatch[] = []
-  for (const s of series) {
-    for (const p of s.points) {
-      if (p.symbolKind === 'status_marker' || p.levelDb == null) continue
-      if (filterIdForPoint(p.symbolKind, p.masked) !== id) continue
-      const dedupeKey = `${p.symbolKind}:${s.color}`
-      if (seen.has(dedupeKey)) continue
-      seen.add(dedupeKey)
-      result.push({ key: dedupeKey, kind: p.symbolKind, color: s.color })
-      if (result.length === 4) return result
-    }
-  }
-  return result
-}
-
-function seriesLabelsForChartFilter(
-  id: AudiogramChartFilterId,
-  series: AudiogramChartSeries[] | undefined,
-): string | undefined {
-  if (series == null || series.length === 0) return undefined
-  const labels: string[] = []
-  for (const s of series) {
-    const matches = s.points.some(
-      (p) =>
-        p.symbolKind !== 'status_marker' &&
-        p.levelDb != null &&
-        filterIdForPoint(p.symbolKind, p.masked) === id,
-    )
-    if (matches && !labels.includes(s.label)) labels.push(s.label)
-  }
-  return labels.length > 0 ? labels.join(' · ') : undefined
 }
 
 function ChartFilterIcon({
@@ -426,25 +234,14 @@ function ChartFilterIcon({
   id: AudiogramChartFilterId
   series: AudiogramChartSeries[] | undefined
 }) {
-  const swatches = swatchesForChartFilter(id, series)
-  if (swatches.length > 0) {
-    const step = 11
-    const width = swatches.length * step + 2
-    return (
-      <svg aria-hidden width={width} height={12} viewBox={`0 0 ${width} 12`} className="shrink-0">
-        {swatches.map((swatch, idx) => (
-          <KeyGlyph
-            key={swatch.key}
-            kind={swatch.kind}
-            color={swatch.color}
-            cx={6.5 + idx * step}
-          />
-        ))}
-      </svg>
-    )
-  }
+  const swatches = collectKeySwatches(
+    series,
+    (p) => chartFilterForPoint(p.symbolKind, p.masked) === id,
+  )
+  if (swatches.length > 0) return <SwatchRowIcon swatches={swatches} />
+
   if (id === 'noResponse' || id === 'toneMcl' || id === 'toneUcl') {
-    return <KeyIcon id={id} series={undefined} />
+    return <OverlayKeyIcon id={id} />
   }
   return null
 }
@@ -521,17 +318,25 @@ export function AudiogramChartKeyPanel({
         <div className="flex flex-col items-start gap-2">
           {curveIds.map((id) => {
             const active = filter[id]
+            const title = collectSeriesLabels(series, (s) =>
+              s.points.some(
+                (p) =>
+                  p.symbolKind !== 'status_marker' &&
+                  p.levelDb != null &&
+                  chartFilterForPoint(p.symbolKind, p.masked) === id,
+              ),
+            )
             return (
               <button
                 key={id}
                 type="button"
-                title={seriesLabelsForChartFilter(id, series)}
+                title={title}
                 aria-pressed={active}
                 className={cn(PILL_BASE_CLASS, active ? PILL_ACTIVE_CLASS : PILL_INACTIVE_CLASS)}
                 onClick={() => onToggle(id)}
               >
                 <ChartFilterIcon id={id} series={series} />
-                <span>{AUDIOGRAM_CHART_FILTER_LABELS[id]}</span>
+                <span data-legend-label>{AUDIOGRAM_CHART_FILTER_LABELS[id]}</span>
               </button>
             )
           })}
@@ -558,7 +363,16 @@ export function AudiogramDisplayLegend({
     >
       {ids.map((id) => {
         const active = displayKey[id]
-        const title = seriesLabelsForCategory(id, series)
+        const title = collectSeriesLabels(series, (s) =>
+          id === 'masking'
+            ? Boolean(s.isAdditionalMasking)
+            : s.points.some(
+                (p) =>
+                  p.symbolKind !== 'status_marker' &&
+                  p.levelDb != null &&
+                  displayCategoryForKind(p.symbolKind) === id,
+              ),
+        )
         return (
           <button
             key={id}
@@ -569,7 +383,7 @@ export function AudiogramDisplayLegend({
             onClick={() => onToggle(id)}
           >
             <KeyIcon id={id} series={series} />
-            <span>{AUDIOGRAM_DISPLAY_LEGEND_LABELS[id]}</span>
+            <span data-legend-label>{AUDIOGRAM_DISPLAY_LEGEND_LABELS[id]}</span>
           </button>
         )
       })}

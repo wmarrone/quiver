@@ -18,6 +18,7 @@ export default defineConfig({
         'src/components/audiogram/audg-data.ts',
         'src/components/audiogram/audiogram-symbols.tsx',
         'src/components/audiogram/audiogram-chart.tsx',
+        'src/components/audiogram/audiogram-chart-layers.tsx',
         'src/components/audiogram/audiogram-display-key.ts',
         'src/components/audiogram/audiogram-display-legend.tsx',
         'src/components/audiogram/audiogram-comfort-series.ts',

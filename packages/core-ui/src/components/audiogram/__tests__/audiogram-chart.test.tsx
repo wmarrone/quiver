@@ -217,7 +217,7 @@ describe('AudiogramChart', () => {
         (circle) =>
           circle.getAttribute('stroke') === '#FF0000' &&
           circle.getAttribute('r') === '7' &&
-          circle.closest('[data-audiogram-legend]') == null,
+          circle.closest('[data-audiogram-legend], [data-audiogram-key-panel]') == null,
       )
       .map((circle) => Number(circle.getAttribute('cx')))
     expect(thresholdXs).toHaveLength(4)

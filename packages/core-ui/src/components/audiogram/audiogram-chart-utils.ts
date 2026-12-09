@@ -1,7 +1,9 @@
 import {
   AUDIOGRAM_DB_HL_DOMAIN,
   AUDIOGRAM_FREQUENCY_DOMAIN,
+  AUDIOGRAM_SYMBOL_META,
   isSfSymbolKind,
+  type AudiogramChartPoint,
   type AudiogramChartSeries,
   type AudiogramSymbolKind,
 } from './audg-data.js'
@@ -11,6 +13,7 @@ export const AUDIOGRAM_CHART_MARGIN = { top: 28, right: 20, bottom: 24, left: 48
 
 export const AUDIOGRAM_FREQ_AXIS_ID = 'audiogram-frequency'
 export const AUDIOGRAM_DB_AXIS_ID = 'audiogram-intensity'
+export const AUDIOGRAM_STATUS_STRIP_ROW_HEIGHT_PX = 12
 
 /**
  * Uniform inner clearance from the frequency gridline (±2px -> 4px center-to-center gap)
@@ -24,10 +27,81 @@ export const AUDIOGRAM_EAR_OVERLAP_OFFSET_PX = 6
 export const AUDIOGRAM_WIDE_EAR_OVERLAP_OFFSET_PX = 9
 
 export function audiogramOverlapHalfOffsetPx(kind: AudiogramSymbolKind): number {
-  if (kind.startsWith('ac_') || kind === 'sf_masked' || kind === 'sf_aided_masked') {
-    return AUDIOGRAM_WIDE_EAR_OVERLAP_OFFSET_PX
+  return AUDIOGRAM_SYMBOL_META[kind].wideGlyph
+    ? AUDIOGRAM_WIDE_EAR_OVERLAP_OFFSET_PX
+    : AUDIOGRAM_EAR_OVERLAP_OFFSET_PX
+}
+
+/** Signed horizontal offset for a coincident Right (-offset) or Left (+offset) mark. */
+export function audiogramEarOverlapOffsetPx(
+  earSide: AudiogramChartSeries['earSide'],
+  wideGlyph: boolean,
+  isOverlapping: boolean,
+): number {
+  if (!isOverlapping) return 0
+  const offset = wideGlyph ? AUDIOGRAM_WIDE_EAR_OVERLAP_OFFSET_PX : AUDIOGRAM_EAR_OVERLAP_OFFSET_PX
+  if (earSide === 'right') return -offset
+  if (earSide === 'left') return offset
+  return 0
+}
+
+/** Returns keys that appear on both Left and Right ears. */
+export function findCoincidentLeftRightKeys(
+  entries: Iterable<{ earSide: string; keys: Iterable<string> }>,
+): Set<string> {
+  const leftKeys = new Set<string>()
+  const rightKeys = new Set<string>()
+  for (const entry of entries) {
+    if (entry.earSide !== 'left' && entry.earSide !== 'right') continue
+    const target = entry.earSide === 'left' ? leftKeys : rightKeys
+    for (const key of entry.keys) target.add(key)
   }
-  return AUDIOGRAM_EAR_OVERLAP_OFFSET_PX
+  const overlapping = new Set<string>()
+  for (const key of leftKeys) {
+    if (rightKeys.has(key)) overlapping.add(key)
+  }
+  return overlapping
+}
+
+/** Only AC and SF participate in collision-only L/R splitting (BC always offsets; binaural has no L/R pair). */
+export function earOverlapGroup(kind: AudiogramSymbolKind): 'sf' | 'ac' | null {
+  const category = AUDIOGRAM_SYMBOL_META[kind].category
+  if (category === 'sf' || category === 'ac') return category
+  return null
+}
+
+export function earOverlapKey(group: 'sf' | 'ac', frequencyHz: number, levelDb: number): string {
+  return `${group}:${frequencyHz}:${levelDb}`
+}
+
+export function overlappingThresholdPointKeys(series: AudiogramChartSeries[]): Set<string> {
+  return findCoincidentLeftRightKeys(
+    series.map((item) => ({
+      earSide: item.earSide,
+      keys: item.points.flatMap((point) => {
+        if (point.levelDb == null) return []
+        const group = earOverlapGroup(point.symbolKind)
+        return group == null ? [] : [earOverlapKey(group, point.frequencyHz, point.levelDb)]
+      }),
+    })),
+  )
+}
+
+export function thresholdPointOverlapOffsetPx(
+  earSide: AudiogramChartSeries['earSide'],
+  point: AudiogramChartPoint | undefined,
+  overlappingEarPoints?: ReadonlySet<string>,
+): number {
+  if (point == null || point.levelDb == null) return 0
+  const group = earOverlapGroup(point.symbolKind)
+  if (group == null) return 0
+  const isOverlapping =
+    overlappingEarPoints?.has(earOverlapKey(group, point.frequencyHz, point.levelDb)) === true
+  return audiogramEarOverlapOffsetPx(
+    earSide,
+    AUDIOGRAM_SYMBOL_META[point.symbolKind].wideGlyph,
+    isOverlapping,
+  )
 }
 
 export function audiogramSymbolAnchorX(

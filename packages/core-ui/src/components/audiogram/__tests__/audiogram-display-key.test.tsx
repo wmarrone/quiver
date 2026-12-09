@@ -186,7 +186,7 @@ function strokedCircles(container: HTMLElement): Element[] {
     (circle) =>
       circle.getAttribute('stroke') !== 'none' &&
       circle.getAttribute('r') === '7' &&
-      circle.closest('[data-audiogram-legend]') == null,
+      circle.closest('[data-audiogram-legend], [data-audiogram-key-panel]') == null,
   )
 }
 
@@ -235,10 +235,10 @@ describe('audiogram display key', () => {
   })
 
   it('QVR-68-AC2: legend lists only the fourteen present entries', () => {
+    const labelOf = (button: HTMLElement) =>
+      button.querySelector('[data-legend-label]')?.textContent ?? button.textContent
     const { unmount } = render(<AudiogramChart audg={parseAudgData(FULL_AUDG)} />)
-    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
-      ...LEGEND_LABELS,
-    ])
+    expect(screen.getAllByRole('button').map(labelOf)).toEqual([...LEGEND_LABELS])
     expect(screen.queryByRole('button', { name: 'VendorFreeTextLegend' })).toBeNull()
     unmount()
 
@@ -256,9 +256,7 @@ describe('audiogram display key', () => {
         })}
       />,
     )
-    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
-      'AC thresholds',
-    ])
+    expect(screen.getAllByRole('button').map(labelOf)).toEqual(['AC thresholds'])
     expect(screen.queryByRole('button', { name: 'Tone MCL' })).toBeNull()
   })
 
@@ -352,7 +350,8 @@ describe('audiogram display key', () => {
   it('QVR-68-AC11: legend names are the fourteen literals', () => {
     render(<AudiogramChart audg={parseAudgData(FULL_AUDG)} />)
     for (const label of LEGEND_LABELS) {
-      expect(screen.getByRole('button', { name: label }).textContent).toBe(label)
+      const button = screen.getByRole('button', { name: label })
+      expect(button.querySelector('[data-legend-label]')?.textContent).toBe(label)
     }
     expect(screen.queryByRole('button', { name: 'VendorFreeTextLegend' })).toBeNull()
   })

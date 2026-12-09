@@ -5,9 +5,9 @@ import { DefaultZIndexes, useXAxisScale, useYAxisScale, ZIndexLayer } from 'rech
 
 import {
   AUDIOGRAM_DB_AXIS_ID,
-  AUDIOGRAM_EAR_OVERLAP_OFFSET_PX,
   AUDIOGRAM_FREQ_AXIS_ID,
-  AUDIOGRAM_WIDE_EAR_OVERLAP_OFFSET_PX,
+  audiogramEarOverlapOffsetPx,
+  findCoincidentLeftRightKeys,
 } from './audiogram-chart-utils.js'
 import {
   comfortTransducerCue,
@@ -15,7 +15,14 @@ import {
   type ComfortGlyph,
   type ComfortTransducerCue,
 } from './audiogram-comfort-series.js'
-import { AudiogramNoResponseArrow } from './audiogram-symbols.js'
+import { AudiogramBoxedLetter, AudiogramNoResponseArrow } from './audiogram-symbols.js'
+
+/** Comfort cue placement offsets (px) and font sizes aligned with 14px boxed / unboxed M & U marks. */
+const COMFORT_CUE_OFFSET_X_MASKED = 9
+const COMFORT_CUE_OFFSET_X_UNMASKED = 7
+const COMFORT_CUE_OFFSET_Y = 6
+const COMFORT_TRANSDUCER_FONT_SIZE = 10
+const COMFORT_AIDED_FONT_SIZE = 9
 
 function finiteScale(
   scale: ((value: number) => number | undefined) | undefined,
@@ -73,21 +80,16 @@ function overlapPointKey(
 }
 
 function overlappingEarPointKeys(series: AudiogramComfortSeries[]): Set<string> {
-  const leftKeys = new Set<string>()
-  const rightKeys = new Set<string>()
-  for (const item of series) {
-    if (item.earSide !== 'left' && item.earSide !== 'right') continue
-    const target = item.earSide === 'left' ? leftKeys : rightKeys
-    for (const point of item.points) {
-      if (point.levelDb == null) continue
-      target.add(overlapPointKey(item.glyph, point.frequencyHz, point.levelDb))
-    }
-  }
-  const overlapping = new Set<string>()
-  for (const key of leftKeys) {
-    if (rightKeys.has(key)) overlapping.add(key)
-  }
-  return overlapping
+  return findCoincidentLeftRightKeys(
+    series.map((item) => ({
+      earSide: item.earSide,
+      keys: item.points.flatMap((point) =>
+        point.levelDb == null
+          ? []
+          : [overlapPointKey(item.glyph, point.frequencyHz, point.levelDb)],
+      ),
+    })),
+  )
 }
 
 function buildComfortSegments(
@@ -137,7 +139,6 @@ function ComfortSeriesMark({
   const segments = buildComfortSegments(series.glyph, series.points, xScale, yScale)
   if (segments.length === 0) return null
   const arrowEar = series.earSide === 'left' ? 'left' : 'right'
-  const earDir = series.earSide === 'right' ? -1 : series.earSide === 'left' ? 1 : 0
   const coords = segments.flat()
   const hasOverlap =
     series.earSide === 'left' && coords.some((coord) => overlapping.has(coord.overlapKey))
@@ -156,44 +157,34 @@ function ComfortSeriesMark({
         />
       ))}
       {coords.map((coord, index) => {
-        const earOffset =
-          earDir *
-          (coord.masked ? AUDIOGRAM_WIDE_EAR_OVERLAP_OFFSET_PX : AUDIOGRAM_EAR_OVERLAP_OFFSET_PX)
-        const markX = overlapping.has(coord.overlapKey) ? coord.x + earOffset : coord.x
+        const earOffset = audiogramEarOverlapOffsetPx(
+          series.earSide,
+          coord.masked,
+          overlapping.has(coord.overlapKey),
+        )
+        const markX = coord.x + earOffset
         return (
           <g key={`${series.key}-${index}`}>
-            {coord.masked ? (
-              <rect
-                data-comfort-masked="true"
-                x={markX - 7}
-                y={coord.y - 7}
-                width={14}
-                height={14}
-                fill="none"
-                stroke={series.color}
-                strokeWidth={1.5}
-              />
-            ) : null}
-            <text
-              x={markX}
-              y={coord.y}
-              textAnchor="middle"
-              dominantBaseline="central"
-              fill={series.color}
-              fontSize={coord.masked ? 11 : 14}
-              fontWeight={700}
-            >
-              {series.glyph}
-            </text>
+            <AudiogramBoxedLetter
+              cx={markX}
+              cy={coord.y}
+              color={series.color}
+              letter={series.glyph}
+              masked={coord.masked}
+              maskDataAttr="data-comfort-masked"
+            />
             {transducerCue != null ? (
               <text
                 data-comfort-transducer={transducerCue}
-                x={markX + (coord.masked ? 9 : 7)}
-                y={coord.y + 6}
+                x={
+                  markX +
+                  (coord.masked ? COMFORT_CUE_OFFSET_X_MASKED : COMFORT_CUE_OFFSET_X_UNMASKED)
+                }
+                y={coord.y + COMFORT_CUE_OFFSET_Y}
                 textAnchor="start"
                 dominantBaseline="central"
                 fill={series.color}
-                fontSize={10}
+                fontSize={COMFORT_TRANSDUCER_FONT_SIZE}
                 fontWeight={700}
               >
                 {transducerCue}
@@ -202,12 +193,15 @@ function ComfortSeriesMark({
             {showAidedCue ? (
               <text
                 data-comfort-aided="true"
-                x={markX + (coord.masked ? 9 : 7)}
-                y={coord.y - 6}
+                x={
+                  markX +
+                  (coord.masked ? COMFORT_CUE_OFFSET_X_MASKED : COMFORT_CUE_OFFSET_X_UNMASKED)
+                }
+                y={coord.y - COMFORT_CUE_OFFSET_Y}
                 textAnchor="start"
                 dominantBaseline="central"
                 fill={series.color}
-                fontSize={9}
+                fontSize={COMFORT_AIDED_FONT_SIZE}
                 fontWeight={700}
               >
                 A
