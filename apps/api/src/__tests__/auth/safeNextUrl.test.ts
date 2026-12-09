@@ -35,7 +35,8 @@ describe('getSafeNextUrl', () => {
   })
 
   it('resolves same-origin relative next including validated practice query', () => {
-    const visit = '/clinical-review/pat000000000000000000001/visits/vis000000000000000000001?practice=org000000000000000000001'
+    const visit =
+      '/clinical-review/pat000000000000000000001/visits/vis000000000000000000001?practice=org000000000000000000001'
     const u = getSafeNextUrl(visit, { spaBaseUrl: base, defaultPath: '/' })
     expect(u).toBe(`${base}${visit}`)
   })

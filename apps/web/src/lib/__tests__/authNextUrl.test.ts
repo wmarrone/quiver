@@ -47,9 +47,12 @@ describe('authNextUrl (QVR-245 AC 13)', () => {
       ),
     ).toBe('/clinical-review/pat000000000000000000001')
 
-    expect(buildSignInNextFromLocation({ pathname: '//external.invalid', search: '?practice=org1' }, ORIGIN)).toBe(
-      '/?practice=org1',
-    )
+    expect(
+      buildSignInNextFromLocation(
+        { pathname: '//external.invalid', search: '?practice=org1' },
+        ORIGIN,
+      ),
+    ).toBe('/?practice=org1')
     expect(buildSignInNextFromLocation(null, ORIGIN)).toBe('/')
   })
 

@@ -135,9 +135,7 @@ describe('Sign-in & multi-membership return (QVR-245 AC 13)', () => {
     setActiveMutateAsyncMock.mockResolvedValue(undefined)
 
     render(
-      <MemoryRouter
-        initialEntries={[`/auth/select-org?next=${encodeURIComponent(absoluteNext)}`]}
-      >
+      <MemoryRouter initialEntries={[`/auth/select-org?next=${encodeURIComponent(absoluteNext)}`]}>
         <Routes>
           <Route path="/auth/select-org" element={<SelectOrgPage />} />
           <Route path="/clinical-review/*" element={<DestinationEcho />} />

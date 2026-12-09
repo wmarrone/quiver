@@ -3,7 +3,8 @@ import { buildPatientChartLaunchUrl, buildVisitWorkspaceLaunchUrl } from './laun
 
 export const LAUNCH_CLICK_DEDUP_MS = 1_500
 
-const WORKSPACE_OFF_COPY = "The visit workspace isn't turned on yet. You can open the patient chart."
+const WORKSPACE_OFF_COPY =
+  "The visit workspace isn't turned on yet. You can open the patient chart."
 const APPOINTMENT_NOT_IN_QUIVER_COPY =
   "This appointment isn't in Quiver yet. Pick today's visit below or open the chart."
 const NO_VISITS_TODAY_COPY = 'No visits today in Quiver.'

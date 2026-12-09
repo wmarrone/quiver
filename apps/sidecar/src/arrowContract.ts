@@ -175,7 +175,8 @@ export function parseArrowMatches(body: unknown): ArrowMatch[] | null {
       lastSyncAt = null
     } else if (rawLastSyncStatus === 'succeeded') {
       lastSyncStatus = 'succeeded'
-      lastSyncAt = typeof rawLastSyncAt === 'string' && rawLastSyncAt.length > 0 ? rawLastSyncAt : null
+      lastSyncAt =
+        typeof rawLastSyncAt === 'string' && rawLastSyncAt.length > 0 ? rawLastSyncAt : null
     } else if (rawLastSyncStatus === 'partial' || rawLastSyncStatus === 'failed') {
       lastSyncStatus = rawLastSyncStatus
       lastSyncAt = null

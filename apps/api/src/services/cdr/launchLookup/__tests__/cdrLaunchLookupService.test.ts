@@ -11,7 +11,9 @@ const PATIENT_ID = 500
 const PATIENT_SLUG = 'pat000000000000000000001'
 const SUNO_EHR_SYSTEM = 1
 
-function makeVisit(overrides: Partial<CdrLaunchLookupVisitRecord> = {}): CdrLaunchLookupVisitRecord {
+function makeVisit(
+  overrides: Partial<CdrLaunchLookupVisitRecord> = {},
+): CdrLaunchLookupVisitRecord {
   return {
     slug: 'vis000000000000000000001',
     patientId: PATIENT_ID,
@@ -195,7 +197,10 @@ describe('createCdrLaunchLookupService (QVR-245 AC 3, AC 4, AC 5)', () => {
       makeVisit({ slug: 'visex0000000000000000003', status: 'rescheduled' }),
       makeVisit({ slug: 'visex0000000000000000004', status: 'draft' }),
       // Deactivated row and null scheduledAt
-      makeVisit({ slug: 'visex0000000000000000005', deactivatedAt: new Date('2026-12-09T00:00:00Z') }),
+      makeVisit({
+        slug: 'visex0000000000000000005',
+        deactivatedAt: new Date('2026-12-09T00:00:00Z'),
+      }),
       makeVisit({ slug: 'visex0000000000000000006', scheduledAt: null }),
     ]
 
@@ -204,7 +209,9 @@ describe('createCdrLaunchLookupService (QVR-245 AC 3, AC 4, AC 5)', () => {
       rows.push(
         makeVisit({
           slug: `visearly000000000000000${i}`,
-          scheduledAt: new Date(`2026-12-09T${String(13 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 === 0 ? '30' : '00'}:00.000Z`),
+          scheduledAt: new Date(
+            `2026-12-09T${String(13 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 === 0 ? '30' : '00'}:00.000Z`,
+          ),
           locationTimeZone: 'America/Chicago',
           status: 'confirmed',
         }),

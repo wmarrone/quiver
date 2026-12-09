@@ -494,7 +494,9 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
           if (s.includes('/clinic')) {
             return jsonRes(200, {
               kind: 'linked',
-              matches: [{ orgSlug: 'org1', orgName: 'Org', locationSlug: 'loc1', locationName: 'Loc' }],
+              matches: [
+                { orgSlug: 'org1', orgName: 'Org', locationSlug: 'loc1', locationName: 'Loc' },
+              ],
             })
           }
           return jsonRes(200, {
@@ -514,7 +516,8 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
       sunoPathPrefix: '',
       fetchImpl: (async (u: string | URL, init?: RequestInit) => {
         const s = String(u)
-        const orgHeader = (init?.headers as Record<string, string> | undefined)?.['X-Org-Context'] ?? null
+        const orgHeader =
+          (init?.headers as Record<string, string> | undefined)?.['X-Org-Context'] ?? null
         pinCalls.push({ url: s, orgHeader })
         if (s.endsWith('/auth/session')) return okSession
         if (s.includes('/clinic')) {
@@ -555,7 +558,9 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
         if (s.includes('/clinic')) {
           return jsonRes(200, {
             kind: 'linked',
-            matches: [{ orgSlug: 'org1', orgName: 'Org', locationSlug: 'loc1', locationName: 'Loc' }],
+            matches: [
+              { orgSlug: 'org1', orgName: 'Org', locationSlug: 'loc1', locationName: 'Loc' },
+            ],
           })
         }
         return jsonRes(200, {
@@ -581,7 +586,12 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
       [
         jsonRes(200, {
           workspaceAvailable: true,
-          visit: { slug: 'vis1', scheduledAt: null, timeZone: 'Bad/Zone', appointmentTypeName: null },
+          visit: {
+            slug: 'vis1',
+            scheduledAt: null,
+            timeZone: 'Bad/Zone',
+            appointmentTypeName: null,
+          },
           todaysVisits: [],
         }),
         { kind: 'error' },
@@ -597,7 +607,9 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
           if (s.includes('/clinic')) {
             return jsonRes(200, {
               kind: 'linked',
-              matches: [{ orgSlug: 'org1', orgName: 'Org', locationSlug: 'loc1', locationName: 'Loc' }],
+              matches: [
+                { orgSlug: 'org1', orgName: 'Org', locationSlug: 'loc1', locationName: 'Loc' },
+              ],
             })
           }
           if (s.includes('/launch-lookup')) return lookupRes
@@ -622,7 +634,9 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
         if (s.includes('/clinic')) {
           return jsonRes(200, {
             kind: 'linked',
-            matches: [{ orgSlug: 'org1', orgName: 'Org', locationSlug: 'loc1', locationName: 'Loc' }],
+            matches: [
+              { orgSlug: 'org1', orgName: 'Org', locationSlug: 'loc1', locationName: 'Loc' },
+            ],
           })
         }
         if (s.includes('/launch-lookup')) {

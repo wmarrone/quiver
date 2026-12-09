@@ -33,10 +33,7 @@ export function buildVisitWorkspaceLaunchUrl(params: {
   const origin = parseWebOrigin(params.webOrigin ?? ARROW_WEB_ORIGIN)
   if (origin === null) return null
   try {
-    const url = new URL(
-      `/clinical-review/${params.patientSlug}/visits/${params.visitSlug}`,
-      origin,
-    )
+    const url = new URL(`/clinical-review/${params.patientSlug}/visits/${params.visitSlug}`, origin)
     url.searchParams.set('practice', params.orgSlug)
     if (url.origin !== origin) return null
     return url.toString()

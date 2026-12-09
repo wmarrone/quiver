@@ -72,8 +72,7 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
   // Always from the hat — never from clinical X-Org-Context (would collapse the portfolio list).
   const opsScope = useOpsScopePracticesQuery(principal != null, true)
 
-  const needsPracticeGate =
-    principal != null && !isPracticeOrgTypeCode(principal.orgType)
+  const needsPracticeGate = principal != null && !isPracticeOrgTypeCode(principal.orgType)
 
   const practices = opsScope.data?.practices ?? []
   const hatKnown = !homeSession.isLoading
@@ -88,9 +87,7 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
   const rawUrlPractice =
     urlPractice != null && urlPractice.trim().length > 0 ? urlPractice.trim() : null
   const storedPractice =
-    principal != null
-      ? readClinicalPracticeSlug(principal.slug, principal.orgSlug)
-      : null
+    principal != null ? readClinicalPracticeSlug(principal.slug, principal.orgSlug) : null
 
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null)
 

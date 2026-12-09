@@ -11,7 +11,5 @@
     "/clinical-review\\external.invalid",
     "/clinical-review\u0000/test"
   ],
-  "sameOriginPreserved": [
-    "/%2f/external.invalid"
-  ]
+  "sameOriginPreserved": ["/%2f/external.invalid"]
 }

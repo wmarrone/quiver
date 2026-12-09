@@ -47,8 +47,22 @@ let lastPatientOrgContext: string | null = null
 
 const twoPractices = {
   practices: [
-    { orgId: 20, orgSlug: 'hub', name: 'Hub Clinic', ehrSystem: 1, ehrPracticeId: '42', isSelf: false },
-    { orgId: 21, orgSlug: 'spoke', name: 'Spoke Clinic', ehrSystem: null, ehrPracticeId: null, isSelf: false },
+    {
+      orgId: 20,
+      orgSlug: 'hub',
+      name: 'Hub Clinic',
+      ehrSystem: 1,
+      ehrPracticeId: '42',
+      isSelf: false,
+    },
+    {
+      orgId: 21,
+      orgSlug: 'spoke',
+      name: 'Spoke Clinic',
+      ehrSystem: null,
+      ehrPracticeId: null,
+      isSelf: false,
+    },
   ],
   selfOrgId: 10,
   selfOrgSlug: 'arrow-network',
@@ -177,7 +191,14 @@ describe('Clinical practice gate (portfolio Network)', () => {
       http.get(`${testApiBase}/api/ops-scope/practices`, () =>
         HttpResponse.json({
           practices: [
-            { orgId: 20, orgSlug: 'hub', name: 'Hub Clinic', ehrSystem: 1, ehrPracticeId: '42', isSelf: false },
+            {
+              orgId: 20,
+              orgSlug: 'hub',
+              name: 'Hub Clinic',
+              ehrSystem: 1,
+              ehrPracticeId: '42',
+              isSelf: false,
+            },
           ],
           selfOrgId: 10,
           selfOrgSlug: 'arrow-network',
@@ -284,7 +305,14 @@ describe('Clinical practice gate (portfolio Network)', () => {
       http.get(`${testApiBase}/api/ops-scope/practices`, () =>
         HttpResponse.json({
           practices: [
-            { orgId: 20, orgSlug: 'hub', name: 'Hub Clinic', ehrSystem: 1, ehrPracticeId: '42', isSelf: false },
+            {
+              orgId: 20,
+              orgSlug: 'hub',
+              name: 'Hub Clinic',
+              ehrSystem: 1,
+              ehrPracticeId: '42',
+              isSelf: false,
+            },
           ],
           selfOrgId: 10,
           selfOrgSlug: 'arrow-network',
@@ -342,7 +370,9 @@ describe('Clinical practice gate (portfolio Network)', () => {
 
     clearClinicalPracticeStorageForUser('net-user')
 
-    expect(sessionStorage.getItem(clinicalPracticeStorageKey('net-user', 'arrow-network'))).toBeNull()
+    expect(
+      sessionStorage.getItem(clinicalPracticeStorageKey('net-user', 'arrow-network')),
+    ).toBeNull()
     expect(sessionStorage.getItem(clinicalPracticeStorageKey('net-user', 'other-hat'))).toBeNull()
     expect(sessionStorage.getItem(clinicalPracticeStorageKey('other-user', 'arrow-network'))).toBe(
       'hub',

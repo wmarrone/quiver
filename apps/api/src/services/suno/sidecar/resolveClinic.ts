@@ -54,10 +54,7 @@ export async function resolveSunoSidecarClinic(
   }
 
   const accessibleOrgIds = orgIds.filter((orgId) => access.get(orgId) === true)
-  const syncByOrgId = new Map<
-    number,
-    { lastSyncAt: Date | null; lastSyncStatus: string | null }
-  >()
+  const syncByOrgId = new Map<number, { lastSyncAt: Date | null; lastSyncStatus: string | null }>()
   if (accessibleOrgIds.length > 0) {
     const connections = await dataSource.getRepository(OrgEhrConnection).find({
       select: { orgId: true, lastSyncAt: true, lastSyncStatus: true },

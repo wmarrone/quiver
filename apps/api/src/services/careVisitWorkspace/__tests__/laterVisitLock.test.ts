@@ -17,7 +17,17 @@ describe('isExcludedVisitStatus (QVR-245)', () => {
       expect(isExcludedVisitStatus(status), `expected excluded: ${status}`).toBe(true)
     }
 
-    for (const status of [null, undefined, '', '   ', 'confirmed', 'unconfirmed', 'arrived', 'ready', 'completed']) {
+    for (const status of [
+      null,
+      undefined,
+      '',
+      '   ',
+      'confirmed',
+      'unconfirmed',
+      'arrived',
+      'ready',
+      'completed',
+    ]) {
       expect(isExcludedVisitStatus(status), `expected included: ${String(status)}`).toBe(false)
     }
   })

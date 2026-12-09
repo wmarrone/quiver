@@ -19,7 +19,10 @@ export interface CdrLaunchLookupVisitRecord {
 }
 
 export interface CdrLaunchLookupStore {
-  findActivePatient(orgId: number, patientSlug: string): Promise<{ id: number; slug: string } | null>
+  findActivePatient(
+    orgId: number,
+    patientSlug: string,
+  ): Promise<{ id: number; slug: string } | null>
   findOrgEhrSystem(orgId: number): Promise<number | null>
   findVisitByEhrId(
     orgId: number,
@@ -63,10 +66,7 @@ function utcDayBoundingWindow(now: Date): { windowStart: Date; windowEnd: Date }
   }
 }
 
-function toVisitItem(
-  row: CdrLaunchLookupVisitRecord,
-  timeZone: string,
-): CdrLaunchLookupVisitItem {
+function toVisitItem(row: CdrLaunchLookupVisitRecord, timeZone: string): CdrLaunchLookupVisitItem {
   return {
     slug: row.slug,
     scheduledAt: row.scheduledAt?.toISOString() ?? null,

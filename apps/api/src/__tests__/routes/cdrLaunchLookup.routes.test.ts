@@ -45,7 +45,9 @@ function makePrincipal(overrides: Partial<ReturnType<typeof testPrincipal>> = {}
   })
 }
 
-function makeVisit(overrides: Partial<CdrLaunchLookupVisitRecord> = {}): CdrLaunchLookupVisitRecord {
+function makeVisit(
+  overrides: Partial<CdrLaunchLookupVisitRecord> = {},
+): CdrLaunchLookupVisitRecord {
   return {
     slug: VISIT_SLUG,
     patientId: PATIENT_ID,
@@ -58,12 +60,14 @@ function makeVisit(overrides: Partial<CdrLaunchLookupVisitRecord> = {}): CdrLaun
   }
 }
 
-function buildApp(opts: {
-  principal?: ReturnType<typeof testPrincipal> | null
-  gateEnabled?: boolean
-  store?: Partial<CdrLaunchLookupStore>
-  auditFail?: boolean
-} = {}) {
+function buildApp(
+  opts: {
+    principal?: ReturnType<typeof testPrincipal> | null
+    gateEnabled?: boolean
+    store?: Partial<CdrLaunchLookupStore>
+    auditFail?: boolean
+  } = {},
+) {
   const auditLog = opts.auditFail
     ? vi.fn(async () => {
         throw new AuditUnavailableError()
@@ -82,10 +86,7 @@ function buildApp(opts: {
     ...opts.store,
   }
 
-  const service = createCdrLaunchLookupService(
-    store,
-    () => new Date('2026-12-09T18:00:00.000Z'),
-  )
+  const service = createCdrLaunchLookupService(store, () => new Date('2026-12-09T18:00:00.000Z'))
 
   const app = express()
   app.use(express.json())
@@ -132,11 +133,15 @@ describe('GET /api/cdr/patients/:patientSlug/launch-lookup (QVR-245 AC 5, AC 9)'
 
     grant([])
     const noneApp = buildApp()
-    expect((await request(noneApp.app).get(`/api/cdr/patients/${PATIENT_SLUG}/launch-lookup`)).status).toBe(403)
+    expect(
+      (await request(noneApp.app).get(`/api/cdr/patients/${PATIENT_SLUG}/launch-lookup`)).status,
+    ).toBe(403)
 
     grant(['cdr.clinical-review.read'])
     const noPhiApp = buildApp({ principal: makePrincipal({ canAccessPhi: false }) })
-    expect((await request(noPhiApp.app).get(`/api/cdr/patients/${PATIENT_SLUG}/launch-lookup`)).status).toBe(403)
+    expect(
+      (await request(noPhiApp.app).get(`/api/cdr/patients/${PATIENT_SLUG}/launch-lookup`)).status,
+    ).toBe(403)
   })
 
   it('returns 404 for unknown, cross-org, or deactivated patient and writes no audit row', async () => {
@@ -159,7 +164,8 @@ describe('GET /api/cdr/patients/:patientSlug/launch-lookup (QVR-245 AC 5, AC 9)'
     const { app } = buildApp()
     expect((await request(app).get('/api/cdr/patients/bad-slug!/launch-lookup')).status).toBe(400)
     expect(
-      (await request(app).get(`/api/cdr/patients/${PATIENT_SLUG}/launch-lookup?appointmentId=abc`)).status,
+      (await request(app).get(`/api/cdr/patients/${PATIENT_SLUG}/launch-lookup?appointmentId=abc`))
+        .status,
     ).toBe(400)
     expect(
       (
