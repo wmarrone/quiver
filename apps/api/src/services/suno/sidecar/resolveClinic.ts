@@ -3,9 +3,11 @@ import { In, IsNull, type DataSource } from 'typeorm'
 import { Location } from '../../../entities/Location'
 import { LocationEhrLink } from '../../../entities/LocationEhrLink'
 import { Org } from '../../../entities/Org'
+import { OrgEhrConnection } from '../../../entities/OrgEhrConnection'
 import { CrossOrgAccessResolver } from '../../authz/CrossOrgAccessResolver'
 import {
   classifySunoSidecarClinicLinks,
+  normalizeClinicLastSync,
   type SunoSidecarClinicDecision,
   type SunoSidecarClinicLink,
 } from './classifyClinicLinks'
@@ -51,18 +53,39 @@ export async function resolveSunoSidecarClinic(
     )
   }
 
+  const accessibleOrgIds = orgIds.filter((orgId) => access.get(orgId) === true)
+  const syncByOrgId = new Map<
+    number,
+    { lastSyncAt: Date | null; lastSyncStatus: string | null }
+  >()
+  if (accessibleOrgIds.length > 0) {
+    const connections = await dataSource.getRepository(OrgEhrConnection).find({
+      select: { orgId: true, lastSyncAt: true, lastSyncStatus: true },
+      where: { orgId: In(accessibleOrgIds) },
+    })
+    for (const conn of connections) {
+      syncByOrgId.set(conn.orgId, conn)
+    }
+  }
+
   const links: SunoSidecarClinicLink[] = []
   for (const row of rows) {
     const org = orgById.get(row.orgId)
     const location = locationById.get(row.locationId)
     if (org == null || location == null) continue
+    const accessible = access.get(org.id) === true
+    const sync = accessible
+      ? normalizeClinicLastSync(syncByOrgId.get(org.id))
+      : { lastSyncAt: null, lastSyncStatus: null }
     links.push({
       orgId: org.id,
       orgSlug: org.slug,
       orgName: org.name,
       locationSlug: location.slug,
       locationName: location.name,
-      accessible: access.get(org.id) === true,
+      lastSyncAt: sync.lastSyncAt,
+      lastSyncStatus: sync.lastSyncStatus,
+      accessible,
     })
   }
   return classifySunoSidecarClinicLinks(links)
