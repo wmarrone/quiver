@@ -1,5 +1,6 @@
 import { useMyOrgsQuery, useSetActiveOrgMutation } from '@/hooks/useMyOrgs'
 import { useSessionQuery } from '@/hooks/useSession'
+import { safeNextPath } from '@/lib/authNextUrl'
 import { AuthShell } from '@quiver/core-ui/layouts'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
@@ -14,16 +15,6 @@ import { Building2 } from 'lucide-react'
 import { formatMembershipRoleLabel, formatOrgNameWithEhrBinding } from '@quiver/types'
 import { useMemo, useState } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
-
-function safeNextPath(raw: string | null): string {
-  if (raw == null || raw.length === 0) {
-    return '/'
-  }
-  if (!raw.startsWith('/') || raw.startsWith('//')) {
-    return '/'
-  }
-  return raw
-}
 
 export function SelectOrgPage() {
   const [searchParams] = useSearchParams()

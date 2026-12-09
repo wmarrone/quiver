@@ -1,5 +1,9 @@
 import { getAuthRedirectAllowlistHosts } from '../../config/env'
 
+// Rejects backslashes and ASCII control characters (including \t, \n, \r, NUL) before URL parsing.
+// eslint-disable-next-line no-control-regex
+const UNSAFE_NEXT_CHARS_RE = /[\\\u0000-\u001f\u007f]/
+
 function allowlist(): Set<string> {
   return getAuthRedirectAllowlistHosts()
 }
@@ -12,13 +16,29 @@ export function getSafeNextUrl(
   options: { spaBaseUrl: string; defaultPath: string },
 ): string {
   const allow = allowlist()
+  const appOrigin = new URL(options.spaBaseUrl).origin
   const fallback = new URL(options.defaultPath, options.spaBaseUrl).toString()
   if (next == null || next.trim().length === 0) {
     return fallback
   }
   const t = next.trim()
-  if (t.startsWith('/') && !t.startsWith('//')) {
-    return new URL(t, options.spaBaseUrl).toString()
+  if (UNSAFE_NEXT_CHARS_RE.test(t)) {
+    return fallback
+  }
+  if (t.startsWith('/')) {
+    if (t.startsWith('//')) {
+      return fallback
+    }
+    let resolved: URL
+    try {
+      resolved = new URL(t, options.spaBaseUrl)
+    } catch {
+      return fallback
+    }
+    if (resolved.origin !== appOrigin) {
+      return fallback
+    }
+    return resolved.toString()
   }
   let u: URL
   try {
@@ -37,6 +57,9 @@ export function getSafeNextUrl(
 }
 
 export function isNextUrlAllowed(url: string): boolean {
+  if (UNSAFE_NEXT_CHARS_RE.test(url)) {
+    return false
+  }
   let u: URL
   try {
     u = new URL(url)
