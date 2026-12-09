@@ -289,5 +289,59 @@ describe('verify-bundle.mjs security & channel-isolation gate (QVR-243-AC1c)', (
         },
       }),
     ).rejects.toThrow(/missing required route/)
+
+    // BH245P-1 / Bob #1: interpolated unauthorized patient sub-routes fail closed
+    await expect(
+      verifyBundleFiles({
+        target: 'prod',
+        fileContents: {
+          ...cleanProd,
+          'worker.js': `${cleanProd['worker.js']}\nconst bad = \`/api/cdr/patients/\${slug}/workspace\`;`,
+        },
+      }),
+    ).rejects.toThrow(/unexpected API route/)
+
+    await expect(
+      verifyBundleFiles({
+        target: 'prod',
+        fileContents: {
+          ...cleanProd,
+          'worker.js': `${cleanProd['worker.js']}\nconst bad = \`/api/cdr/patients/\${slug}/visits\`;`,
+        },
+      }),
+    ).rejects.toThrow(/unexpected API route/)
+
+    // BH245P-1: two launch-lookup occurrences fail closed
+    await expect(
+      verifyBundleFiles({
+        target: 'prod',
+        fileContents: {
+          ...cleanProd,
+          'worker.js': `${cleanProd['worker.js']}\nconst dup = \`/api/cdr/patients/\${slug}/launch-lookup\`;`,
+        },
+      }),
+    ).rejects.toThrow(/exactly 1 interpolated/)
+
+    // BH245P-1: missing /launch-lookup fails closed
+    await expect(
+      verifyBundleFiles({
+        target: 'prod',
+        fileContents: {
+          ...cleanProd,
+          'worker.js': cleanProd['worker.js'].replaceAll('/launch-lookup', '/other-lookup'),
+        },
+      }),
+    ).rejects.toThrow(/exactly 1 interpolated/)
+
+    // BH245P-1: plain literal /api/cdr/patients/other fails closed
+    await expect(
+      verifyBundleFiles({
+        target: 'prod',
+        fileContents: {
+          ...cleanProd,
+          'worker.js': `${cleanProd['worker.js']}\nconst bad = "/api/cdr/patients/other";`,
+        },
+      }),
+    ).rejects.toThrow(/unexpected API route/)
   })
 })
