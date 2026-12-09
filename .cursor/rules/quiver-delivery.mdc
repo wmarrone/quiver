@@ -32,7 +32,7 @@ If Linear is not connected, say so and stop. Do not guess status, comments, or l
 
 **Writes.** An attended session writes through that person's own Linear OAuth. A gate move in Mark's session looks like Mark made it and triggers Ford.
 
-Agents never move a card into or past **Ready to Plan**, **Build Plan Approved**, **Review & Merge**, **Released**, or **Done**, even when asked. Mark moves those himself in Linear. Only Mark merges to `master` and creates `v*` tags; never run `scripts/release/tag.sh` or dispatch `.github/workflows/release-prod.yml`. Only Mark creates labels and statuses.
+Agents never move a card into or past **Ready to Plan**, **Build Plan Approved**, **Review & Merge**, **Released**, or **Done**, even when asked. Mark moves those himself in Linear. Only Mark merges to `master`, creates `v*` tags, and moves cards to **Done**; never run `pnpm release`, `scripts/release/tag.sh`, any command that creates a tag, or dispatch `.github/workflows/release-prod.yml`. Only Mark creates labels and statuses.
 
 Any other status change happens only when the human asks in this session, naming the card and the target status. Never skip stages. Never delete a card or a comment, and never edit someone else's comment.
 
@@ -50,10 +50,10 @@ Quiver team, in order. ★ is a gate only Mark opens.
 | 2 | Committed | We intend to do it. LeBron starts the spec. |
 | 3 | Specifying Requirements | LeBron writes spec and scope and launches the research brief. Crazy Uncle Bob (design and craft) and Blackhat (security) each approve it. |
 | 4 | ★ Ready to Plan | Mark. This authorizes Ford to start a builder planning. |
-| 5 | Planning the Build | Ford runs the builder. The builder writes open questions first, then the plan. |
-| 6 | Reviewing Build Plan | Bob and Blackhat review the plan. |
-| 7 | ★ Build Plan Approved | Mark. Merging the `(plan only)` pull request is his approval. |
-| 8 | Building | Ford runs the same builder. Code lands on the `(implementation)` pull request. |
+| 5 | Planning the Build | Ford runs the builder. The builder writes open questions first, then commits the plan as the first commit on a draft `(plan only)` PR. |
+| 6 | Reviewing Build Plan | Bob and Blackhat review the plan on the draft `(plan only)` PR. |
+| 7 | ★ Build Plan Approved | Mark. A human moving the card to **Build Plan Approved** is the plan approval; merging is not. Plan PRs are never merged on their own — nobody asks Mark to merge one or waits on one. |
+| 8 | Building | Ford runs the same builder on the same branch and PR, retitled `(implementation)`. There is no separate implementation PR; code review happens on that same PR. |
 | 9 | Agent Review | Review bots on the feature branch until each one passes. |
 | 10 | Ready for Merge Review | Bots have passed. LeBron posts Mark's review prompt on the card. |
 | 11 | ★ Review & Merge | Mark reviews in his editor and merges to master. |
@@ -73,7 +73,7 @@ A review verdict is one line, **OK** or **Send back**, then a numbered punch lis
 - **Ford** — factory operator. Runs the builder cloud agent for the plan and for the build. Passes review feedback back.
 - **Crazy Uncle Bob** — design and craft: structure, reuse, API and package boundaries.
 - **Blackhat** — security and completeness: HIPAA, PHI, and whether API, client, UI, and docs are wired.
-- **Builder** — open questions, then the plan file, then the code. One pull request per stage.
+- **Builder** — open questions, then the plan file, then the code. One pull request per card: the plan is the first commit on a draft `(plan only)` PR, and after **Build Plan Approved** the same builder builds on that same branch and PR, retitled `(implementation)`. Plan PRs are never merged on their own.
 - **Davey** — QA and training walks. On hold until SME validation is staffed.
 - **SME** — SME Validation in test.
 - **Release watch** — moves included cards to Released and comments with the tag.
@@ -84,7 +84,7 @@ A review verdict is one line, **OK** or **Send back**, then a numbered punch lis
 
 - Research brief: `docs/research/<id>.md` (for example `docs/research/QVR-123.md`). Evidence, not a decision. LeBron launches it in Specifying Requirements; a read-only cloud agent writes the file. Six sections, every claim citing a file: what exists, endpoints and permissions, tests and gaps, risks, recommended scope (Must / Could / Out), open questions. The builder receives the brief with the spec after Ready to Plan. When a card moves from the factory to a human developer, who has Linear access, the brief and spec may stay on the card as a Linear document instead of a repo file, so there is one copy. A builder with no Linear login still gets the content from Ford.
 - Build plan: a file under `.cursor/plans/` on the pull request.
-- Pull request titles end with `(plan only)` or `(implementation)`.
+- Pull request lifecycle (one PR per card): starts as a draft PR titled `(plan only)` with the plan as its first commit; after **Build Plan Approved**, the same builder continues on the same branch and PR, retitled `(implementation)`, where code review happens. Plan PRs are never merged on their own, and there is no separate implementation PR.
 - To get CI, mark the PR ready (a push to a ready PR also runs CI); don't re-run a run that started as a draft. A red `ci-pr gate` on a draft is expected. Do not try to fix it.
 
 ## What stays off Linear
