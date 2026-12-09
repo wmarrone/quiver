@@ -51,13 +51,63 @@ If the page says "The HIMSA client secret for this NOAH ES target is missing or 
 
 ## Change notices
 
-Once the practice is connected, Refresh grant also registers Quiver to receive change notices from NOAH. A failed registration does not undo the grant. The page shows whether that registration is active, not registered, failed, or missing. Missing means Quiver is connected and HIMSA no longer has the registration, or the registration points somewhere else. Not registered means Quiver never completed it. Refresh grant registers it. That state is also expected on a laptop whose API address is not public HTTPS. On the US target, Quiver does not register yet. HIMSA has not confirmed the US API host, so not registered is expected there. A practice that was connected before change notices shipped stays not registered until the next Refresh grant or the catch-up tick registers it.
+Once the practice is connected, Refresh grant also registers Quiver to receive change notices from NOAH. A failed registration does not undo the grant. The page shows whether that registration is active, not registered, failed, or missing. Missing means Quiver is connected and HIMSA no longer has the registration, or the registration points somewhere else. Not registered means Quiver never completed it. Refresh grant registers it. That state is also expected on a laptop whose API address is not public HTTPS. The US NOAH ES target is not registered today; this page will be updated when that changes. A practice that was connected before change notices shipped stays not registered until the next Refresh grant or the catch-up tick registers it.
 
-When the practice is connected, that summary sits in a card at the upper right of the page, under the heading. The card shows whether registration is active, not registered, failed, or missing, when a notice was last received, how many notices are waiting, and how old the oldest one is. Zero waiting is not a sign that notices are healthy. A connected practice that is not registered, or whose registration is missing, is an alarm when this environment registers webhooks. On the US target that state is expected and is not an alarm. A backlog that is too old is still an alarm. A registered practice that is simply quiet is not. **Webhook history** on the card opens the history for this practice.
+When the practice is connected, that summary sits in a card at the upper right of the page, under the heading. The card shows whether registration is active, not registered, failed, or missing, when a notice was last received, how many notices are waiting, and how old the oldest one is. Zero waiting is not a sign that notices are healthy. A connected practice that is not registered, or whose registration is missing, is an alarm when this environment registers webhooks. On the US target, not registered is expected today and is not an alarm. A backlog that is too old is still an alarm. A registered practice that is simply quiet is not. **Webhook history** on the card opens the history for this practice.
 
 A change usually appears in seconds. It can wait out a deploy, a full harvest, or the 30-minute catch-up. It is not real time. A burst of notices becomes one harvest for that practice. Webhook history lists each notice in the chosen window (24 hours, 7 days, or 30 days) and says what it did in the clinical record: a patient added, a chart refreshed (and whether the match was the Noah id, the chart number, or the name), a measure written, a capture that is not a measure, or a failure. A session counts as first stored from a notice only when the first action Quiver kept for that session came from a notice. A session that harvest stored first does not. Folded notices are not applied one by one. The page lists the burst harvest and its counts instead. The history shows the patient name and links to the Noah chart in Clinical Data Review when that grant is on. It does not show a Noah id. Notices still waiting are counted even when they are older than the window, and they are not in the clinical record yet.
 
 Leaving connected (pending, denied, or revoked) asks NOAH to drop the registration and stops new ingest. Before fetching for a notice, the event drain checks that the practice is connected (full or partial), and before writing an action it checks the action's data type against the current saved grant. Queued and newly due notices for a practice that is not connected are closed as `ignored` (`outcome = practice_not_connected`) with no fetches, and action notices for an ungranted data type are closed as `ignored` (`outcome = not_granted`) without writing data. Ignored notices are not shown as failures and do not count toward backlog alarms, and catch-up does not enqueue drain jobs for a practice that is not connected. If an event fetch receives a 403, the drain re-reads the grant once: a 404 or empty grant moves the practice to revoked (writing a system `noah_es.grant.refresh` audit row with `actorUserId: null` and the trigger recorded) and marks queued notices `ignored`, while a partial-grant denial closes the notice quietly as `ignored` (`not_granted`). On Reconnect, previously ignored notices stay ignored; only notices received after reconnect are processed, and the first Refresh grant and harvest pick up anything missed. Leaving connected does not delete stored charts, measures, or the notice rows. Removing that data is a separate request.
+
+When a signed notice batch is dropped or skipped, or when event fetches are forbidden in a run, an alarm fires. The two entries below are the response. They are not the registration and backlog alarm.
+
+### NoahEsWebhookDrop
+
+Dropped or skipped notice batches.
+
+#### What fired
+
+`NoahEsWebhookDrop` fires when the API log group records at least one dropped or skipped signed notice batch in a five-minute window. A dropped batch is logged as `webhook dropped` with reason `missing_id_or_type`. A skipped batch is logged as `webhook skipped` with reason `over_length`. The metric counts those log lines. It does not count the notices inside one line. One matching line is enough to alarm. A window with no matching line does not alarm. This is not `NoahEsEventIngestUnhealthy`, the registration and backlog alarm, which uses a one-hour window.
+
+#### Likely causes
+
+A signed notice batch contained a notice with no id or no type, or a signed notice was longer than a stored column allows. A rejected signature does not write these lines. A connection that is not ingesting does not write them. A single forbidden event fetch does not write them.
+
+#### What to check
+
+1. Start with the alarm and its log line. Use the count and the reason code only.
+2. Then open the practice ingest card: registration, when a notice was last received, how many notices are waiting, and how old the oldest one is. The card shows counts. Opening it takes a platform operator with PHI access.
+3. Open webhook history only when those counts do not explain the alarm. History includes patient names. Do not copy anything from webhook history into email, a ticket, or Linear.
+
+On-call must not change the HIMSA target, `eventSubscriptions`, or grants without Mark.
+
+#### Who acts
+
+Production has no NOAH ES target today, so this alarm cannot fire there. On-call notification is email only. A subscriber who has not confirmed the subscription receives nothing. By default (pending final confirmation with Mark), the on-call engineer on the environment's on-call topic responds first and escalates through the platform on-call path.
+
+### NoahEsForbiddenBreaker
+
+A run of forbidden event fetches.
+
+#### What fired
+
+`NoahEsForbiddenBreaker` fires when the API log group or the work-queue log group records at least one `event fetch forbidden breaker` line in a five-minute window. The line carries counts only. The metric counts those log lines. It does not count the event rows inside one line. One matching line is enough to alarm. A window with no matching line does not alarm. This is not `NoahEsEventIngestUnhealthy`, the registration and backlog alarm, which uses a one-hour window.
+
+#### Likely causes
+
+One event pass saw five forbidden fetches in a row, or more than half of the counted rows were forbidden once at least ten rows were counted. Five forbidden rows out of ten does not trip the breaker, and that pass does not write this line. A single forbidden fetch does not write it. A rejected signature and a connection that is not ingesting do not write it.
+
+#### What to check
+
+1. Start with the alarm and its log line. Use the counts only.
+2. Then open the practice ingest card: registration, when a notice was last received, how many notices are waiting, and how old the oldest one is. The card shows counts. Opening it takes a platform operator with PHI access.
+3. Open webhook history only when those counts do not explain the alarm. History includes patient names. Do not copy anything from webhook history into email, a ticket, or Linear.
+
+On-call must not change the HIMSA target, `eventSubscriptions`, or grants without Mark.
+
+#### Who acts
+
+Production has no NOAH ES target today, so this alarm cannot fire there. On-call notification is email only. A subscriber who has not confirmed the subscription receives nothing. By default (pending final confirmation with Mark), the on-call engineer on the environment's on-call topic responds first and escalates through the platform on-call path.
 
 ## Deletes, merges, and deprecation
 
