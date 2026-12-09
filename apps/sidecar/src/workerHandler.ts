@@ -4,6 +4,8 @@ import {
   parseArrowMatches,
   parseArrowViewer,
   parseExactEhrPatients,
+  parseLaunchLookup,
+  type ArrowLaunchLookup,
   type ArrowMatch,
   type ArrowPatient,
   type ArrowPatientLookup,
@@ -13,10 +15,12 @@ import {
   type ArrowViewer,
 } from './arrowContract.js'
 import { classifyOrigin } from './classify.js'
+import { isValidLaunchSlug } from './launchUrl.js'
 import { SUNO_APP_ORIGIN, SUNO_PATH_PREFIX } from './runtimeConfig.js'
 import { evaluateStaffIdentityMatch } from './staffIdentity.js'
 
 export const WORKER_FETCH_TIMEOUT_MS = 15_000
+const APPOINTMENT_ID_RE = /^\d{1,20}$/
 
 export type RuntimeSender = {
   id?: unknown
@@ -65,6 +69,12 @@ export function isRefreshRequest(message: unknown): message is ArrowRefreshReque
     return false
   }
   if (typeof msg.clinicId !== 'string' || typeof msg.patientId !== 'string') return false
+  if (
+    msg.appointmentId !== null &&
+    (typeof msg.appointmentId !== 'string' || !APPOINTMENT_ID_RE.test(msg.appointmentId))
+  ) {
+    return false
+  }
   return msg.sunoStaffEmail === null || typeof msg.sunoStaffEmail === 'string'
 }
 
@@ -212,8 +222,34 @@ async function lookupPatient(
   return { kind: 'ok', patient: { kind: 'not_found' } }
 }
 
+async function fetchLaunchLookup(
+  ctx: FetchContext,
+  patientSlug: string,
+  orgSlug: string,
+  appointmentId: string | null,
+): Promise<ArrowJsonResult<ArrowLaunchLookup>> {
+  // BH245P-3: validate both slugs before constructing the path segment or header.
+  if (!isValidLaunchSlug(patientSlug) || !isValidLaunchSlug(orgSlug)) {
+    return { kind: 'error' }
+  }
+  let url: URL
+  try {
+    url = new URL(
+      `/api/cdr/patients/${encodeURIComponent(patientSlug)}/launch-lookup`,
+      ctx.apiOrigin,
+    )
+    url.searchParams.set('client', 'sidecar')
+    if (appointmentId !== null) {
+      url.searchParams.set('appointmentId', appointmentId)
+    }
+  } catch {
+    return { kind: 'error' }
+  }
+  return getArrowJson(ctx, url, parseLaunchLookup, { 'X-Org-Context': orgSlug })
+}
+
 async function resolveArrowView(
-  req: Pick<ArrowRefreshRequest, 'clinicId' | 'patientId' | 'sunoStaffEmail'>,
+  req: Pick<ArrowRefreshRequest, 'clinicId' | 'patientId' | 'appointmentId' | 'sunoStaffEmail'>,
   ctx: FetchContext,
 ): Promise<ArrowView> {
   const session = await fetchSessionViewer(ctx)
@@ -237,6 +273,28 @@ async function resolveArrowView(
   }
   const patient = await lookupPatient(ctx, clinic.matches, req.patientId)
   if (patient.kind !== 'ok') return patient
+
+  if (patient.patient.kind === 'found' && patient.patient.patients.length === 1) {
+    const single = patient.patient.patients[0]!
+    const launch = await fetchLaunchLookup(ctx, single.slug, single.orgSlug, req.appointmentId)
+    if (launch.kind === 'signed_out') return { kind: 'signed_out' }
+    if (launch.kind === 'forbidden') {
+      return { kind: 'no_access', viewer: session.viewer, staffMatch }
+    }
+    if (launch.kind !== 'ok') return { kind: 'error' }
+    return {
+      kind: 'linked',
+      viewer: session.viewer,
+      staffMatch,
+      matches: clinic.matches,
+      patient: {
+        kind: 'found',
+        patients: patient.patient.patients,
+        launch: launch.data,
+      },
+    }
+  }
+
   return {
     kind: 'linked',
     viewer: session.viewer,

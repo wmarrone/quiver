@@ -12,24 +12,24 @@ import { formatDobUsShort, resolveShellState } from '../src/panelShell.js'
 import type { PanelState } from '../src/types.js'
 
 const VIEWER: ArrowViewer = {
-  slug: 'usr-1',
+  slug: 'usr1',
   displayName: 'Jane Doe',
   email: 'jane.doe@clinic.test',
   isImpersonating: false,
 }
 
 const MATCH: ArrowMatch = {
-  orgSlug: 'org-arrow',
+  orgSlug: 'orgarrow',
   orgName: 'Arrow Audiology',
-  locationSlug: 'loc-main',
+  locationSlug: 'locmain',
   locationName: 'Main St Clinic',
 }
 
 const PATIENT_A: ArrowPatient = {
-  slug: 'pat-1',
+  slug: 'pat1',
   displayName: 'Ada Testpatient',
   dateOfBirth: '1952-03-04',
-  orgSlug: 'org-arrow',
+  orgSlug: 'orgarrow',
   orgName: 'Arrow Audiology',
   locationName: 'Main St Clinic',
 }
@@ -272,15 +272,15 @@ describe('staff panel shell 14-state contract & copy (QVR-243-AC3a)', () => {
           kind: 'linked',
           viewer: VIEWER,
           staffMatch: 'not_observed',
-          matches: [MATCH, { ...MATCH, orgSlug: 'org-2', orgName: 'Second Org' }],
-          patient: { kind: 'found', patients: [PATIENT_A, { ...PATIENT_A, slug: 'pat-2' }] },
+          matches: [MATCH, { ...MATCH, orgSlug: 'org2', orgName: 'Second Org' }],
+          patient: { kind: 'found', patients: [PATIENT_A, { ...PATIENT_A, slug: 'pat2' }] },
         },
         arrowMatched: {
           kind: 'linked',
           viewer: VIEWER,
           staffMatch: 'match',
           matches: [MATCH],
-          patient: { kind: 'found', patients: [PATIENT_A, { ...PATIENT_A, slug: 'pat-2' }] },
+          patient: { kind: 'found', patients: [PATIENT_A, { ...PATIENT_A, slug: 'pat2' }] },
         },
         expectedKind: 'patient_multiple_matches',
         expectedCopy: 'More than one Quiver record matches. Ask your manager to check.',

@@ -32,7 +32,7 @@ function jsonRes(status: number, body: unknown): Response {
 function sessionBody(overrides: { email?: string | null; impersonation?: unknown } = {}) {
   return {
     principal: {
-      slug: 'usr-jane',
+      slug: 'usrjane',
       firstName: 'Jane',
       lastName: 'Doe',
       email: overrides.email === undefined ? 'jane.doe@example.com' : overrides.email,
@@ -77,14 +77,17 @@ describe('email-only identity mismatch guard (QVR-243-AC4a, BH243R2-1, BH243R2-2
         return jsonRes(200, {
           kind: 'linked',
           matches: [
-            { orgSlug: 'org-1', orgName: 'Arrow', locationSlug: 'loc-1', locationName: 'Main' },
+            { orgSlug: 'org1', orgName: 'Arrow', locationSlug: 'loc1', locationName: 'Main' },
           ],
         })
+      }
+      if (url.includes('/launch-lookup')) {
+        return jsonRes(200, { workspaceAvailable: true, visit: null, todaysVisits: [] })
       }
       return jsonRes(200, {
         items: [
           {
-            slug: 'pat-1',
+            slug: 'pat1',
             ehrId: '9000001',
             displayFullName: 'Ada Testpatient',
             dateOfBirth: '1952-03-04',
@@ -93,13 +96,14 @@ describe('email-only identity mismatch guard (QVR-243-AC4a, BH243R2-1, BH243R2-2
       })
     })
 
-    // 1. Mismatch -> only /auth/session called, zero /clinic or /cdr/patients
+    // 1. Mismatch -> only /auth/session called, zero /clinic or /cdr/patients or /launch-lookup
     const mismatchRes = await handleArrowRefresh(
       {
         type: ARROW_REFRESH_TYPE,
         requestId: 1,
         clinicId: 'c-1',
         patientId: '9000001',
+        appointmentId: null,
         sunoStaffEmail: 'other@example.com',
       },
       TRUSTED_SENDER,
@@ -117,13 +121,14 @@ describe('email-only identity mismatch guard (QVR-243-AC4a, BH243R2-1, BH243R2-2
         requestId: 2,
         clinicId: 'c-1',
         patientId: '9000001',
+        appointmentId: null,
         sunoStaffEmail: ' Jane.Doe@Example.com ',
       },
       TRUSTED_SENDER,
       { ownExtensionId: OWN_ID, fetchImpl: fetchMock as unknown as typeof fetch },
     )
     expect(matchRes?.view).toMatchObject({ kind: 'linked', staffMatch: 'match' })
-    expect(calledUrls).toHaveLength(3)
+    expect(calledUrls).toHaveLength(4)
 
     // 3. Display-name-only / absent -> 'not_observed'
     calledUrls.length = 0
@@ -133,6 +138,7 @@ describe('email-only identity mismatch guard (QVR-243-AC4a, BH243R2-1, BH243R2-2
         requestId: 3,
         clinicId: 'c-1',
         patientId: '9000001',
+        appointmentId: null,
         sunoStaffEmail: 'Jane Doe',
       },
       TRUSTED_SENDER,
@@ -147,6 +153,7 @@ describe('email-only identity mismatch guard (QVR-243-AC4a, BH243R2-1, BH243R2-2
         requestId: 4,
         clinicId: 'c-1',
         patientId: '9000001',
+        appointmentId: null,
         sunoStaffEmail: 'jane.doe@example.com',
       },
       TRUSTED_SENDER,
@@ -163,6 +170,7 @@ describe('email-only identity mismatch guard (QVR-243-AC4a, BH243R2-1, BH243R2-2
         requestId: 5,
         clinicId: 'c-1',
         patientId: '9000001',
+        appointmentId: null,
         sunoStaffEmail: 'jane.doe@example.com',
       },
       TRUSTED_SENDER,
@@ -193,14 +201,17 @@ describe('end-to-end mismatch transition via bridge event (QVR-243-AC4b)', () =>
         return jsonRes(200, {
           kind: 'linked',
           matches: [
-            { orgSlug: 'org-1', orgName: 'Arrow', locationSlug: 'loc-1', locationName: 'Main' },
+            { orgSlug: 'org1', orgName: 'Arrow', locationSlug: 'loc1', locationName: 'Main' },
           ],
         })
+      }
+      if (url.includes('/launch-lookup')) {
+        return jsonRes(200, { workspaceAvailable: true, visit: null, todaysVisits: [] })
       }
       return jsonRes(200, {
         items: [
           {
-            slug: 'pat-a',
+            slug: 'pata',
             ehrId: '9000001',
             displayFullName: 'Ada PatientA',
             dateOfBirth: '1952-03-04',
@@ -220,6 +231,7 @@ describe('end-to-end mismatch transition via bridge event (QVR-243-AC4b)', () =>
         sunoSession: ctx1.session,
         clinicId: ctx1.clinicId,
         patientId: ctx1.patientId,
+        appointmentId: ctx1.appointmentId,
         sunoStaffEmail: ctx1.sunoStaffEmail,
       },
       true,
@@ -259,6 +271,7 @@ describe('end-to-end mismatch transition via bridge event (QVR-243-AC4b)', () =>
         sunoSession: ctx2.session,
         clinicId: ctx2.clinicId,
         patientId: ctx2.patientId,
+        appointmentId: ctx2.appointmentId,
         sunoStaffEmail: ctx2.sunoStaffEmail,
       },
       false,
@@ -293,9 +306,9 @@ describe('fail-closed impersonation guard (QVR-243-AC4c, OQ-3, FLO243P-2, FLO243
         200,
         sessionBody({
           impersonation: {
-            actorUserSlug: 'op-1',
+            actorUserSlug: 'op1',
             actorName: 'Operator Admin',
-            targetOrgSlug: 'org-1',
+            targetOrgSlug: 'org1',
           },
         }),
       )
@@ -307,6 +320,7 @@ describe('fail-closed impersonation guard (QVR-243-AC4c, OQ-3, FLO243P-2, FLO243
         requestId: 1,
         clinicId: 'c-1',
         patientId: '9000001',
+        appointmentId: null,
         sunoStaffEmail: null,
       },
       TRUSTED_SENDER,

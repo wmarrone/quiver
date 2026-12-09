@@ -12,6 +12,8 @@ const SIDECAR_ROOT = path.resolve(__dirname, '..')
 const REQUIRED_FILES = ['manifest.json', 'content.js', 'main.js', 'worker.js']
 const ALLOWED_WORKER_API_ROUTES = new Set(['/api/suno/sidecar/clinic', '/api/cdr/patients'])
 const REQUIRED_WORKER_ROUTES = ['/auth/session', '/api/suno/sidecar/clinic', '/api/cdr/patients']
+const LAUNCH_LOOKUP_ROUTE_PATTERN =
+  /`\/api\/cdr\/patients\/\$\{[a-zA-Z0-9_$.()]+\}\/launch-lookup`/g
 const PRIVATE_KEY_MARKER = `${'PRIVATE'} ${'KEY'}`
 const URL_TOKEN_PATTERN = /https?:\/\/[^'"`\s<>\\),;]+/gi
 const NON_GET_METHOD_PATTERN = /['"](?:POST|PUT|PATCH|DELETE)['"]/g
@@ -122,7 +124,14 @@ function scanScriptBoundaries(fileContents, errors) {
   for (const route of REQUIRED_WORKER_ROUTES) {
     if (!worker.includes(route)) errors.push(`worker.js missing required route "${route}"`)
   }
-  const foundApiRoutes = worker.match(API_ROUTE_PATTERN) ?? []
+  const launchLookupMatches = worker.match(LAUNCH_LOOKUP_ROUTE_PATTERN) ?? []
+  if (launchLookupMatches.length !== 1) {
+    errors.push(
+      `worker.js must contain exactly 1 interpolated "/api/cdr/patients/\${...}/launch-lookup" route (found ${launchLookupMatches.length})`,
+    )
+  }
+  const workerWithoutLaunchLookup = worker.replace(LAUNCH_LOOKUP_ROUTE_PATTERN, '""')
+  const foundApiRoutes = workerWithoutLaunchLookup.match(API_ROUTE_PATTERN) ?? []
   for (const route of foundApiRoutes) {
     if (!ALLOWED_WORKER_API_ROUTES.has(route)) {
       errors.push(`worker.js contains unexpected API route "${route}"`)

@@ -48,6 +48,7 @@ function run(force: boolean): void {
       sunoSession: ctx.session,
       clinicId: ctx.clinicId,
       patientId: ctx.patientId,
+      appointmentId: ctx.appointmentId,
       sunoStaffEmail: ctx.sunoStaffEmail,
     },
     force,

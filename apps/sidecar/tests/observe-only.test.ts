@@ -75,7 +75,7 @@ describe('observe-only runtime 3-write allowlist (QVR-243-AC5a)', () => {
     applyArrowView(document, {
       kind: 'linked',
       viewer: {
-        slug: 'u-1',
+        slug: 'u1',
         displayName: 'Jane Doe',
         email: 'jane@clinic.test',
         isImpersonating: false,
@@ -83,9 +83,9 @@ describe('observe-only runtime 3-write allowlist (QVR-243-AC5a)', () => {
       staffMatch: 'not_observed',
       matches: [
         {
-          orgSlug: 'org-1',
+          orgSlug: 'org1',
           orgName: 'Arrow Clinic',
-          locationSlug: 'loc-1',
+          locationSlug: 'loc1',
           locationName: 'Main St',
         },
       ],
@@ -93,10 +93,10 @@ describe('observe-only runtime 3-write allowlist (QVR-243-AC5a)', () => {
         kind: 'found',
         patients: [
           {
-            slug: 'pat-1',
+            slug: 'pat1',
             displayName: 'Ada Testpatient',
             dateOfBirth: '1952-03-04',
-            orgSlug: 'org-1',
+            orgSlug: 'org1',
             orgName: 'Arrow Clinic',
             locationName: 'Main St',
           },

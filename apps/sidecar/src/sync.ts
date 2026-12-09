@@ -9,6 +9,7 @@ export type SidecarPageContext = {
   session: SessionClass
   clinicId: string
   patientId: string
+  appointmentId: string | null
   sunoStaffEmail: string | null
 }
 
@@ -17,8 +18,12 @@ const UNMOUNTED: SidecarPageContext = {
   session: 'unknown',
   clinicId: '',
   patientId: '',
+  appointmentId: null,
   sunoStaffEmail: null,
 }
+
+const APPOINTMENT_ROUTE = '/patients/:patientId/appointments/:appointmentId'
+const APPOINTMENT_ID_RE = /^\d{1,20}$/
 
 export function syncSidecar(
   doc: Document,
@@ -40,11 +45,15 @@ export function syncSidecar(
     identity,
   })
   const staffEmail = signals.staffEmail?.trim() || null
+  const rawAppointmentId =
+    classified.route === APPOINTMENT_ROUTE ? (classified.params.appointmentId ?? '') : ''
+  const appointmentId = APPOINTMENT_ID_RE.test(rawAppointmentId) ? rawAppointmentId : null
   return {
     mounted: true,
     session,
     clinicId: identity.kind === 'not_observed' ? '' : (identity.clinicId ?? ''),
     patientId: classified.params.patientId ?? '',
+    appointmentId,
     sunoStaffEmail: staffEmail,
   }
 }

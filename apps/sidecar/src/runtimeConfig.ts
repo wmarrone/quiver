@@ -28,3 +28,5 @@ export const ARROW_SIGN_IN_URL: string =
   typeof __ARROW_SIGN_IN_URL__ === 'string'
     ? __ARROW_SIGN_IN_URL__
     : 'https://app.quiver.example.test/auth/initiate'
+
+export const ARROW_WEB_ORIGIN: string = new URL(ARROW_SIGN_IN_URL).origin

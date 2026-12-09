@@ -14,6 +14,7 @@ export type LookupContextKey = {
   sunoSession: SessionClass
   clinicId: string
   patientId: string
+  appointmentId: string | null
   sunoStaffEmail: string | null
 }
 
@@ -35,6 +36,7 @@ function sameContext(a: LookupContextKey | null, b: LookupContextKey): boolean {
     a.sunoSession === b.sunoSession &&
     a.clinicId === b.clinicId &&
     a.patientId === b.patientId &&
+    a.appointmentId === b.appointmentId &&
     a.sunoStaffEmail === b.sunoStaffEmail
   )
 }
@@ -139,6 +141,7 @@ export class LookupCoordinator {
         requestId: issuedRequestId,
         clinicId: nextKey.clinicId,
         patientId: nextKey.patientId,
+        appointmentId: nextKey.appointmentId,
         sunoStaffEmail: nextKey.sunoStaffEmail,
       },
     }
