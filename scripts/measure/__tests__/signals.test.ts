@@ -8,7 +8,7 @@ import {
   parseRuleTiers,
   parseWorkflow,
   untestedGuardedRoutes,
-} from '../signals'
+} from '../signals.js'
 
 const FINDINGS = `
 ## Findings

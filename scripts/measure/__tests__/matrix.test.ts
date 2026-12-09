@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { coverageFromHits, rollupCoverage } from '../coverage'
-import { buildSubsystemRows } from '../matrix'
-import { matchSubsystem } from '../subsystems'
+import { coverageFromHits, rollupCoverage } from '../coverage.js'
+import { buildSubsystemRows } from '../matrix.js'
+import { matchSubsystem } from '../subsystems.js'
 
 describe('subsystem matrix', () => {
   it('assigns the longest prefix and rates an ingest gap High', () => {

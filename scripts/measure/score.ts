@@ -1,5 +1,5 @@
-import type { CoverageGate } from './signals'
-import type { Criticality } from './subsystems'
+import type { CoverageGate } from './signals.js'
+import type { Criticality } from './subsystems.js'
 
 /** Weighted branch percent at or above this scores 1 on test depth. Below scores 0. */
 export const BRANCH_FOR_SCORE_1 = 25

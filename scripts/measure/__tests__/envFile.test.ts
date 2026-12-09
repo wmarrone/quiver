@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseEnvFile } from '../runCoverage'
+import { parseEnvFile } from '../runCoverage.js'
 
 describe('parseEnvFile', () => {
   it('reads assignment lines and skips comments', () => {

@@ -75,6 +75,18 @@ export function parseWorkflow(yaml: string): WorkflowFacts {
     { id: 'trivy', re: /\btrivy\b/i },
   ]
   const commands = patterns.filter((pattern) => pattern.re.test(body)).map((pattern) => pattern.id)
+  if (
+    /pnpm --filter \S+ test(?![:\w])/.test(body) ||
+    /pnpm exec turbo run test(?![:\w])/.test(body)
+  ) {
+    if (!commands.includes('pnpm test')) commands.push('pnpm test')
+  }
+  if (
+    /pnpm --filter \S+ test:integration(?![\w-])/.test(body) ||
+    /pnpm exec vitest run --config vitest\.integration\.config\.ts/.test(body)
+  ) {
+    if (!commands.includes('pnpm test:integration')) commands.push('pnpm test:integration')
+  }
   return { jobs, commands }
 }
 

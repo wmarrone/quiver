@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { walkFiles } from './walk'
+import { walkFiles } from './walk.js'
 
 /** Newline count, matching `wc -l` (a file with no trailing newline under-counts the last line). */
 export function lineCount(text: string): number {
@@ -17,6 +17,8 @@ export function isTypeScriptPath(relativePath: string): boolean {
 }
 
 export function isTestPath(relativePath: string): boolean {
+  const typescript = relativePath.endsWith('.ts') || relativePath.endsWith('.tsx')
+  if (!typescript) return false
   return (
     relativePath.includes('/__tests__/') ||
     relativePath.includes('/__mocks__/') ||
@@ -58,6 +60,32 @@ export type SlocReport = {
   terraformLines: number
   domainLines: { area: string; lines: number }[]
   typescriptFiles: FileLines[]
+}
+
+const DOMAIN_ROOTS: { area: string; root: string }[] = [
+  { area: 'CDR adapters (apps/api/src/cdr)', root: 'apps/api/src/cdr' },
+  { area: 'CDR services (apps/api/src/services/cdr)', root: 'apps/api/src/services/cdr' },
+  { area: 'Suno file feed importers', root: 'apps/api/src/services/cdr/sunoFeed' },
+  { area: 'Inbound CSV splitter', root: 'apps/api/src/services/cdr/sunoSplit' },
+  { area: 'Sage republish', root: 'apps/api/src/services/cdr/sagePublish' },
+  { area: 'VCP analytics engine', root: 'apps/api/src/services/vcp' },
+  { area: 'Bullseye REM scorer', root: 'apps/api/src/services/bullseye' },
+  { area: 'Arrow Speech Index engine', root: 'apps/api/src/services/arrowSpeechIndex' },
+  { area: 'IWMS operational services', root: 'apps/api/src/services/operational' },
+  { area: 'IWMS locations services', root: 'apps/api/src/services/locations' },
+]
+
+export function domainScopeLines(
+  files: FileLines[],
+): { area: string; prod: number; test: number }[] {
+  return DOMAIN_ROOTS.map((domain) => {
+    const matched = files.filter((file) => under(file.path, domain.root))
+    return {
+      area: domain.area,
+      prod: matched.filter((file) => !file.test).reduce((total, file) => total + file.lines, 0),
+      test: matched.filter((file) => file.test).reduce((total, file) => total + file.lines, 0),
+    }
+  })
 }
 
 const AREAS = [
@@ -115,68 +143,39 @@ export async function collectSloc(repoRoot: string): Promise<SlocReport> {
       under(file.path, 'packages/email-branding'),
   )
 
-  const domainSpecs: { area: string; match: (relative: string) => boolean }[] = [
-    {
-      area: 'CDR adapters (apps/api/src/cdr)',
-      match: (relative) => under(relative, 'apps/api/src/cdr') && !isTestPath(relative),
-    },
-    {
-      area: 'CDR services (apps/api/src/services/cdr)',
-      match: (relative) => under(relative, 'apps/api/src/services/cdr') && !isTestPath(relative),
-    },
-    {
-      area: 'Suno file feed importers',
-      match: (relative) =>
-        under(relative, 'apps/api/src/services/cdr/sunoFeed') && !isTestPath(relative),
-    },
-    {
-      area: 'Inbound CSV splitter',
-      match: (relative) =>
-        under(relative, 'apps/api/src/services/cdr/sunoSplit') && !isTestPath(relative),
-    },
-    {
-      area: 'Sage republish',
-      match: (relative) =>
-        under(relative, 'apps/api/src/services/cdr/sagePublish') && !isTestPath(relative),
-    },
-    {
-      area: 'VCP analytics engine',
-      match: (relative) => under(relative, 'apps/api/src/services/vcp') && !isTestPath(relative),
-    },
-    {
-      area: 'Bullseye REM scorer',
-      match: (relative) =>
-        under(relative, 'apps/api/src/services/bullseye') && !isTestPath(relative),
-    },
-    {
-      area: 'Arrow Speech Index engine',
-      match: (relative) =>
-        under(relative, 'apps/api/src/services/arrowSpeechIndex') && !isTestPath(relative),
-    },
-    {
-      area: 'IWMS operational services',
-      match: (relative) =>
-        under(relative, 'apps/api/src/services/operational') && !isTestPath(relative),
-    },
-    {
-      area: 'IWMS locations services',
-      match: (relative) =>
-        under(relative, 'apps/api/src/services/locations') && !isTestPath(relative),
-    },
-  ]
+  return summarizeSloc({
+    typescriptFiles,
+    paths,
+    totalLines,
+    testLines,
+    areas,
+    brandingFiles,
+    terraformLines,
+  })
+}
 
-  const domainLines = domainSpecs.map((spec) => ({
-    area: spec.area,
-    lines: typescriptFiles
-      .filter((file) => spec.match(file.path))
-      .reduce((total, file) => total + file.lines, 0),
-  }))
-
-  const inDirectory = (filePath: string, directory: string): boolean => {
+function directChildCount(paths: string[], directory: string): number {
+  return paths.filter((filePath) => {
     if (!filePath.startsWith(directory)) return false
     return !filePath.slice(directory.length).includes('/')
-  }
+  }).length
+}
 
+function summarizeSloc(input: {
+  typescriptFiles: FileLines[]
+  paths: string[]
+  totalLines: number
+  testLines: number
+  areas: AreaCount[]
+  brandingFiles: FileLines[]
+  terraformLines: number
+}): SlocReport {
+  const { typescriptFiles, paths, totalLines, testLines, areas, brandingFiles, terraformLines } =
+    input
+  const domainLines = domainScopeLines(typescriptFiles).map((domain) => ({
+    area: domain.area,
+    lines: domain.prod,
+  }))
   return {
     totalFiles: typescriptFiles.length,
     totalLines,
@@ -190,14 +189,14 @@ export async function collectSloc(repoRoot: string): Promise<SlocReport> {
       files: brandingFiles.length,
       lines: brandingFiles.reduce((total, file) => total + file.lines, 0),
     },
-    entities: paths.filter((file) => inDirectory(file, 'apps/api/src/entities/')).length,
-    migrations: paths.filter((file) => inDirectory(file, 'apps/api/src/migrations/')).length,
+    entities: directChildCount(paths, 'apps/api/src/entities/'),
+    migrations: directChildCount(paths, 'apps/api/src/migrations/'),
     routeFiles: paths.filter((file) => file.startsWith('apps/api/src/routes/')).length,
     routeModules: typescriptFiles.filter(
       (file) => file.path.startsWith('apps/api/src/routes/') && !file.test,
     ).length,
     serviceFiles: paths.filter(
-      (file) => file.startsWith('apps/api/src/services/') && !file.endsWith('.test.ts'),
+      (file) => file.startsWith('apps/api/src/services/') && !isTestPath(file),
     ).length,
     componentFiles: paths.filter(
       (file) => file.startsWith('apps/web/src/components/') && file.endsWith('.tsx'),
