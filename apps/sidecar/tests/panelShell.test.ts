@@ -386,3 +386,154 @@ describe('collapsed opt-in diagnostics PHI non-echo (QVR-243-AC3b, BH243R-3)', (
     })
   })
 })
+
+describe('J2 in-context launch slot & last-sync integration (QVR-245 AC 1, 3, 4, 5, 7, 14)', () => {
+  const CHART_PAGE: PanelState = {
+    ...SIGNED_IN_PAGE,
+    route: '/patients/:patientId',
+    params: { patientId: '9000001' },
+  }
+  const SCHEDULING_PAGE: PanelState = {
+    ...SIGNED_IN_PAGE,
+    route: '/scheduling',
+    params: {},
+  }
+  const SYNCED_MATCH: ArrowMatch = {
+    ...MATCH,
+    lastSyncStatus: 'succeeded',
+    lastSyncAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+  }
+
+  it('renders matched visit Open in Arrow Care, patient chart todaysVisits, unmatched appointment + last-sync, gate-off, patient_not_in_quiver last-sync, and scheduling no-launch', () => {
+    const host = mountSidecarPanel(document, SIGNED_IN_PAGE)
+    const root = host.shadowRoot!
+
+    // 1. Matched appointment -> single Open in Arrow Care + Opens as + Not you? (when not_observed)
+    applyArrowView(document, {
+      kind: 'linked',
+      viewer: VIEWER,
+      staffMatch: 'not_observed',
+      matches: [SYNCED_MATCH],
+      patient: {
+        kind: 'found',
+        patients: [PATIENT_A],
+        launch: {
+          workspaceAvailable: true,
+          visit: {
+            slug: 'vis1',
+            scheduledAt: '2026-12-09T15:00:00.000Z',
+            timeZone: 'America/Chicago',
+            appointmentTypeName: 'Hearing Eval',
+            status: 'scheduled',
+          },
+          todaysVisits: [],
+        },
+      },
+    })
+    expect(root.querySelector('[data-quiver-launch-primary]')?.textContent).toBe(
+      'Open in Arrow Care',
+    )
+    expect(root.querySelector('[data-quiver-opens-as]')?.textContent).toBe('Opens as Jane Doe')
+    expect(root.querySelector('[data-quiver-not-you]')?.textContent).toBe(
+      'Not you? Sign out of Quiver.',
+    )
+
+    // 2. Unmatched appointment -> guidance + last-sync + todaysVisits + Open Patient Chart
+    applyArrowView(document, {
+      kind: 'linked',
+      viewer: VIEWER,
+      staffMatch: 'match',
+      matches: [SYNCED_MATCH],
+      patient: {
+        kind: 'found',
+        patients: [PATIENT_A],
+        launch: {
+          workspaceAvailable: true,
+          visit: null,
+          todaysVisits: [
+            {
+              slug: 'vis2',
+              scheduledAt: '2026-12-09T16:00:00.000Z',
+              timeZone: 'America/Chicago',
+              appointmentTypeName: 'Follow-up',
+              status: 'scheduled',
+            },
+          ],
+        },
+      },
+    })
+    expect(root.querySelector('[data-quiver-launch-message]')?.textContent).toBe(
+      "This appointment isn't in Quiver yet. Pick today's visit below or open the chart.",
+    )
+    expect(root.querySelector('[data-quiver-last-sync]')?.textContent).toMatch(/Last synced/)
+    expect(root.querySelectorAll('[data-quiver-visit-link]')).toHaveLength(1)
+    expect(root.querySelector('[data-quiver-launch-chart]')?.textContent).toBe('Open Patient Chart')
+
+    // 3. Patient chart route -> no unmatched-appointment copy, shows No visits today + Open Patient Chart
+    mountSidecarPanel(document, CHART_PAGE)
+    applyArrowView(document, {
+      kind: 'linked',
+      viewer: VIEWER,
+      staffMatch: 'match',
+      matches: [SYNCED_MATCH],
+      patient: {
+        kind: 'found',
+        patients: [PATIENT_A],
+        launch: { workspaceAvailable: true, visit: null, todaysVisits: [] },
+      },
+    })
+    expect(root.querySelector('[data-quiver-launch-message]')).toBeNull()
+    expect(root.querySelector('[data-quiver-no-visits]')?.textContent).toBe(
+      'No visits today in Quiver.',
+    )
+    expect(root.querySelector('[data-quiver-launch-chart]')?.textContent).toBe('Open Patient Chart')
+
+    // 4. Gate off -> workspace off message + Open Patient Chart only
+    applyArrowView(document, {
+      kind: 'linked',
+      viewer: VIEWER,
+      staffMatch: 'match',
+      matches: [SYNCED_MATCH],
+      patient: {
+        kind: 'found',
+        patients: [PATIENT_A],
+        launch: { workspaceAvailable: false, visit: null, todaysVisits: [] },
+      },
+    })
+    expect(root.querySelector('[data-quiver-launch-message]')?.textContent).toBe(
+      "The visit workspace isn't turned on yet. You can open the patient chart.",
+    )
+    expect(root.querySelector('[data-quiver-launch-primary]')).toBeNull()
+    expect(root.querySelector('[data-quiver-launch-chart]')?.textContent).toBe('Open Patient Chart')
+
+    // 5. patient_not_in_quiver -> shipped copy + last-sync line + Refresh only (zero launch links)
+    applyArrowView(document, {
+      kind: 'linked',
+      viewer: VIEWER,
+      staffMatch: 'match',
+      matches: [{ ...MATCH, lastSyncStatus: 'failed', lastSyncAt: null }],
+      patient: { kind: 'not_found' },
+    })
+    expect(root.querySelector('[data-quiver-message]')?.textContent).toBe(
+      "This patient isn't in Quiver yet. New bookings usually appear after the next sync.",
+    )
+    expect(root.querySelector('[data-quiver-last-sync]')?.textContent).toBe(
+      'The last sync had a problem. New bookings may be delayed.',
+    )
+    expect(root.querySelector('[data-quiver-refresh]')).not.toBeNull()
+    expect(root.querySelector('[data-quiver-launch-slot]')).toBeNull()
+    expect(root.querySelectorAll('a')).toHaveLength(0)
+
+    // 6. Scheduling page -> patient_absent, zero launch controls
+    mountSidecarPanel(document, SCHEDULING_PAGE)
+    applyArrowView(document, {
+      kind: 'linked',
+      viewer: VIEWER,
+      staffMatch: 'match',
+      matches: [SYNCED_MATCH],
+      patient: { kind: 'absent' },
+    })
+    expect(root.querySelector('[data-quiver-launch-slot]')).toBeNull()
+    expect(root.querySelectorAll('a')).toHaveLength(0)
+  })
+})
