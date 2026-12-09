@@ -10,12 +10,13 @@ import {
 import { resetAllQueries } from '@/lib/resetAppState'
 import { testApiBase } from '@/__tests__/test-utils'
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
+import { ORG_TYPE_BY_KEY } from '@quiver/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
-import { Link, MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/resetAppState', () => ({
@@ -78,6 +79,11 @@ afterEach(() => {
 })
 afterAll(() => server.close())
 
+function LocationProbe() {
+  const loc = useLocation()
+  return <span data-testid="location-search">{loc.search}</span>
+}
+
 function PatientsProbe() {
   const q = useCdrPatients({ limit: 50 })
   const practiceKey = useClinicalPracticeKey()
@@ -99,6 +105,7 @@ function renderClinical(path: string) {
       <QueryClientProvider client={qc}>
         <MemoryRouter initialEntries={[path]}>
           <ClinicalPracticeProvider>
+            <LocationProbe />
             <Routes>
               <Route
                 path="/clinical-review"
@@ -266,5 +273,90 @@ describe('Clinical practice gate (portfolio Network)', () => {
     expect(sessionStorage.getItem(clinicalPracticeStorageKey('other-user', 'arrow-network'))).toBe(
       'hub',
     )
+  })
+
+  it('preserves reachable ?practice= while ops-scope loads asynchronously and beats stored practice (AC 6)', async () => {
+    writeClinicalPracticeSlug('net-user', 'arrow-network', 'hub')
+    let resolveOpsScope!: () => void
+    const opsScopeGate = new Promise<void>((resolve) => {
+      resolveOpsScope = resolve
+    })
+    server.use(
+      http.get(`${testApiBase}/api/ops-scope/practices`, async () => {
+        await opsScopeGate
+        return HttpResponse.json(twoPractices)
+      }),
+    )
+
+    renderClinical('/clinical-review?practice=spoke')
+
+    // Wait until session has settled (needsPracticeGate=true) while ops-scope is still pending.
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('Loading…')).toBeInTheDocument()
+    })
+    // URL must not have been stripped while ops-scope is in flight.
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?practice=spoke')
+    expect(patientListCalls).toBe(0)
+
+    resolveOpsScope()
+
+    await waitFor(() => expect(patientListCalls).toBeGreaterThan(0))
+    expect(lastPatientOrgContext).toBe('spoke')
+    expect(screen.getByTestId('practice-key')).toHaveTextContent('spoke')
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?practice=spoke')
+  })
+
+  it('shows an error + Retry state without PHI fetches when ops-scope fails, preserving ?practice=', async () => {
+    const user = userEvent.setup()
+    let attempts = 0
+    server.use(
+      http.get(`${testApiBase}/api/ops-scope/practices`, () => {
+        attempts += 1
+        if (attempts === 1) {
+          return HttpResponse.json({ message: 'Backend down' }, { status: 500 })
+        }
+        return HttpResponse.json(twoPractices)
+      }),
+    )
+
+    renderClinical('/clinical-review?practice=spoke')
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toBeInTheDocument()
+    })
+    expect(patientListCalls).toBe(0)
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?practice=spoke')
+    expect(screen.queryByText(/isn't available to you/i)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /retry/i }))
+
+    await waitFor(() => expect(patientListCalls).toBeGreaterThan(0))
+    expect(lastPatientOrgContext).toBe('spoke')
+    expect(screen.getByTestId('practice-key')).toHaveTextContent('spoke')
+  })
+
+  it('practice-level user ignores ?practice= and sends no X-Org-Context', async () => {
+    const audCode = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+    server.use(
+      http.get(`${testApiBase}/auth/session`, () =>
+        HttpResponse.json({
+          principal: {
+            ...networkPrincipal,
+            orgId: 20,
+            orgSlug: 'hub',
+            orgType: audCode,
+            homeOrgId: 20,
+            homeOrgType: audCode,
+          },
+          impersonation: null,
+        }),
+      ),
+    )
+
+    renderClinical('/clinical-review?practice=other-practice')
+
+    await waitFor(() => expect(patientListCalls).toBeGreaterThan(0))
+    expect(lastPatientOrgContext).toBeNull()
+    expect(screen.queryByLabelText(/^practice$/i)).not.toBeInTheDocument()
   })
 })

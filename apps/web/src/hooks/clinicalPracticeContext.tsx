@@ -29,6 +29,8 @@ export type ClinicalPracticeContextValue = {
   /** Reachable practices for the portfolio hat (ops-scope). */
   practices: OpsScopePractice[]
   practicesLoading: boolean
+  practicesError: boolean
+  retryPractices: () => void
   /**
    * Selected reachable practice slug when `needsPracticeGate`, else null.
    * Only this value is eligible for X-Org-Context on customer clinical routes.
@@ -71,6 +73,11 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
   const practices = opsScope.data?.practices ?? []
   const hatKnown = !homeSession.isLoading
   const practicesLoading = opsScope.isLoading || homeSession.isLoading
+  const practicesError = opsScope.isError
+  const refetchOpsScope = opsScope.refetch
+  const retryPractices = useCallback(() => {
+    void refetchOpsScope()
+  }, [refetchOpsScope])
 
   const urlPractice = searchParams.get('practice')
   const storedPractice =
@@ -84,7 +91,7 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
   useEffect(() => {
     // Do not clear selection while session/ops-scope are refetching (e.g. after
     // resetAllQueries on practice change) — principal is briefly null then.
-    if (principal == null || practicesLoading) return
+    if (principal == null || practicesLoading || practicesError) return
     if (!needsPracticeGate) {
       setSelectedSlug(null)
       return
@@ -120,6 +127,7 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
   }, [
     principal,
     practicesLoading,
+    practicesError,
     needsPracticeGate,
     practices,
     urlPractice,
@@ -130,7 +138,14 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
 
   // Keep ?practice= in sync on customer clinical routes (sidebar nav drops query otherwise).
   useEffect(() => {
-    if (!needsPracticeGate || !isCustomerClinicalPath(location.pathname)) return
+    if (
+      !needsPracticeGate ||
+      !isCustomerClinicalPath(location.pathname) ||
+      practicesLoading ||
+      practicesError
+    ) {
+      return
+    }
     const current = searchParams.get('practice')
     if (selectedSlug == null) {
       if (current != null) {
@@ -145,7 +160,15 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
       next.set('practice', selectedSlug)
       setSearchParams(next, { replace: true })
     }
-  }, [needsPracticeGate, location.pathname, selectedSlug, searchParams, setSearchParams])
+  }, [
+    needsPracticeGate,
+    location.pathname,
+    practicesLoading,
+    practicesError,
+    selectedSlug,
+    searchParams,
+    setSearchParams,
+  ])
 
   const setPracticeSlug = useCallback(
     (slug: string | null) => {
@@ -194,7 +217,7 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
   // principal arrives).
   const phiEnabled = !onCustomerClinical
     ? true
-    : principal == null || practicesLoading
+    : principal == null || practicesLoading || practicesError
       ? false
       : !needsPracticeGate
         ? true
@@ -206,6 +229,8 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
       needsPracticeGate,
       practices,
       practicesLoading,
+      practicesError,
+      retryPractices,
       practiceSlug: needsPracticeGate ? selectedSlug : null,
       setPracticeSlug,
       customerClinicalXOrg,
@@ -216,6 +241,8 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
       needsPracticeGate,
       practices,
       practicesLoading,
+      practicesError,
+      retryPractices,
       selectedSlug,
       setPracticeSlug,
       customerClinicalXOrg,
