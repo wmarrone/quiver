@@ -11,7 +11,7 @@ alwaysApply: false
 
 # Infra
 
-Read [AWS_ARCHITECTURE.md](../../AWS_ARCHITECTURE.md) and honor [.cursor/rules/aws-hipaa-cloud.mdc](aws-hipaa-cloud.mdc). Do not duplicate that rule here.
+Read [AWS_ARCHITECTURE.md](../../AWS_ARCHITECTURE.md) and honor [.cursor/rules/aws-hipaa-cloud.mdc](../../.cursor/rules/aws-hipaa-cloud.mdc). Do not duplicate that rule here.
 
 - HIPAA workloads use HIPAA-eligible services in `us-east-2` or `us-west-2`.
 - Least-privilege IAM roles (Identity Center; no IAM users or access keys).
