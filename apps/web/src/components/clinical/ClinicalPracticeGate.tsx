@@ -61,6 +61,18 @@ export function ClinicalPracticeGate({ children }: { children: ReactNode }) {
     )
   }
 
+  if (clinical.requestedPracticeUnavailable) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
+        <EmptyState
+          icon={Building2}
+          title="Practice unavailable"
+          description="That practice isn't available to you. Ask your manager."
+        />
+      </div>
+    )
+  }
+
   const control = <ClinicalPracticeControl />
 
   if (clinical.practices.length === 0) {

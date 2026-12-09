@@ -143,13 +143,87 @@ describe('Clinical practice gate (portfolio Network)', () => {
     expect(screen.queryByTestId('fetch-status')).not.toBeInTheDocument()
   })
 
-  it('drops a leftover ?practice= that is not in the reachable set', async () => {
+  it('shows Practice unavailable without fallback when ?practice= is not in the reachable set (AC 6)', async () => {
     renderClinical('/clinical-review?practice=gone-practice')
 
     await waitFor(() => {
-      expect(screen.getByText(/select a practice to review clinical data/i)).toBeInTheDocument()
+      expect(screen.getByText('Practice unavailable')).toBeInTheDocument()
+      expect(
+        screen.getByText("That practice isn't available to you. Ask your manager."),
+      ).toBeInTheDocument()
     })
     expect(patientListCalls).toBe(0)
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?practice=gone-practice')
+    expect(screen.queryByLabelText(/^practice$/i)).not.toBeInTheDocument()
+  })
+
+  it('does not fall back to stored practice when ?practice= is unreachable (AC 6)', async () => {
+    writeClinicalPracticeSlug('net-user', 'arrow-network', 'hub')
+    renderClinical('/clinical-review?practice=gone-practice')
+
+    await waitFor(() => {
+      expect(screen.getByText('Practice unavailable')).toBeInTheDocument()
+      expect(
+        screen.getByText("That practice isn't available to you. Ask your manager."),
+      ).toBeInTheDocument()
+    })
+    expect(patientListCalls).toBe(0)
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?practice=gone-practice')
+    expect(screen.queryByLabelText(/^practice$/i)).not.toBeInTheDocument()
+  })
+
+  it('does not fall back to the sole reachable practice when ?practice= is unreachable (AC 6)', async () => {
+    server.use(
+      http.get(`${testApiBase}/api/ops-scope/practices`, () =>
+        HttpResponse.json({
+          practices: [
+            { orgId: 20, orgSlug: 'hub', name: 'Hub Clinic', ehrSystem: 1, ehrPracticeId: '42', isSelf: false },
+          ],
+          selfOrgId: 10,
+          selfOrgSlug: 'arrow-network',
+          selfName: 'Arrow Network',
+          canOwnNetworkScope: true,
+          operationalScopeOrgCount: 1,
+        }),
+      ),
+    )
+    renderClinical('/clinical-review?practice=gone-practice')
+
+    await waitFor(() => {
+      expect(screen.getByText('Practice unavailable')).toBeInTheDocument()
+      expect(
+        screen.getByText("That practice isn't available to you. Ask your manager."),
+      ).toBeInTheDocument()
+    })
+    expect(patientListCalls).toBe(0)
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?practice=gone-practice')
+    expect(screen.queryByLabelText(/^practice$/i)).not.toBeInTheDocument()
+  })
+
+  it('shows Practice unavailable when ?practice= is requested and portfolio has zero reachable practices (AC 6)', async () => {
+    server.use(
+      http.get(`${testApiBase}/api/ops-scope/practices`, () =>
+        HttpResponse.json({
+          practices: [],
+          selfOrgId: 10,
+          selfOrgSlug: 'arrow-network',
+          selfName: 'Arrow Network',
+          canOwnNetworkScope: true,
+          operationalScopeOrgCount: 0,
+        }),
+      ),
+    )
+    renderClinical('/clinical-review?practice=gone-practice')
+
+    await waitFor(() => {
+      expect(screen.getByText('Practice unavailable')).toBeInTheDocument()
+      expect(
+        screen.getByText("That practice isn't available to you. Ask your manager."),
+      ).toBeInTheDocument()
+    })
+    expect(patientListCalls).toBe(0)
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?practice=gone-practice')
+    expect(screen.queryByLabelText(/^practice$/i)).not.toBeInTheDocument()
   })
 
   it('drops a sessionStorage slug that is not reachable', async () => {

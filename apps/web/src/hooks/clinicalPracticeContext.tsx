@@ -32,6 +32,11 @@ export type ClinicalPracticeContextValue = {
   practicesError: boolean
   retryPractices: () => void
   /**
+   * True when `?practice=` explicitly requests a practice outside the user's
+   * reachable ops-scope set; prevents silent fallback and PHI queries.
+   */
+  requestedPracticeUnavailable: boolean
+  /**
    * Selected reachable practice slug when `needsPracticeGate`, else null.
    * Only this value is eligible for X-Org-Context on customer clinical routes.
    */
@@ -80,12 +85,22 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
   }, [refetchOpsScope])
 
   const urlPractice = searchParams.get('practice')
+  const rawUrlPractice =
+    urlPractice != null && urlPractice.trim().length > 0 ? urlPractice.trim() : null
   const storedPractice =
     principal != null
       ? readClinicalPracticeSlug(principal.slug, principal.orgSlug)
       : null
 
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null)
+
+  const requestedPracticeUnavailable =
+    needsPracticeGate &&
+    !practicesLoading &&
+    !practicesError &&
+    rawUrlPractice != null &&
+    resolveReachableSlug(rawUrlPractice, practices) == null &&
+    selectedSlug == null
 
   // Reconcile URL / storage against the current reachable set whenever scope loads.
   useEffect(() => {
@@ -110,10 +125,12 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
       writeClinicalPracticeSlug(principal.slug, principal.orgSlug, selectedSlug!)
       return
     }
-    const fromUrl = resolveReachableSlug(urlPractice, practices)
+    const fromUrl = resolveReachableSlug(rawUrlPractice, practices)
     const only = practices.length === 1 ? practices[0]!.orgSlug : null
     const fromStore = resolveReachableSlug(storedPractice, practices)
-    const next = fromUrl ?? only ?? fromStore
+    // An explicit `?practice=` that is outside the reachable set never falls back
+    // to stored or sole practice — fail closed with Practice unavailable.
+    const next = rawUrlPractice != null ? fromUrl : (only ?? fromStore)
     const prev = selectedSlug
     setSelectedSlug(next)
     if (next != null) {
@@ -130,7 +147,7 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
     practicesError,
     needsPracticeGate,
     practices,
-    urlPractice,
+    rawUrlPractice,
     storedPractice,
     selectedSlug,
     qc,
@@ -142,7 +159,8 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
       !needsPracticeGate ||
       !isCustomerClinicalPath(location.pathname) ||
       practicesLoading ||
-      practicesError
+      practicesError ||
+      requestedPracticeUnavailable
     ) {
       return
     }
@@ -165,6 +183,7 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
     location.pathname,
     practicesLoading,
     practicesError,
+    requestedPracticeUnavailable,
     selectedSlug,
     searchParams,
     setSearchParams,
@@ -231,6 +250,7 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
       practicesLoading,
       practicesError,
       retryPractices,
+      requestedPracticeUnavailable,
       practiceSlug: needsPracticeGate ? selectedSlug : null,
       setPracticeSlug,
       customerClinicalXOrg,
@@ -243,6 +263,7 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
       practicesLoading,
       practicesError,
       retryPractices,
+      requestedPracticeUnavailable,
       selectedSlug,
       setPracticeSlug,
       customerClinicalXOrg,
