@@ -2,10 +2,13 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { parseAudgData } from '../audg-data.js'
 import { AudiogramChart } from '../audiogram-chart.js'
-import { AudiogramDisplayLegend } from '../audiogram-display-legend.js'
+import { AudiogramChartKeyPanel, AudiogramDisplayLegend } from '../audiogram-display-legend.js'
 import {
   ALL_ON_AUDIOGRAM_DISPLAY_KEY,
+  AUDIOGRAM_CHART_FILTER_IDS,
   AUDIOGRAM_DISPLAY_KEY_IDS,
+  chartFilterFromDisplayKey,
+  type AudiogramChartFilterPresence,
   type AudiogramDisplayKey,
   type AudiogramDisplayPresence,
 } from '../audiogram-display-key.js'
@@ -183,7 +186,7 @@ function strokedCircles(container: HTMLElement): Element[] {
     (circle) =>
       circle.getAttribute('stroke') !== 'none' &&
       circle.getAttribute('r') === '7' &&
-      circle.closest('[data-audiogram-legend]') == null,
+      circle.closest('[data-audiogram-legend], [data-audiogram-key-panel]') == null,
   )
 }
 
@@ -232,10 +235,10 @@ describe('audiogram display key', () => {
   })
 
   it('QVR-68-AC2: legend lists only the fourteen present entries', () => {
+    const labelOf = (button: HTMLElement) =>
+      button.querySelector('[data-legend-label]')?.textContent ?? button.textContent
     const { unmount } = render(<AudiogramChart audg={parseAudgData(FULL_AUDG)} />)
-    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
-      ...LEGEND_LABELS,
-    ])
+    expect(screen.getAllByRole('button').map(labelOf)).toEqual([...LEGEND_LABELS])
     expect(screen.queryByRole('button', { name: 'VendorFreeTextLegend' })).toBeNull()
     unmount()
 
@@ -253,9 +256,7 @@ describe('audiogram display key', () => {
         })}
       />,
     )
-    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
-      'AC thresholds',
-    ])
+    expect(screen.getAllByRole('button').map(labelOf)).toEqual(['AC thresholds'])
     expect(screen.queryByRole('button', { name: 'Tone MCL' })).toBeNull()
   })
 
@@ -349,7 +350,8 @@ describe('audiogram display key', () => {
   it('QVR-68-AC11: legend names are the fourteen literals', () => {
     render(<AudiogramChart audg={parseAudgData(FULL_AUDG)} />)
     for (const label of LEGEND_LABELS) {
-      expect(screen.getByRole('button', { name: label }).textContent).toBe(label)
+      const button = screen.getByRole('button', { name: label })
+      expect(button.querySelector('[data-legend-label]')?.textContent).toBe(label)
     }
     expect(screen.queryByRole('button', { name: 'VendorFreeTextLegend' })).toBeNull()
   })
@@ -424,5 +426,144 @@ describe('audiogram display key', () => {
     expect(screen.getByRole('button', { name: 'Tone UCL' }).getAttribute('aria-pressed')).toBe(
       'false',
     )
+  })
+
+  it('split layout separates left/right ears and unmasked/masked curves without toggling tables', () => {
+    const splitAudg = parseAudgData({
+      ...FULL_AUDG,
+      ears: [
+        ...FULL_AUDG.ears,
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          transducer: 'headphone',
+          tonePoints: [
+            {
+              frequencyHz: 2000,
+              levelDb: 31,
+              status: 'Normal',
+              masked: false,
+              additionalMaskingPoint: {
+                levelDb: 36,
+                status: 'Normal',
+                maskingLevelDb: 50,
+              },
+            },
+          ],
+        },
+      ],
+    })
+    const { container } = render(<AudiogramChart audg={splitAudg} layout="split" />)
+    expect(container.querySelector('[data-audiogram-key-panel]')).not.toBeNull()
+    expect(container.querySelector('[data-audiogram-split-layout]')).not.toBeNull()
+    expect(container.querySelector('[data-audiogram-legend]')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'SRT' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Speech discrimination' })).toBeNull()
+
+    // Toggling AC unmasked hides 31 dB HL unmasked AC while keeping 36 dB HL masked AC visible.
+    const acUnmasked = screen.getByRole('button', { name: 'AC unmasked' })
+    const acMasked = screen.getByRole('button', { name: 'AC masked' })
+    expect(container.textContent).toContain('31 dB HL')
+    expect(container.textContent).toContain('36 dB HL')
+    fireEvent.click(acUnmasked)
+    expect(acUnmasked.getAttribute('aria-pressed')).toBe('false')
+    expect(container.textContent).not.toContain('31 dB HL')
+    expect(container.textContent).toContain('36 dB HL')
+
+    // Toggling AC masked off hides 36 dB HL without affecting the speech/masking tables.
+    fireEvent.click(acMasked)
+    expect(acMasked.getAttribute('aria-pressed')).toBe('false')
+    expect(container.textContent).not.toContain('36 dB HL')
+    expect(screen.getByRole('table', { name: 'Speech results' }).textContent).toContain('750 35')
+    fireEvent.click(acUnmasked)
+    fireEvent.click(acMasked)
+
+    // 3-way ear toggle defaults to Both, switches cleanly between Right, Left, and Both without hiding both ears.
+    const bothEars = screen.getByRole('button', { name: 'Both' })
+    const rightEar = screen.getByRole('button', { name: 'Right' })
+    const leftEar = screen.getByRole('button', { name: 'Left' })
+    expect(bothEars.getAttribute('aria-pressed')).toBe('true')
+
+    fireEvent.click(leftEar)
+    expect(leftEar.getAttribute('aria-pressed')).toBe('true')
+    expect(rightEar.getAttribute('aria-pressed')).toBe('false')
+    expect(container.textContent).not.toContain('31 dB HL')
+    expect(container.textContent).toContain('21 dB HL')
+
+    fireEvent.click(rightEar)
+    expect(rightEar.getAttribute('aria-pressed')).toBe('true')
+    expect(leftEar.getAttribute('aria-pressed')).toBe('false')
+    expect(container.textContent).toContain('31 dB HL')
+    expect(container.textContent).not.toContain('21 dB HL')
+
+    fireEvent.click(bothEars)
+    expect(bothEars.getAttribute('aria-pressed')).toBe('true')
+    expect(container.textContent).toContain('31 dB HL')
+    expect(container.textContent).toContain('21 dB HL')
+  })
+
+  it('toggles a category when clicking or pressing Enter on its series legend item in stacked mode', () => {
+    const { container } = render(<AudiogramChart audg={parseAudgData(FULL_AUDG)} />)
+    const acButton = screen.getByRole('button', { name: 'AC thresholds' })
+    expect(acButton.getAttribute('aria-pressed')).toBe('true')
+
+    const acLegendItem = [...container.querySelectorAll('[data-audiogram-legend] > span')].find(
+      (node) => node.textContent?.includes('AC'),
+    )!
+    fireEvent.click(acLegendItem)
+    expect(acButton.getAttribute('aria-pressed')).toBe('false')
+    expect(container.textContent).not.toContain('21 dB HL')
+
+    fireEvent.keyDown(acLegendItem, { key: 'Enter' })
+    expect(acButton.getAttribute('aria-pressed')).toBe('true')
+    expect(container.textContent).toContain('21 dB HL')
+  })
+
+  it('renders fallback symbol swatches in AudiogramDisplayLegend when series is omitted', () => {
+    const present = Object.fromEntries(
+      AUDIOGRAM_DISPLAY_KEY_IDS.map((id) => [id, true]),
+    ) as AudiogramDisplayPresence
+    const { container } = render(
+      <AudiogramDisplayLegend
+        present={present}
+        displayKey={ALL_ON_AUDIOGRAM_DISPLAY_KEY}
+        onToggle={() => undefined}
+      />,
+    )
+    expect(container.querySelectorAll('button svg').length).toBeGreaterThanOrEqual(8)
+  })
+
+  it('renders AudiogramChartKeyPanel empty state and series-free fallback pills', () => {
+    const emptyPresent = Object.fromEntries(
+      AUDIOGRAM_CHART_FILTER_IDS.map((id) => [id, false]),
+    ) as AudiogramChartFilterPresence
+    const allFilter = chartFilterFromDisplayKey(ALL_ON_AUDIOGRAM_DISPLAY_KEY)
+    const { rerender } = render(
+      <AudiogramChartKeyPanel
+        present={emptyPresent}
+        filter={allFilter}
+        onToggle={() => undefined}
+        onSelectEarView={() => undefined}
+      />,
+    )
+    expect(screen.queryByRole('group', { name: 'Audiogram display' })).toBeNull()
+
+    const allPresent = Object.fromEntries(
+      AUDIOGRAM_CHART_FILTER_IDS.map((id) => [id, true]),
+    ) as AudiogramChartFilterPresence
+    rerender(
+      <AudiogramChartKeyPanel
+        present={allPresent}
+        filter={allFilter}
+        onToggle={() => undefined}
+        onSelectEarView={() => undefined}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Both' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Right' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Left' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'BC masked' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Sound field masked' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Binaural masked' })).toBeTruthy()
   })
 })

@@ -765,6 +765,30 @@ describe('NOAH ES event drain', () => {
     expect(pass.fetchEventResource).toHaveBeenCalledWith(`${selfHref}?dataFmt=500`)
   })
 
+  it('upgrades an audiogram action webhook with legacy public data to dataFmt=502', async () => {
+    const selfHref = `${base}/tenant-a/api/Patients/p1/s1/action/a1`
+    const pass = harness([event({ href: selfHref })])
+    const b64 = Buffer.from('<HIMSAAudiometricStandard Version="500"/>').toString('base64')
+    const b64502 = Buffer.from('<HIMSAAudiometricStandard Version="502"/>').toString('base64')
+    pass.fetchEventResource
+      .mockResolvedValueOnce({
+        kind: 'ok',
+        body: { actionId: 'a1', dataTypeCode: 1, data: { legacyData: { base64EncodedData: b64 } } },
+      } as never)
+      .mockResolvedValueOnce({
+        kind: 'ok',
+        body: {
+          actionId: 'a1',
+          dataTypeCode: 1,
+          data: { legacyData: { base64EncodedData: b64502 } },
+        },
+      } as never)
+    await pass.run()
+    expect(pass.fetchEventResource).toHaveBeenCalledTimes(2)
+    expect(pass.fetchEventResource).toHaveBeenNthCalledWith(1, `${selfHref}?dataFmt=500`)
+    expect(pass.fetchEventResource).toHaveBeenNthCalledWith(2, `${selfHref}?dataFmt=502`)
+  })
+
   it('fetches one action URL once for every row in the group', async () => {
     const href = `${base}/tenant-a/api/Patients/p1/s1/action/a1`
     const pass = harness([

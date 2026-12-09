@@ -316,13 +316,14 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     })
   }
 
-  /** Full action. dataFmt=500 asks HIMSA for public XML. */
+  /** Full action. Uses dataFmt=502 for audiograms and dataFmt=500 for other action types. */
   async getAction(input: {
     apiBaseUrl: string
     tenantId: string
     patientId: string
     sessionId: string
     actionId: string
+    dataFmt?: number
   }): Promise<NoahEsHarvestActionResult> {
     const result = await this.harvestSend({
       url: noahEsActionUrl(
@@ -331,6 +332,7 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
         input.patientId,
         input.sessionId,
         input.actionId,
+        input.dataFmt,
       ),
       method: 'GET',
       route: 'actions',

@@ -68,6 +68,12 @@ describe('NOAH ES webhook increment', () => {
     expect(
       noahEsActionFetchUrl('https://api.qa.eu.noah-es.com/t/api/Patients/p/s/action/a?dataFmt=100'),
     ).not.toContain('dataFmt=100')
+    expect(
+      noahEsActionFetchUrl(
+        'https://api.qa.eu.noah-es.com/t/api/Patients/p/s/action/a?dataFmt=500',
+        502,
+      ),
+    ).toContain('dataFmt=502')
   })
 
   it('normalizes HIMSA documented element shape and skips a row with no notification id', () => {

@@ -98,6 +98,7 @@ type RowDef = {
   tooltip?: string
   readOnly?: boolean
   computed?: boolean
+  step?: number
   getValue: (state: BullseyeSimulatorState, ear: BullseyeEarSide, freqKey: string) => number | null
   onChange?: (
     state: BullseyeSimulatorState,
@@ -110,6 +111,7 @@ type RowDef = {
 function rowsForMode(mode: ActualReigEntryMode): RowDef[] {
   const audiogramRow: RowDef = {
     label: 'Audiogram (dB HL)',
+    step: 5,
     getValue: (s, ear, freqKey) => s.audiogram[ear][freqKey],
     onChange: (s, ear, freq, raw) => ({
       ...s,
@@ -303,6 +305,7 @@ function EditableMetricRows({
                 ) : (
                   <Input
                     type="number"
+                    step={row.step}
                     className="h-8 text-center tabular-nums"
                     value={value ?? ''}
                     onChange={(e) => {

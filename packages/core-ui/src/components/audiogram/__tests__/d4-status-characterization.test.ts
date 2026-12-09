@@ -47,6 +47,7 @@ describe('D4 chart status', () => {
     ])
     expect(points.map((point) => point.levelDb)).toEqual([20, null, null, null, 95])
     expect(tonePointStatusMarkerLabel('Normal')).toBeNull()
+    expect(tonePointStatusMarkerLabel('AlwaysResponse')).toBeNull()
     expect(tonePointStatusMarkerLabel('NoResponse')).toBeNull()
     const noResponse = points.find((point) => point.frequencyHz === 8000)
     expect(noResponse?.noResponse).toBe(true)
@@ -124,6 +125,34 @@ describe('D4 chart status', () => {
       'ac_left_cross',
     ])
     expect(points.map((point) => point.levelDb)).toEqual([null, null, 35])
+  })
+
+  it('plots AlwaysResponse as a threshold instead of Unrecognized', () => {
+    const audg = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          transducer: 'insert',
+          tonePoints: [
+            { frequencyHz: 1000, levelDb: 30, status: 'AlwaysResponse', masked: true },
+            { frequencyHz: 1500, levelDb: 30, status: 'NotMeasurable', masked: true },
+            { frequencyHz: 2000, levelDb: 30, status: 'CouldNotTest', masked: true },
+          ],
+        },
+      ],
+    })!
+    const points = toChartSeries(audg)[0]?.points ?? []
+    expect(points[0]?.status).toBe('AlwaysResponse')
+    expect(points[0]?.symbolKind).toBe('ac_right_triangle')
+    expect(points[0]?.levelDb).toBe(30)
+    expect(audiogramPointCaption(points[0]!)).toEqual({
+      levelText: '30 dB HL',
+      statusText: 'Always response',
+    })
+    expect(points[1]?.statusLabel).toBe('NM')
+    expect(points[2]?.statusLabel).toBe('CNT')
   })
 
   it('opens the chart for a CouldNotTest-only ear', () => {

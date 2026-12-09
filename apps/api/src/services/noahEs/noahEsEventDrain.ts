@@ -24,6 +24,7 @@ import {
 } from '../cdr/orgIngestLease'
 import type { NoahEsEventFetchResult } from './NoahEsApiClient'
 import type { NoahEsHarvestService } from './NoahEsHarvestService'
+import { NOAH_ES_AUDIOGRAM_DATA_FMT, NOAH_ES_AUDIOGRAM_DATA_TYPE_CODE } from './noahEsHarvestHttp'
 import { readNoahEsActionDataType } from './noahEsActionLocator'
 import { writeNoahEsAction } from './noahEsActionWrite'
 import type { NoahEsAuditFn } from './noahEsConnectionService'
@@ -540,9 +541,22 @@ async function handleBatch(
     const currentGrant = await deps.connections.readSavedGrant(input.org.slug)
     if (!currentGrant.connected) return 'not_connected'
     await renewOwned(deps, input.org.id, input.owner, now)
-    const fetched = await deps.api.fetchEventResource(fetchUrl)
+    let fetched = await deps.api.fetchEventResource(fetchUrl)
     await renewOwned(deps, input.org.id, input.owner, deps.now?.() ?? new Date())
     if (fetched.kind === 'token_rejected') return 'token_rejected'
+    if (
+      group[0]?.kind === 'action' &&
+      fetched.kind === 'ok' &&
+      audiogramActionNeedsFormat502(fetched.body)
+    ) {
+      const url502 = noahEsActionFetchUrl(fetchUrl, NOAH_ES_AUDIOGRAM_DATA_FMT)
+      if (url502 != null) {
+        const upgraded = await deps.api.fetchEventResource(url502)
+        await renewOwned(deps, input.org.id, input.owner, deps.now?.() ?? new Date())
+        if (upgraded.kind === 'token_rejected') return 'token_rejected'
+        if (upgraded.kind === 'ok') fetched = upgraded
+      }
+    }
     for (const row of group) {
       const code = await applyFetch(deps, input, row, fetched)
       if (code === 'token_rejected') return 'token_rejected'
@@ -1257,6 +1271,21 @@ export async function reclaimStaleNoahEsEvents(dataSource: DataSource, now: Date
       WHERE status = 'running' AND (heartbeat_at IS NULL OR heartbeat_at < ?)`,
     [now, cutoff],
   )
+}
+
+function audiogramActionNeedsFormat502(body: unknown): boolean {
+  if (readNoahEsActionDataType(body) !== NOAH_ES_AUDIOGRAM_DATA_TYPE_CODE) return false
+  if (body == null || typeof body !== 'object' || Array.isArray(body)) return false
+  const record = body as Record<string, unknown>
+  const data = record.data ?? record.Data
+  if (data == null || typeof data !== 'object' || Array.isArray(data)) return false
+  const legacy =
+    (data as Record<string, unknown>).legacyData ?? (data as Record<string, unknown>).LegacyData
+  if (legacy == null || typeof legacy !== 'object' || Array.isArray(legacy)) return false
+  const encoded =
+    (legacy as Record<string, unknown>).base64EncodedData ??
+    (legacy as Record<string, unknown>).Base64EncodedData
+  return typeof encoded === 'string' && encoded.length > 0
 }
 
 /** A dead event-drain run must not block other ingest for six hours. */

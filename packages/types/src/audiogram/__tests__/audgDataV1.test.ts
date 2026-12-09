@@ -28,9 +28,11 @@ describe('isAcScoringEar', () => {
 })
 
 describe('canonicalizeTonePointStatus', () => {
-  it('keeps Normal and NoResponse as thresholds, including spaced forms', () => {
+  it('keeps Normal, AlwaysResponse, and NoResponse as thresholds, including spaced forms', () => {
     expect(canonicalizeTonePointStatus('Normal')).toBe('Normal')
     expect(canonicalizeTonePointStatus(' normal ')).toBe('Normal')
+    expect(canonicalizeTonePointStatus('AlwaysResponse')).toBe('AlwaysResponse')
+    expect(canonicalizeTonePointStatus('Always Response')).toBe('AlwaysResponse')
     expect(canonicalizeTonePointStatus('NoResponse')).toBe('NoResponse')
     expect(canonicalizeTonePointStatus('No Response')).toBe('NoResponse')
     expect(isNoResponseStatus('NoResponse')).toBe(true)
@@ -40,6 +42,8 @@ describe('canonicalizeTonePointStatus', () => {
     expect(isNoResponseStatus('VendorNoResponseX')).toBe(true)
     expect(isToneThreshold('VendorNoResponseX')).toBe(false)
     expect(isToneThreshold('Normal')).toBe(true)
+    expect(isToneThreshold('AlwaysResponse')).toBe(true)
+    expect(isToneThreshold('Always Response')).toBe(true)
     expect(isToneThreshold('No Response')).toBe(true)
   })
 
@@ -115,6 +119,17 @@ describe('audgDataV1Schema', () => {
         ears: [
           {
             earSide: 'left',
+            tonePoints: [{ frequencyHz: 1000, status: 'AlwaysResponse', masked: false }],
+          },
+        ],
+      }).success,
+    ).toBe(false)
+    expect(
+      audgDataV1Schema.safeParse({
+        noahStandardVersion: '500',
+        ears: [
+          {
+            earSide: 'left',
             tonePoints: [{ frequencyHz: 1000, status: 'NoResponse', masked: false }],
           },
         ],
@@ -133,9 +148,10 @@ describe('audgDataV1Schema', () => {
     expect(placeholder.ears[0]?.tonePoints[0]?.status).toBe('CouldNotTest')
   })
 
-  it('parses SF, binaural, and an optional transducer', () => {
+  it('parses SF, binaural, an optional transducer, and convertedFromDataStandard', () => {
     const parsed = audgDataV1Schema.parse({
       noahStandardVersion: '500',
+      convertedFromDataStandard: '200',
       ears: [
         {
           earSide: 'binaural',
@@ -145,6 +161,7 @@ describe('audgDataV1Schema', () => {
         },
       ],
     })
+    expect(parsed.convertedFromDataStandard).toBe('200')
     expect(parsed.ears[0]?.stimulusOutput).toBe('SF')
     expect(parsed.ears[0]?.earSide).toBe('binaural')
     expect(parsed.ears[0]?.transducer).toBe('sound_field')
@@ -208,6 +225,91 @@ describe('audgDataV1Schema', () => {
     expect(legacy.weber).toBeUndefined()
     expect(legacy.additionalMasking).toBeUndefined()
     expect(legacy.ears[0]?.stimulusOutput).toBe('AC')
+  })
+
+  it('parses Format 502 nested additionalMaskingPoint on tone and speech points and requires threshold levelDb', () => {
+    const parsed = audgDataV1Schema.parse({
+      noahStandardVersion: '502',
+      ears: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          tonePoints: [
+            {
+              frequencyHz: 1000,
+              levelDb: 10,
+              status: 'Normal',
+              masked: false,
+              additionalMaskingPoint: {
+                levelDb: 30,
+                maskingLevelDb: 40,
+                status: 'Always Response',
+              },
+            },
+            {
+              frequencyHz: 1500,
+              levelDb: 10,
+              status: 'Normal',
+              masked: false,
+              additionalMaskingPoint: {
+                maskingLevelDb: 40,
+                status: 'NotMeasurable',
+              },
+            },
+          ],
+        },
+      ],
+      speechDiscrimination: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          transducer: 'insert',
+          points: [
+            {
+              stimulusLevelDb: 50,
+              maskingLevelDb: 60,
+              scorePercent: 100,
+              status: 'AlwaysResponse',
+              additionalMaskingPoint: {
+                stimulusLevelDb: 60,
+                maskingLevelDb: 80,
+                status: 'AlwaysResponse',
+              },
+            },
+          ],
+        },
+      ],
+    })
+    expect(parsed.ears[0]?.tonePoints[0]?.additionalMaskingPoint).toEqual({
+      levelDb: 30,
+      maskingLevelDb: 40,
+      status: 'AlwaysResponse',
+    })
+    expect(parsed.ears[0]?.tonePoints[1]?.additionalMaskingPoint?.status).toBe('NotMeasurable')
+    expect(parsed.speechDiscrimination?.[0]?.points[0]?.additionalMaskingPoint).toEqual({
+      stimulusLevelDb: 60,
+      maskingLevelDb: 80,
+      status: 'AlwaysResponse',
+    })
+    expect(
+      audgDataV1Schema.safeParse({
+        noahStandardVersion: '502',
+        ears: [
+          {
+            earSide: 'right',
+            tonePoints: [
+              {
+                frequencyHz: 1000,
+                levelDb: 10,
+                status: 'Normal',
+                masked: false,
+                additionalMaskingPoint: { status: 'Normal', maskingLevelDb: 40 },
+              },
+            ],
+          },
+        ],
+      }).success,
+    ).toBe(false)
   })
 })
 
