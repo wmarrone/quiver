@@ -48,7 +48,11 @@ import {
   NoahEsUpstreamError,
   type NoahEsApiClient,
 } from './NoahEsApiClient'
-import { NOAH_ES_HARVEST_PAGE_SIZE, noahEsHarvestIdempotencyKey } from './noahEsHarvestHttp'
+import {
+  NOAH_ES_HARVEST_PAGE_SIZE,
+  noahEsActionDataFmt,
+  noahEsHarvestIdempotencyKey,
+} from './noahEsHarvestHttp'
 import {
   emptyNoahEsHarvestCounts,
   runNoahEsBackfill,
@@ -331,7 +335,7 @@ export class NoahEsHarvestService {
             return { kind: 'failed' as const }
           }
         },
-        getAction: async (patientId, sessionId, actionId) => {
+        getAction: async (patientId, sessionId, actionId, dataTypeCode) => {
           try {
             return await this.deps.api.getAction({
               apiBaseUrl: grant.apiBaseUrl,
@@ -339,6 +343,7 @@ export class NoahEsHarvestService {
               patientId,
               sessionId,
               actionId,
+              dataFmt: noahEsActionDataFmt(dataTypeCode),
             })
           } catch (err) {
             if (err instanceof NoahEsClientCredentialsRejected) throw err

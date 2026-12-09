@@ -1,7 +1,9 @@
 import {
   AUDIOGRAM_DB_HL_DOMAIN,
   AUDIOGRAM_FREQUENCY_DOMAIN,
+  isSfSymbolKind,
   type AudiogramChartSeries,
+  type AudiogramSymbolKind,
 } from './audg-data.js'
 
 /** LineChart margin — keep in sync with audiogram-chart.tsx */
@@ -10,8 +12,50 @@ export const AUDIOGRAM_CHART_MARGIN = { top: 28, right: 20, bottom: 24, left: 48
 export const AUDIOGRAM_FREQ_AXIS_ID = 'audiogram-frequency'
 export const AUDIOGRAM_DB_AXIS_ID = 'audiogram-intensity'
 
-/** Horizontal separation (±px) for identical left/right glyphs (M, U, S) sharing one coordinate. */
+/**
+ * Uniform inner clearance from the frequency gridline (±2px -> 4px center-to-center gap)
+ * across every split left/right symbol type:
+ * - BC chevrons/brackets (half-width 3px): ±5px
+ * - Unmasked letter glyphs S/A/M/U (half-width ~4px): ±6px
+ * - AC glyphs O/X/△/□ and masked boxed S/A/M/U (half-width 7px): ±9px
+ */
+export const AUDIOGRAM_BC_HORIZONTAL_OFFSET_PX = 5
 export const AUDIOGRAM_EAR_OVERLAP_OFFSET_PX = 6
+export const AUDIOGRAM_WIDE_EAR_OVERLAP_OFFSET_PX = 9
+
+export function audiogramOverlapHalfOffsetPx(kind: AudiogramSymbolKind): number {
+  if (kind.startsWith('ac_') || kind === 'sf_masked' || kind === 'sf_aided_masked') {
+    return AUDIOGRAM_WIDE_EAR_OVERLAP_OFFSET_PX
+  }
+  return AUDIOGRAM_EAR_OVERLAP_OFFSET_PX
+}
+
+export function audiogramSymbolAnchorX(
+  cx: number,
+  kind: AudiogramSymbolKind,
+  offsetBc = true,
+): number {
+  const bcOffset = offsetBc ? AUDIOGRAM_BC_HORIZONTAL_OFFSET_PX : 0
+  if (kind.startsWith('bc_right')) return cx - bcOffset
+  if (kind.startsWith('bc_left')) return cx + bcOffset
+  return cx
+}
+
+export function audiogramNoResponseArrowEar(
+  kind: AudiogramSymbolKind,
+  earSide?: 'left' | 'right' | 'binaural' | 'unknown',
+): 'left' | 'right' {
+  if (
+    kind.startsWith('bc_left') ||
+    kind.startsWith('ac_left') ||
+    kind === 'unknown_cross' ||
+    kind === 'unknown_square' ||
+    (isSfSymbolKind(kind) && earSide === 'left')
+  ) {
+    return 'left'
+  }
+  return 'right'
+}
 
 const LOG_FREQ_MIN = Math.log10(AUDIOGRAM_FREQUENCY_DOMAIN[0])
 const LOG_FREQ_MAX = Math.log10(AUDIOGRAM_FREQUENCY_DOMAIN[1])
@@ -24,6 +68,7 @@ export type PlottedPointHit = {
   levelDb: number
   status: string
   masked: boolean
+  maskingLevelDb?: number
   earSide: AudiogramChartSeries['earSide']
   statusLabel?: string
 }
@@ -108,6 +153,7 @@ export function findNearestPlottedPoint(
           levelDb: p.levelDb,
           status: p.status,
           masked: p.masked,
+          ...(p.maskingLevelDb != null ? { maskingLevelDb: p.maskingLevelDb } : {}),
           earSide: s.earSide,
           screenX: x,
           screenY: y,

@@ -36,7 +36,7 @@ export type AudiogramDialogProps = {
 }
 
 function AudiometerMetadata({ audg }: { audg: NonNullable<ReturnType<typeof parseAudgData>> }) {
-  const { audiometer, noahStandardVersion } = audg
+  const { audiometer, noahStandardVersion, convertedFromDataStandard } = audg
   if (audiometer == null && noahStandardVersion == null) return null
 
   const parts: string[] = []
@@ -49,8 +49,14 @@ function AudiometerMetadata({ audg }: { audg: NonNullable<ReturnType<typeof pars
     )
   }
 
+  const convertedCode = convertedFromDataStandard?.trim()
+  const standardText =
+    convertedCode != null && convertedCode.length > 0 && convertedCode !== noahStandardVersion
+      ? `${noahStandardVersion} (converted from ${convertedCode})`
+      : noahStandardVersion
+
   return (
-    <dl className="text-muted-foreground mt-3 grid gap-1 text-xs sm:grid-cols-2">
+    <dl className="text-muted-foreground space-y-2 text-xs">
       {parts.length > 0 ? (
         <div>
           <dt className="text-foreground font-medium">Audiometer</dt>
@@ -59,7 +65,7 @@ function AudiometerMetadata({ audg }: { audg: NonNullable<ReturnType<typeof pars
       ) : null}
       <div>
         <dt className="text-foreground font-medium">Noah standard</dt>
-        <dd>{noahStandardVersion}</dd>
+        <dd>{standardText}</dd>
       </div>
     </dl>
   )
@@ -99,7 +105,7 @@ export function AudiogramDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className={cn(
-          'flex max-h-[min(92vh,800px)] max-w-2xl flex-col gap-0 overflow-hidden sm:max-w-3xl',
+          'flex max-h-[min(94vh,920px)] max-w-[min(96vw,1180px)] flex-col gap-0 overflow-hidden sm:max-w-6xl',
           className,
         )}
       >
@@ -129,20 +135,19 @@ export function AudiogramDialog({
               No valid audiogram threshold data to display.
             </p>
           ) : (
-            <>
-              <AudiogramChart
-                key={chartKey}
-                audg={audg ?? undefined}
-                displayKeyPreset={displayKeyPreset}
-                viewGeneration={viewGeneration}
-                series={series}
-                interactionEnabled={open}
-                showSeverityBands={showSeverityBands}
-                caption={caption ?? undefined}
-                withheldSpl={withheldSpl}
-              />
-              {audg != null ? <AudiometerMetadata audg={audg} /> : null}
-            </>
+            <AudiogramChart
+              key={chartKey}
+              audg={audg ?? undefined}
+              displayKeyPreset={displayKeyPreset}
+              viewGeneration={viewGeneration}
+              series={series}
+              interactionEnabled={open}
+              showSeverityBands={showSeverityBands}
+              caption={caption ?? undefined}
+              withheldSpl={withheldSpl}
+              layout="split"
+              sideFooter={audg != null ? <AudiometerMetadata audg={audg} /> : undefined}
+            />
           )}
         </div>
         <DialogFooter className="shrink-0">

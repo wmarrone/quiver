@@ -370,7 +370,9 @@ describe('AudiogramChart', () => {
       .map((pair) => Number(pair.split(',')[1]))
     expect(Math.max(...diamondYs)).toBeLessThanOrEqual(clipBottom)
 
-    const nrArrow = container.querySelector('.recharts-line-dots line[data-no-response-arrow]')
+    const nrArrow = container.querySelector(
+      '.audiogram-no-response-arrows line[data-no-response-arrow]',
+    )
     expect(nrArrow).not.toBeNull()
     const nrBottomY = Math.max(
       Number(nrArrow!.getAttribute('y1')),
@@ -443,10 +445,10 @@ describe('AudiogramChart', () => {
 
     // Overlapping 125 Hz NR arrows track split centers and orient outward (right down-left, left down-right).
     const rightNr = container.querySelector(
-      '.recharts-line-dots line[data-no-response-arrow="right"]',
+      '.audiogram-no-response-arrows line[data-no-response-arrow="right"]',
     )!
     const leftNr = container.querySelector(
-      '.recharts-line-dots line[data-no-response-arrow="left"]',
+      '.audiogram-no-response-arrows line[data-no-response-arrow="left"]',
     )!
     expect(Number(rightNr.getAttribute('x1'))).toBeCloseTo(Number(rightSs[0]!.getAttribute('x')), 3)
     expect(Number(leftNr.getAttribute('x1'))).toBeCloseTo(Number(leftSs[0]!.getAttribute('x')), 3)
@@ -455,5 +457,268 @@ describe('AudiogramChart', () => {
     // Edge-frequency split SF glyphs at 125 Hz and 8000 Hz remain well inside the plot clip rectangle.
     expect(Number(rightSs[0]!.getAttribute('x'))).toBeGreaterThanOrEqual(clipLeft + 4)
     expect(Number(leftSs[3]!.getAttribute('x'))).toBeLessThanOrEqual(clipRight - 4)
+  })
+
+  it('breaks threshold lines at NoResponse points, dashes overlapping L/R lines, and splits overlapping AC symbols', () => {
+    const audg = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          transducer: 'headphone',
+          tonePoints: [
+            { frequencyHz: 500, levelDb: 20, status: 'Normal', masked: false },
+            { frequencyHz: 1000, levelDb: 20, status: 'Normal', masked: false },
+            { frequencyHz: 2000, levelDb: 20, status: 'Normal', masked: true },
+            { frequencyHz: 3000, levelDb: 90, status: 'NoResponse', masked: true },
+          ],
+        },
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          transducer: 'headphone',
+          tonePoints: [
+            { frequencyHz: 500, levelDb: 20, status: 'Normal', masked: false },
+            { frequencyHz: 1000, levelDb: 20, status: 'Normal', masked: false },
+            { frequencyHz: 2000, levelDb: 20, status: 'Normal', masked: true },
+            { frequencyHz: 3000, levelDb: 90, status: 'NoResponse', masked: true },
+          ],
+        },
+      ],
+    })!
+
+    const { container } = render(<AudiogramChart audg={audg} />)
+    const linesLayer = container.querySelector('.audiogram-threshold-lines')!
+    const allSegments = [...linesLayer.querySelectorAll('line[data-threshold-segment]')]
+    // Each ear connects 500->1000 and 1000->2000 (2 segments each), and stops before 3000 Hz NR.
+    expect(allSegments).toHaveLength(4)
+    const dashedLeft = allSegments.filter(
+      (line) => line.getAttribute('data-overlap-dashed') === 'true',
+    )
+    expect(dashedLeft).toHaveLength(2)
+    expect(dashedLeft[0]?.getAttribute('stroke-dasharray')).toBe('5 5')
+
+    // Threshold lines render ABOVE gridlines (.recharts-reference-line) so horizontal gridlines never wash them out.
+    const gridLine = container.querySelector('.recharts-reference-line')!
+    expect(
+      Boolean(gridLine.compareDocumentPosition(linesLayer) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true)
+
+    // Overlapping Right O and Left X at 500 Hz split horizontally (-9px / +9px -> uniform 2px inner clearance).
+    const rightCircles = [...container.querySelectorAll('.recharts-line-dots circle')].filter(
+      (c) => c.getAttribute('stroke') === '#FF0000' && c.getAttribute('r') === '7',
+    )
+    const leftCrosses = [...container.querySelectorAll('.recharts-line-dots g[stroke="#0000FF"]')]
+    expect(rightCircles).toHaveLength(2)
+    expect(leftCrosses).toHaveLength(2)
+    const rightX500 = Number(rightCircles[0]!.getAttribute('cx'))
+    const leftX500Line = leftCrosses[0]!.querySelector('line')!
+    const leftCenter500 =
+      (Number(leftX500Line.getAttribute('x1')) + Number(leftX500Line.getAttribute('x2'))) / 2
+    expect(leftCenter500 - rightX500).toBeCloseTo(18, 3)
+
+    // Both NR arrowheads render in the top overlay layer above all dot symbols.
+    const nrLayer = container.querySelector('.audiogram-no-response-arrows')!
+    expect(nrLayer.querySelectorAll('path[data-no-response-tip]')).toHaveLength(2)
+    const dotGroups = [...container.querySelectorAll('.recharts-line-dots')]
+    const lastDots = dotGroups.at(-1)!
+    expect(
+      Boolean(lastDots.compareDocumentPosition(nrLayer) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true)
+  })
+
+  it('paints dashed overlapping Left segments on top of solid Right segments even when Left precedes Right in XML order', () => {
+    const leftFirstAudg = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          transducer: 'headphone',
+          tonePoints: [
+            { frequencyHz: 500, levelDb: 10, status: 'Normal', masked: false },
+            { frequencyHz: 1000, levelDb: 10, status: 'Normal', masked: false },
+          ],
+        },
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          transducer: 'headphone',
+          tonePoints: [
+            { frequencyHz: 500, levelDb: 10, status: 'Normal', masked: false },
+            { frequencyHz: 1000, levelDb: 10, status: 'Normal', masked: false },
+          ],
+        },
+      ],
+    })!
+
+    const { container } = render(<AudiogramChart audg={leftFirstAudg} />)
+    const lines = [
+      ...container.querySelectorAll('.audiogram-threshold-lines line[data-threshold-segment]'),
+    ]
+    expect(lines).toHaveLength(2)
+    // Solid right segment renders first; dashed left segment renders second (on top).
+    expect(lines[0]?.getAttribute('data-overlap-dashed')).toBeNull()
+    expect(lines[0]?.getAttribute('stroke')).toBe('#FF0000')
+    expect(lines[1]?.getAttribute('data-overlap-dashed')).toBe('true')
+    expect(lines[1]?.getAttribute('stroke')).toBe('#0000FF')
+  })
+
+  it('places multi-ear status markers below 120 dB with explicit curve attribution so they never collide with 110 dB curves', () => {
+    const noah4Like = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          transducer: 'insert',
+          tonePoints: [
+            { frequencyHz: 1000, levelDb: 10, status: 'Normal', masked: false },
+            { frequencyHz: 4000, levelDb: 10, status: 'NotMeasurable', masked: true },
+            { frequencyHz: 8000, levelDb: 10, status: 'NotMeasurable', masked: false },
+          ],
+        },
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          transducer: 'insert',
+          tonePoints: [
+            { frequencyHz: 1000, levelDb: 10, status: 'Normal', masked: false },
+            { frequencyHz: 4000, levelDb: 10, status: 'NotMeasurable', masked: true },
+            { frequencyHz: 8000, levelDb: 10, status: 'NotMeasurable', masked: false },
+          ],
+        },
+        {
+          earSide: 'binaural',
+          stimulusOutput: 'SF',
+          transducer: 'sound_field',
+          hearingInstrumentCondition: 'Aided1',
+          tonePoints: [
+            { frequencyHz: 4000, levelDb: 110, status: 'Normal', masked: false },
+            { frequencyHz: 8000, levelDb: 110, status: 'NoResponse', masked: false },
+          ],
+        },
+      ],
+    })!
+
+    const { container } = render(<AudiogramChart audg={noah4Like} />)
+    const aidedATexts = [...container.querySelectorAll('.recharts-line-dots text')].filter(
+      (t) => t.textContent === 'A',
+    )
+    expect(aidedATexts).toHaveLength(2)
+    const binaural110Y = Number(aidedATexts[0]!.getAttribute('y'))
+
+    const statusTexts = [...container.querySelectorAll('.audiogram-status-markers text')]
+    // Right (red) and Left (blue) NM both render at 4000 Hz and 8000 Hz on separate vertical rows below 110 dB.
+    expect(statusTexts).toHaveLength(4)
+    const redNms = statusTexts.filter((t) => t.getAttribute('fill') === '#FF0000')
+    const blueNms = statusTexts.filter((t) => t.getAttribute('fill') === '#0000FF')
+    expect(redNms).toHaveLength(2)
+    expect(blueNms).toHaveLength(2)
+    expect(Number(redNms[0]!.getAttribute('y'))).toBeGreaterThan(binaural110Y + 16)
+    expect(Number(blueNms[0]!.getAttribute('y'))).toBeGreaterThan(
+      Number(redNms[0]!.getAttribute('y')),
+    )
+
+    const summary = container.querySelector('[data-audiogram-status-summary]')
+    expect(summary?.textContent).toContain('4000 Hz:')
+    expect(summary?.textContent).toContain('Right AC (NM)')
+    expect(summary?.textContent).toContain('Left AC (NM)')
+    expect(summary?.textContent).toContain('8000 Hz:')
+  })
+
+  it('plots Format 502 primary and additional masked points together, renders additional status markers, and shows the compact tone masking table', () => {
+    const format502 = parseAudgData({
+      noahStandardVersion: '502',
+      ears: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          transducer: 'headphone',
+          tonePoints: [
+            {
+              frequencyHz: 500,
+              levelDb: 10,
+              status: 'Normal',
+              masked: false,
+              additionalMaskingPoint: { levelDb: 30, maskingLevelDb: 40, status: 'Normal' },
+            },
+            {
+              frequencyHz: 1000,
+              levelDb: 10,
+              status: 'Normal',
+              masked: false,
+              additionalMaskingPoint: {
+                levelDb: 30,
+                maskingLevelDb: 40,
+                status: 'AlwaysResponse',
+              },
+            },
+            {
+              frequencyHz: 1500,
+              levelDb: 10,
+              status: 'Normal',
+              masked: false,
+              additionalMaskingPoint: { maskingLevelDb: 40, status: 'NotMeasurable' },
+            },
+            {
+              frequencyHz: 2000,
+              levelDb: 10,
+              status: 'Normal',
+              masked: false,
+              additionalMaskingPoint: { levelDb: 30, maskingLevelDb: 40, status: 'NoResponse' },
+            },
+          ],
+        },
+      ],
+    })!
+
+    const { container } = render(<AudiogramChart audg={format502} />)
+    // Primary unmasked circles (4) and additional masked triangles (3: 500, 1000, 2000) both render.
+    const rightCircles = [...container.querySelectorAll('.recharts-line-dots circle')].filter(
+      (c) => c.getAttribute('stroke') === '#FF0000' && c.getAttribute('r') === '7',
+    )
+    const rightTriangles = container.querySelectorAll('.recharts-line-dots polygon')
+    expect(rightCircles).toHaveLength(4)
+    expect(rightTriangles).toHaveLength(3)
+
+    // Additional masked connecting line renders dashed (3 3) between 500 and 1000 Hz, breaking before 1500 NM.
+    const additionalLines = container.querySelectorAll(
+      '.audiogram-threshold-lines line[data-additional-masked="true"]',
+    )
+    expect(additionalLines).toHaveLength(1)
+    expect(additionalLines[0]?.getAttribute('stroke-dasharray')).toBe('3 3')
+
+    // Additional masked NM at 1500 Hz renders in the status strip + summary with (masked) curve attribution.
+    const summary = container.querySelector('[data-audiogram-status-summary]')
+    expect(summary?.textContent).toContain('1500 Hz:')
+    expect(summary?.textContent).toContain('Right AC (masked) (NM)')
+
+    // Additional masked NR arrow at 2000 Hz renders in the top overlay layer.
+    expect(
+      container.querySelectorAll(
+        '.audiogram-no-response-arrows line[data-no-response-arrow="right"]',
+      ),
+    ).toHaveLength(1)
+
+    // Legend shows both primary and Format 502 additional masked series (with dashed swatch).
+    const legend = container.querySelector('[data-audiogram-legend]')!
+    expect(legend.textContent).toContain('Right AC, headphone')
+    expect(legend.textContent).toContain('Right AC, headphone (additional masked)')
+    expect(legend.querySelector('line[stroke-dasharray="3 3"]')).not.toBeNull()
+
+    // Compact tone masking table renders below the chart with 40 dB at 500, 1k, 1.5k, 2k.
+    const maskingTable = container.querySelector('[data-audiogram-masking-table]')
+    expect(maskingTable?.textContent).toContain('Right AC, headphone')
+    expect(maskingTable?.textContent).toContain('40')
+
+    // Toggling Masking off hides both the additional masked series and the tone masking table.
+    const maskingButton = [...container.querySelectorAll('button')].find(
+      (btn) => btn.textContent === 'Masking',
+    )!
+    fireEvent.click(maskingButton)
+    expect(container.querySelectorAll('.recharts-line-dots polygon')).toHaveLength(0)
+    expect(container.querySelector('[data-audiogram-masking-table]')).toBeNull()
   })
 })

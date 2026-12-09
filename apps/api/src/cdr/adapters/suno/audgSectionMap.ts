@@ -78,6 +78,27 @@ function hearingConditionFromAudMeasurementConditions(
   return typeof raw === 'string' ? raw : undefined
 }
 
+function mapToneAdditionalMaskingPoint(
+  raw: unknown,
+): z.infer<typeof audgEarV1Schema>['tonePoints'][number]['additionalMaskingPoint'] {
+  const candidates = asArray(raw).filter(isRecord)
+  for (const amp of candidates) {
+    const levelDb = parseNum(amp.AdditionalStimulusLevel ?? amp.StimulusLevel)
+    const maskingLevelDb = parseNum(amp.AdditionalMaskingLevel ?? amp.MaskingLevel)
+    const status = canonicalizeTonePointStatus(
+      amp.AdditionalMaskingPointStatus ?? amp.TonePointStatus,
+    )
+    if (isToneThreshold(status) && levelDb == null) continue
+    if (levelDb == null && maskingLevelDb == null && status === 'Unrecognized') continue
+    return {
+      ...(levelDb != null ? { levelDb } : {}),
+      ...(maskingLevelDb != null ? { maskingLevelDb } : {}),
+      status,
+    }
+  }
+  return undefined
+}
+
 function mapTonePointsFromHimsa(
   pointsRaw: unknown[],
   levelUnit: z.infer<typeof audgEarV1Schema>['tonePoints'][number]['levelUnit'],
@@ -92,6 +113,7 @@ function mapTonePointsFromHimsa(
       if (isToneThreshold(status) && level == null) return null
       const maskedField = parseBool(pt.Masked)
       const maskingLevelDb = parseNum(pt.MaskingLevel ?? pt.MaskingDBLevel)
+      const additionalMaskingPoint = mapToneAdditionalMaskingPoint(pt.AdditionalMaskingPoint)
       return {
         frequencyHz: freq,
         ...(level != null ? { levelDb: level } : {}),
@@ -99,6 +121,7 @@ function mapTonePointsFromHimsa(
         status,
         masked: maskedField ?? maskingLevelDb != null,
         maskingLevelDb: maskingLevelDb ?? undefined,
+        ...(additionalMaskingPoint != null ? { additionalMaskingPoint } : {}),
       }
     })
     .filter((p): p is NonNullable<typeof p> => p != null)
@@ -170,18 +193,39 @@ function speechPointStatus(pt: Record<string, unknown>): string | undefined {
   return undefined
 }
 
+function mapSpeechAdditionalMaskingPoint(raw: unknown): SpeechPoint['additionalMaskingPoint'] {
+  const candidates = asArray(raw).filter(isRecord)
+  for (const amp of candidates) {
+    const stimulusLevelDb = parseNum(amp.AdditionalStimulusLevel ?? amp.StimulusLevel)
+    const maskingLevelDb = parseNum(amp.AdditionalMaskingLevel ?? amp.MaskingLevel)
+    const status =
+      typeof amp.AdditionalMaskingPointStatus === 'string'
+        ? amp.AdditionalMaskingPointStatus.trim() || undefined
+        : undefined
+    if (stimulusLevelDb == null) continue
+    return {
+      stimulusLevelDb,
+      ...(maskingLevelDb != null ? { maskingLevelDb } : {}),
+      ...(status != null ? { status } : {}),
+    }
+  }
+  return undefined
+}
+
 function mapSpeechPoint(pt: unknown): SpeechPoint | null {
   if (!isRecord(pt)) return null
   const stimulusLevelDb = parseNum(pt.StimulusLevel ?? pt.Level)
   const scorePercent = parseNum(pt.ScorePercent)
   const status = speechPointStatus(pt)
   const maskingLevelDb = parseNum(pt.MaskingLevel ?? pt.MaskingDBLevel)
+  const additionalMaskingPoint = mapSpeechAdditionalMaskingPoint(pt.AdditionalMaskingPoint)
   if (stimulusLevelDb == null && scorePercent == null && status == null) return null
   return {
     stimulusLevelDb: stimulusLevelDb ?? undefined,
     scorePercent: scorePercent ?? undefined,
     status,
     ...(maskingLevelDb != null ? { maskingLevelDb } : {}),
+    ...(additionalMaskingPoint != null ? { additionalMaskingPoint } : {}),
   }
 }
 

@@ -154,6 +154,142 @@ describe('D4 tone point status', () => {
     expect(withPlaceholders.asi[8000]?.valueDb).toBe(95)
   })
 
+  it('keeps AlwaysResponse as a threshold on the ear and in both score maps', () => {
+    const data = projectXml(`<HIMSAAudiometricStandard Version="500">
+      <ToneThresholdAudiogram>
+        <AudMeasurementConditions>
+          <StimulusSignalOutput>AirConductorRight</StimulusSignalOutput>
+        </AudMeasurementConditions>
+        <TonePoints>
+          <StimulusFrequency>1000</StimulusFrequency>
+          <StimulusLevel>30</StimulusLevel>
+          <MaskingLevel>50</MaskingLevel>
+          <TonePointStatus>AlwaysResponse</TonePointStatus>
+        </TonePoints>
+      </ToneThresholdAudiogram>
+    </HIMSAAudiometricStandard>`)
+    expect(data?.ears[0]?.tonePoints[0]).toMatchObject({
+      frequencyHz: 1000,
+      levelDb: 30,
+      status: 'AlwaysResponse',
+      masked: true,
+    })
+    const scores = rightMaps(data)
+    expect(scores.bullseye?.[1000]).toBe(30)
+    expect(scores.asi[1000]?.valueDb).toBe(30)
+  })
+
+  it('captures ConvertedFromDataStandard when it differs from Version and omits non-numeric or matching values', () => {
+    const from200 =
+      projectXml(`<HIMSAAudiometricStandard Version="500" ConvertedFromDataStandard="200">
+      <ToneThresholdAudiogram>
+        <AudMeasurementConditions>
+          <StimulusSignalOutput>AirConductorRight</StimulusSignalOutput>
+        </AudMeasurementConditions>
+        <TonePoints>
+          <StimulusFrequency>1000</StimulusFrequency>
+          <StimulusLevel>20</StimulusLevel>
+          <TonePointStatus>Normal</TonePointStatus>
+        </TonePoints>
+      </ToneThresholdAudiogram>
+    </HIMSAAudiometricStandard>`)
+    expect(from200?.noahStandardVersion).toBe('500')
+    expect(from200?.convertedFromDataStandard).toBe('200')
+
+    const matching =
+      projectXml(`<HIMSAAudiometricStandard Version="500" ConvertedFromDataStandard="500">
+      <ToneThresholdAudiogram>
+        <AudMeasurementConditions>
+          <StimulusSignalOutput>AirConductorRight</StimulusSignalOutput>
+        </AudMeasurementConditions>
+        <TonePoints>
+          <StimulusFrequency>1000</StimulusFrequency>
+          <StimulusLevel>20</StimulusLevel>
+          <TonePointStatus>Normal</TonePointStatus>
+        </TonePoints>
+      </ToneThresholdAudiogram>
+    </HIMSAAudiometricStandard>`)
+    expect(matching?.convertedFromDataStandard).toBeUndefined()
+
+    const notConverted =
+      projectXml(`<HIMSAAudiometricStandard Version="500" ConvertedFromDataStandard="false">
+      <ToneThresholdAudiogram>
+        <AudMeasurementConditions>
+          <StimulusSignalOutput>AirConductorRight</StimulusSignalOutput>
+        </AudMeasurementConditions>
+        <TonePoints>
+          <StimulusFrequency>1000</StimulusFrequency>
+          <StimulusLevel>20</StimulusLevel>
+          <TonePointStatus>Normal</TonePointStatus>
+        </TonePoints>
+      </ToneThresholdAudiogram>
+    </HIMSAAudiometricStandard>`)
+    expect(notConverted?.convertedFromDataStandard).toBeUndefined()
+  })
+
+  it('projects Format 502 nested AdditionalMaskingPoint on tone and speech points alongside primary points', () => {
+    const data = projectXml(`<HIMSAAudiometricStandard Version="502">
+      <ToneThresholdAudiogram>
+        <AudMeasurementConditions>
+          <StimulusSignalOutput>AirConductorRight</StimulusSignalOutput>
+        </AudMeasurementConditions>
+        <TonePoints>
+          <StimulusFrequency>1000</StimulusFrequency>
+          <StimulusLevel>10</StimulusLevel>
+          <TonePointStatus>Normal</TonePointStatus>
+          <AdditionalMaskingPoint>
+            <AdditionalStimulusLevel>30</AdditionalStimulusLevel>
+            <AdditionalMaskingLevel>40</AdditionalMaskingLevel>
+            <AdditionalMaskingPointStatus>AlwaysResponse</AdditionalMaskingPointStatus>
+          </AdditionalMaskingPoint>
+        </TonePoints>
+        <TonePoints>
+          <StimulusFrequency>1500</StimulusFrequency>
+          <StimulusLevel>10</StimulusLevel>
+          <TonePointStatus>Normal</TonePointStatus>
+          <AdditionalMaskingPoint>
+            <AdditionalStimulusLevel>30</AdditionalStimulusLevel>
+            <AdditionalMaskingLevel>40</AdditionalMaskingLevel>
+            <AdditionalMaskingPointStatus>NotMeasurable</AdditionalMaskingPointStatus>
+          </AdditionalMaskingPoint>
+        </TonePoints>
+      </ToneThresholdAudiogram>
+      <SpeechDiscriminationAudiogram>
+        <AudMeasurementConditions>
+          <StimulusSignalOutput>InsertPhoneRight</StimulusSignalOutput>
+          <MaskingSignalOutput>InsertPhoneLeft</MaskingSignalOutput>
+        </AudMeasurementConditions>
+        <SpeechDiscriminationPoints>
+          <StimulusLevel>50</StimulusLevel>
+          <MaskingLevel>60</MaskingLevel>
+          <ScorePercent>100</ScorePercent>
+          <SpeechPointStatus>AlwaysResponse</SpeechPointStatus>
+          <AdditionalMaskingPoint>
+            <AdditionalStimulusLevel>60</AdditionalStimulusLevel>
+            <AdditionalMaskingLevel>80</AdditionalMaskingLevel>
+            <AdditionalMaskingPointStatus>AlwaysResponse</AdditionalMaskingPointStatus>
+          </AdditionalMaskingPoint>
+        </SpeechDiscriminationPoints>
+      </SpeechDiscriminationAudiogram>
+    </HIMSAAudiometricStandard>`)
+    expect(data?.noahStandardVersion).toBe('502')
+    expect(data?.ears[0]?.tonePoints[0]?.additionalMaskingPoint).toEqual({
+      levelDb: 30,
+      maskingLevelDb: 40,
+      status: 'AlwaysResponse',
+    })
+    expect(data?.ears[0]?.tonePoints[1]?.additionalMaskingPoint).toEqual({
+      levelDb: 30,
+      maskingLevelDb: 40,
+      status: 'NotMeasurable',
+    })
+    expect(data?.speechDiscrimination?.[0]?.points[0]?.additionalMaskingPoint).toEqual({
+      stimulusLevelDb: 60,
+      maskingLevelDb: 80,
+      status: 'AlwaysResponse',
+    })
+  })
+
   it('keeps the measure when every tone point is a non-threshold', () => {
     const data = projectXml(`<HIMSAAudiometricStandard Version="500">
       <ToneThresholdAudiogram>

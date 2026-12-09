@@ -23,6 +23,8 @@ export default defineConfig({
         'src/components/audiogram/audiogram-comfort-series.ts',
         'src/components/audiogram/audiogram-comfort-layer.tsx',
         'src/components/audiogram/audiogram-speech-table.tsx',
+        'src/components/audiogram/audiogram-masking-table.tsx',
+        'src/components/audiogram/audiogram-status-markers.ts',
         'src/components/audiogram/audiogram-retained-measures.ts',
         'src/components/audiogram/audg-parse-tolerate.ts',
         'src/components/arrowSpeechIndex/asi-count-the-dots.ts',

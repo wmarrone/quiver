@@ -24,6 +24,24 @@ describe('AudiogramNearestTooltip', () => {
     expect(container.textContent).toContain('No response')
   })
 
+  it('shows Always response and masking level in dB HL when present', () => {
+    const { container } = render(
+      <AudiogramNearestTooltip
+        hit={{
+          ...baseHit,
+          levelDb: 30,
+          status: 'AlwaysResponse',
+          masked: true,
+          maskingLevelDb: 40,
+        }}
+        style={{ left: 0, top: 0 }}
+      />,
+    )
+    expect(container.textContent).toContain('1000 Hz · 30 dB HL')
+    expect(container.textContent).toContain('Status: Always response')
+    expect(container.textContent).toContain('Masked (40 dB HL)')
+  })
+
   it('shows a non-response status word and a masked flag', () => {
     const { container } = render(
       <AudiogramNearestTooltip

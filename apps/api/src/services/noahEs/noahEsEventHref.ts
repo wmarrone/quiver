@@ -88,15 +88,15 @@ export function noahEsActionSessionFromHref(href: string): {
   }
 }
 
-/** Sets dataFmt=500 on the same host and path. An existing value is replaced. */
-export function noahEsActionFetchUrl(href: string): string | null {
+/** Sets dataFmt (default 500) on the same host and path. An existing value is replaced. */
+export function noahEsActionFetchUrl(href: string, dataFmt = 500): string | null {
   let url: URL
   try {
     url = new URL(href)
   } catch {
     return null
   }
-  url.searchParams.set('dataFmt', '500')
+  url.searchParams.set('dataFmt', String(dataFmt))
   return url.toString()
 }
 

@@ -6,8 +6,20 @@ export const NOAH_ES_PATIENT_SORT_COLUMN = 'Patient.LegacyPatientId'
 
 export const NOAH_ES_HARVEST_PAGE_SIZE = 100
 
-/** Public data as HIMSA XML (format 500) inside legacyData. */
+/** Public data as HIMSA XML (format 500) inside legacyData for non-audiogram actions. */
 export const NOAH_ES_ACTION_DATA_FMT = 500
+
+/** Native Format 502 XML for audiograms (preserves AdditionalMaskingPoint and SpeechPointStatus). */
+export const NOAH_ES_AUDIOGRAM_DATA_FMT = 502
+
+/** HIMSA Noah DataTypeCode for Audiogram actions. */
+export const NOAH_ES_AUDIOGRAM_DATA_TYPE_CODE = 1
+
+export function noahEsActionDataFmt(dataTypeCode?: number | null): number {
+  return dataTypeCode === NOAH_ES_AUDIOGRAM_DATA_TYPE_CODE
+    ? NOAH_ES_AUDIOGRAM_DATA_FMT
+    : NOAH_ES_ACTION_DATA_FMT
+}
 
 const MAX_ATTEMPTS = 3
 
@@ -103,9 +115,10 @@ export function noahEsActionUrl(
   patientId: string,
   sessionId: string,
   actionId: string,
+  dataFmt: number = NOAH_ES_ACTION_DATA_FMT,
 ): string {
   const base = apiBaseUrl.replace(/\/$/, '')
-  return `${base}/${tenantId}/api/Patients/${patientId}/${sessionId}/action/${actionId}?dataFmt=${NOAH_ES_ACTION_DATA_FMT}`
+  return `${base}/${tenantId}/api/Patients/${patientId}/${sessionId}/action/${actionId}?dataFmt=${dataFmt}`
 }
 
 /** A JSON array, or an object whose `items` array is the page. */

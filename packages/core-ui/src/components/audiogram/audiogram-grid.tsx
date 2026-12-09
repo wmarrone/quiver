@@ -1,6 +1,6 @@
 'use client'
 
-import { ReferenceLine } from 'recharts'
+import { DefaultZIndexes, ReferenceLine } from 'recharts'
 
 import {
   AUDIOGRAM_DB_HL_TICKS,
@@ -39,6 +39,7 @@ export function AudiogramGrid({
           y={db}
           xAxisId={FREQ_AXIS_ID}
           yAxisId={DB_AXIS_ID}
+          zIndex={DefaultZIndexes.grid}
           stroke={db === 0 ? ZERO_DB_STROKE : GRID_STROKE}
           strokeOpacity={db === 0 ? ZERO_DB_OPACITY : GRID_OPACITY}
           strokeWidth={db === 0 ? 1.5 : 1}
@@ -53,6 +54,7 @@ export function AudiogramGrid({
             x={hz}
             xAxisId={FREQ_AXIS_ID}
             yAxisId={DB_AXIS_ID}
+            zIndex={DefaultZIndexes.grid}
             stroke={GRID_STROKE}
             strokeOpacity={GRID_OPACITY}
             strokeWidth={1}
