@@ -1,5 +1,6 @@
 import { EmptyState } from '@/components/common/EmptyState'
 import { QueryError } from '@/components/common/QueryError'
+import { CalibrationDueCell } from '@/components/operational/CalibrationDueCell'
 import { DeactivateEquipmentDialog } from '@/components/operational/DeactivateEquipmentDialog'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
 import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
@@ -10,6 +11,7 @@ import {
   type OpsListContext,
 } from '@/components/operational/opsListContext'
 import { OPS_LENS_ALL, OpsOuTagFilters } from '@/components/operational/OpsOuTagFilters'
+import { sortBlanksLast } from '@/components/operational/sortBlanksLast'
 import { useActiveOrgName } from '@/hooks/useActiveOrgName'
 import { useEquipmentList } from '@/hooks/useEquipment'
 import { useLocationsList } from '@/hooks/useLocations'
@@ -38,6 +40,7 @@ import {
 } from '@quiver/core-ui/components/ui/select'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { Switch } from '@quiver/core-ui/components/ui/switch'
+import { TooltipProvider } from '@quiver/core-ui/components/ui/tooltip'
 import { Wrench } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -76,6 +79,7 @@ export function EquipmentManagementView({
   const orgName = useActiveOrgName()
   const lockedCategory = category != null
   const hideChrome = embedded === true || context != null
+  const showCalibrationDue = category === 'audiology' && !hideChrome
   const hideOwner =
     context?.practiceSlug != null ||
     context?.locationSlug != null ||
@@ -170,6 +174,22 @@ export function EquipmentManagementView({
       meta: { label: 'Type' },
     })
 
+    if (showCalibrationDue) {
+      cols.push({
+        id: 'calibrationDue',
+        accessorFn: (e) => e.calibrationDueDate,
+        sortingFn: sortBlanksLast,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Calibration due" />,
+        cell: ({ row }) => (
+          <CalibrationDueCell
+            calibrationDueDate={row.original.calibrationDueDate}
+            deactivatedAt={row.original.deactivatedAt}
+          />
+        ),
+        meta: { label: 'Calibration due' },
+      })
+    }
+
     if (!hideOwner) {
       cols.push({
         id: 'owner',
@@ -260,7 +280,7 @@ export function EquipmentManagementView({
     )
 
     return cols
-  }, [lockedCategory, hideOwner])
+  }, [lockedCategory, showCalibrationDue, hideOwner])
 
   const pageTitle = lockedCategory
     ? category === 'audiology'
@@ -359,29 +379,35 @@ export function EquipmentManagementView({
         </div>
       ) : null}
 
-      <DataTable
-        data={rows}
-        columns={columns}
-        getRowId={(r) => String(r.id)}
-        accessibleName={pageTitle}
-        toolbar={toolbar}
-        toolbarEnd={toolbarEnd}
-        isLoading={listQuery.isLoading}
-        searchPlaceholder="Search equipment…"
-        initialSorting={[{ id: 'item', desc: false }]}
-        emptyState={
-          <EmptyState
-            title={showDeactivated || categoryFilter !== ALL ? 'No equipment match' : 'No equipment yet'}
-            description={
-              showDeactivated || categoryFilter !== ALL
-                ? 'Try changing filters or add equipment.'
-                : emptyDescription
-            }
-            icon={Wrench}
-            noFilterMatches={showDeactivated || categoryFilter !== ALL}
-          />
-        }
-      />
+      <TooltipProvider>
+        <DataTable
+          data={rows}
+          columns={columns}
+          getRowId={(r) => String(r.id)}
+          accessibleName={pageTitle}
+          toolbar={toolbar}
+          toolbarEnd={toolbarEnd}
+          isLoading={listQuery.isLoading}
+          searchPlaceholder="Search equipment…"
+          initialSorting={[{ id: 'item', desc: false }]}
+          emptyState={
+            <EmptyState
+              title={
+                showDeactivated || categoryFilter !== ALL
+                  ? 'No equipment match'
+                  : 'No equipment yet'
+              }
+              description={
+                showDeactivated || categoryFilter !== ALL
+                  ? 'Try changing filters or add equipment.'
+                  : emptyDescription
+              }
+              icon={Wrench}
+              noFilterMatches={showDeactivated || categoryFilter !== ALL}
+            />
+          }
+        />
+      </TooltipProvider>
 
       <EquipmentForm
         open={formOpen}

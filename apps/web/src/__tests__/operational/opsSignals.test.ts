@@ -1,3 +1,4 @@
+import { classifyCalibrationStatus } from '@/components/operational/calibrationStatus'
 import {
   annualizedAmountCents,
   buildOpsSignals,
@@ -402,6 +403,41 @@ describe('buildOpsSignals', () => {
     expect(signals.equipmentReadiness.calibrationOverdue).toBe(1)
     expect(signals.equipmentReadiness.warranty90).toBe(1)
     expect(signals.attention.some((a) => a.kind === 'calibration')).toBe(true)
+  })
+
+  it('uses classifyCalibrationStatus boundaries (-1, 0, 1, 30, 31, null, deactivated) for KPI counts while keeping attention severityForDays', () => {
+    const items = [
+      equipment({ id: 1, slug: 'cal-m1', calibrationDueDate: '2026-06-14' }),
+      equipment({ id: 2, slug: 'cal-0', calibrationDueDate: '2026-06-15' }),
+      equipment({ id: 3, slug: 'cal-1', calibrationDueDate: '2026-06-16' }),
+      equipment({ id: 4, slug: 'cal-30', calibrationDueDate: '2026-07-15' }),
+      equipment({ id: 5, slug: 'cal-31', calibrationDueDate: '2026-07-16' }),
+      equipment({ id: 6, slug: 'cal-null', calibrationDueDate: null }),
+      equipment({
+        id: 7,
+        slug: 'cal-deact',
+        calibrationDueDate: '2026-06-14',
+        deactivatedAt: '2026-06-01T00:00:00.000Z',
+      }),
+    ]
+    const signals = buildOpsSignals(
+      { locations: [], contracts: [], licenses: [], equipment: items },
+      {},
+      NOW,
+    )
+
+    const statuses = items.map((row) => classifyCalibrationStatus(row, NOW))
+    expect(signals.equipmentReadiness.calibrationOverdue).toBe(1)
+    expect(signals.equipmentReadiness.calibrationDue30).toBe(3)
+    expect(signals.equipmentReadiness.calibrationOverdue).toBe(
+      statuses.filter((s) => s.kind === 'overdue').length,
+    )
+    expect(signals.equipmentReadiness.calibrationDue30).toBe(
+      statuses.filter((s) => s.kind === 'due_soon').length,
+    )
+    expect(signals.attention.find((a) => a.id === 'calibration:cal-1')?.severity).toBe('critical')
+    expect(signals.attention.find((a) => a.id === 'calibration:cal-30')?.severity).toBe('warning')
+    expect(signals.attention.find((a) => a.id === 'calibration:cal-31')?.severity).toBe('info')
   })
 
   it('scopes contracts and equipment by location context', () => {
