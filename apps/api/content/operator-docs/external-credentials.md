@@ -50,7 +50,7 @@ Polymorphic `host_type` / `host_id` (same idea as operational documents), plus *
 
 ## Directory registry
 
-Operational → **Directory** → **External credentials** (`/operational/facilities/external-credentials`) lists every credential in the caller’s visible org scope (ops ∪ master-data), with sortable columns (label, username, host, last rotation), and the same manage actions as host panels.
+Operational → **Directory** → **External credentials** (`/operational/facilities/external-credentials`) lists every credential in the caller’s visible org scope — ops ∪ master-data for `vendor` rows, and the readable operations scope only for non-vendor rows (`org`, `location`, `equipment`, `vendor_contract`, `ops_license`) — with sortable columns (label, username, host, last rotation), and the same manage actions as host panels.
 
 **Create** still happens on a host panel (vendor, location, equipment, contract, license, or practice profile) — same pattern as the Documents registry under Agreements.
 

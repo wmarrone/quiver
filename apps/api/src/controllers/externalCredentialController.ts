@@ -47,8 +47,11 @@ import { hostVisibleInNonclinicalScope } from '../services/authz/nonclinicalHost
 import {
   assertVendorOwnerWriteGate,
   createCredentialRowAccessEvaluator,
+  evaluateCredentialRow,
+  findVisibleCredentials,
   maskCredentialPreview,
   resolveVisibleOrgScope,
+  visibleCredentialWhere,
   type CredentialRowAccess,
 } from '../services/externalCredentials/externalCredentialAccess'
 import {
@@ -370,16 +373,14 @@ async function findCredentialInScope(
   slug: string,
   principal: Principal,
 ): Promise<ExternalCredential | null> {
-  const { opsOrgIds, visibleOrgIds: orgIds } = await resolveVisibleOrgScope(dataSource, principal)
-  if (orgIds.length === 0) return null
-  const row = await dataSource.getRepository(ExternalCredential).findOne({
-    where: { slug, orgId: In(orgIds) },
-  })
+  const scope = await resolveVisibleOrgScope(dataSource, principal)
+  const where = visibleCredentialWhere(scope, { slug })
+  if (where.length === 0) return null
+  const row = await dataSource.getRepository(ExternalCredential).findOne({ where })
   if (row == null) return null
 
   const ht = hostTypeKey(row.hostType)
   if (ht === 'vendor') return row
-  if (!opsOrgIds.has(row.orgId)) return null
 
   const assigned = await resolveAssignedPractices(dataSource, principal, hostFeatureKey(ht))
   if (assigned.kind === 'unrestricted') return row
@@ -538,9 +539,7 @@ async function listByHost(
   })
   const evaluator = createCredentialRowAccessEvaluator(dataSource, p)
   const out = await Promise.all(
-    rows.map(async (r) =>
-      toResponse(r, host, await evaluator.evaluateRow(hostType, r.orgId, r.deactivatedAt != null)),
-    ),
+    rows.map(async (r) => toResponse(r, host, await evaluator.evaluateRow(r))),
   )
   res.json(out)
 }
@@ -562,18 +561,14 @@ async function listOrgWide(
     hostTypeFilterCode = hostTypeDef.code
   }
 
-  const { opsOrgIds, visibleOrgIds } = await resolveVisibleOrgScope(dataSource, p)
-  const rows = await dataSource.getRepository(ExternalCredential).find({
-    where: {
-      orgId: In(visibleOrgIds),
-      ...(hostTypeFilterCode != null ? { hostType: hostTypeFilterCode } : {}),
-      ...(includeDeactivated ? {} : { deactivatedAt: IsNull() }),
-    },
-    order: { label: 'ASC', id: 'ASC' },
+  const scope = await resolveVisibleOrgScope(dataSource, p)
+  const rows = await findVisibleCredentials(dataSource, scope, {
+    hostTypeCode: hostTypeFilterCode,
+    includeDeactivated,
   })
 
   const resolver = new FeatureAccessResolver(dataSource, p)
-  const evaluator = createCredentialRowAccessEvaluator(dataSource, p, opsOrgIds)
+  const evaluator = createCredentialRowAccessEvaluator(dataSource, p, scope.opsOrgIds)
   const assignedCache = new Map<FeatureKey, AssignedPracticeScope>()
   const getAssigned = async (key: FeatureKey): Promise<AssignedPracticeScope> => {
     const hit = assignedCache.get(key)
@@ -589,7 +584,6 @@ async function listOrgWide(
     const fk = hostFeatureKey(ht)
     if (!(await resolver.isFeatureEnabled(fk))) continue
     if (ht !== 'vendor') {
-      if (!opsOrgIds.has(row.orgId)) continue
       const assigned = await getAssigned(fk)
       if (!credentialOrgAllowedForAssignedScope(p, row.orgId, assigned)) continue
     }
@@ -598,8 +592,7 @@ async function listOrgWide(
     }
     const host = await resolveHostById(dataSource, ht, row.hostId, row.orgId)
     if (host == null) continue
-    const access = await evaluator.evaluateRow(ht, row.orgId, row.deactivatedAt != null)
-    out.push(toResponse(row, host, access))
+    out.push(toResponse(row, host, await evaluator.evaluateRow(row)))
   }
   res.json(out)
 }
@@ -760,11 +753,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
           p,
         )
       }
-      const access = await createCredentialRowAccessEvaluator(dataSource, p).evaluateRow(
-        hostType,
-        saved.orgId,
-        saved.deactivatedAt != null,
-      )
+      const access = await evaluateCredentialRow(dataSource, p, saved)
       res.status(201).json(toResponse(saved, host, access))
     },
 
@@ -841,11 +830,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
           p,
         )
       }
-      const access = await createCredentialRowAccessEvaluator(dataSource, p).evaluateRow(
-        ht,
-        saved.orgId,
-        saved.deactivatedAt != null,
-      )
+      const access = await evaluateCredentialRow(dataSource, p, saved)
       res.json(toResponse(saved, host, access))
     },
 
@@ -924,11 +909,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
           p,
         )
       }
-      const access = await createCredentialRowAccessEvaluator(dataSource, p).evaluateRow(
-        ht,
-        saved.orgId,
-        saved.deactivatedAt != null,
-      )
+      const access = await evaluateCredentialRow(dataSource, p, saved)
       res.json(toResponse(saved, host, access))
     },
 
@@ -953,11 +934,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         return
       }
 
-      const access = await createCredentialRowAccessEvaluator(dataSource, p).evaluateRow(
-        ht,
-        row.orgId,
-        row.deactivatedAt != null,
-      )
+      const access = await evaluateCredentialRow(dataSource, p, row)
       const rotations = await dataSource.getRepository(ExternalCredentialRotation).find({
         where: { externalCredentialId: row.id },
         order: { rotatedAt: 'DESC', id: 'DESC' },

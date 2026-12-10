@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import request from 'supertest'
 import { AppDataSource } from '../../db/data-source'
 import { AuditLog } from '../../entities/AuditLog'
-import type { ExternalCredential } from '../../entities/ExternalCredential'
+import { ExternalCredential } from '../../entities/ExternalCredential'
 import type { Location } from '../../entities/Location'
 import type { Org } from '../../entities/Org'
 import type { User } from '../../entities/User'
@@ -717,7 +717,8 @@ describeOrSkip('QVR-203 external credential reveal (set QUIVER_INTEGRATION_DB=1)
     expect(readReveal.body).toMatchObject({ type: '/problems/cross-org-denied', status: 403 })
     expect(await auditRowsForCredential(memberLocCred.id, since)).toHaveLength(0)
 
-    // Backward hop to parent-owned location is out of ops scope -> 404 (not leaked via master-data scope).
+    // Backward hop to parent-owned location is out of ops scope -> left out of Directory and 404 across all actions (BH203C-1, BH203C-2).
+    crypto.reset()
     const mOrgWide = await request(memberApp).get('/api/external-credentials').expect(200)
     expect(
       (mOrgWide.body as Array<{ slug: string }>).find((r) => r.slug === parentLocCred.slug),
@@ -728,6 +729,22 @@ describeOrSkip('QVR-203 external credential reveal (set QUIVER_INTEGRATION_DB=1)
     await request(memberApp)
       .post(`/api/external-credentials/${parentLocCred.slug}/reveal`)
       .expect(404)
+    await request(memberApp)
+      .patch(`/api/external-credentials/${parentLocCred.slug}`)
+      .send({ label: 'Tampered Parent Location' })
+      .expect(404)
+    await request(memberApp)
+      .put(`/api/external-credentials/${parentLocCred.slug}/secret`)
+      .send({ password: 'TamperedPassword99!' })
+      .expect(404)
+    await request(memberApp).delete(`/api/external-credentials/${parentLocCred.slug}`).expect(404)
+    expect(crypto.encrypt).not.toHaveBeenCalled()
+    expect(crypto.decrypt).not.toHaveBeenCalled()
+    const unchanged = await AppDataSource.getRepository(ExternalCredential).findOneByOrFail({
+      id: parentLocCred.id,
+    })
+    expect(unchanged.label).toBe('Parent HQ Portal')
+    expect(unchanged.deactivatedAt).toBeNull()
   })
 
   it('QVR-203-AC11: host list, org-wide list, and rotations mask upward vendor previews only and match reveal gate', async () => {

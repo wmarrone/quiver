@@ -1,7 +1,8 @@
 import type { Response } from 'express'
-import type { DataSource } from 'typeorm'
+import type { DataSource, FindOperator } from 'typeorm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
+import { EXTERNAL_CREDENTIAL_HOST_TYPE_BY_KEY, PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
+import type { ExternalCredential } from '../../../entities/ExternalCredential'
 import { problemResult } from '../../../middleware/problemJson'
 import type { Principal } from '../../../types/principal'
 import { testPrincipal } from '../../../__tests__/testPrincipal'
@@ -36,14 +37,25 @@ import {
   assertVendorOwnerWriteGate,
   checkVendorOwnerWriteGate,
   createCredentialRowAccessEvaluator,
+  evaluateCredentialRow,
   evaluateVendorRevealGate,
+  findVisibleCredentials,
   isVendorCredentialOwner,
   maskCredentialPreview,
   resolveVendorRevealScopeOrgIds,
   resolveVisibleOrgScope,
+  visibleCredentialWhere,
 } from '../externalCredentialAccess'
 
+const VENDOR_CODE = EXTERNAL_CREDENTIAL_HOST_TYPE_BY_KEY.get('vendor')!.code
+const LOCATION_CODE = EXTERNAL_CREDENTIAL_HOST_TYPE_BY_KEY.get('location')!.code
+const EQUIPMENT_CODE = EXTERNAL_CREDENTIAL_HOST_TYPE_BY_KEY.get('equipment')!.code
+
 const fakeDs = {} as DataSource
+
+function rowOf(hostType: number, orgId: number, deactivated = false) {
+  return { hostType, orgId, deactivatedAt: deactivated ? new Date('2026-01-01T00:00:00Z') : null }
+}
 
 function mockRes() {
   const res = {
@@ -144,6 +156,68 @@ describe('externalCredentialAccess', () => {
       expect(result.visibleOrgIds).toEqual([10, 20, 30])
     })
 
+    it('visibleCredentialWhere scopes vendors to visibleOrgIds and non-vendors strictly to opsOrgIds', () => {
+      const scope = { opsOrgIds: new Set([10, 20]), visibleOrgIds: [10, 20, 30] }
+
+      const all = visibleCredentialWhere(scope)
+      expect(all).toHaveLength(2)
+      expect(all[0]).toMatchObject({ hostType: VENDOR_CODE })
+      expect((all[0].orgId as FindOperator<number>).value).toEqual([10, 20, 30])
+      expect((all[1].hostType as FindOperator<number>).type).toBe('not')
+      expect((all[1].hostType as FindOperator<number>).value).toBe(VENDOR_CODE)
+      expect((all[1].orgId as FindOperator<number>).value).toEqual([10, 20])
+
+      const vendorOnly = visibleCredentialWhere(scope, { slug: 's1' }, VENDOR_CODE)
+      expect(vendorOnly).toHaveLength(1)
+      expect(vendorOnly[0]).toMatchObject({ slug: 's1', hostType: VENDOR_CODE })
+      expect((vendorOnly[0].orgId as FindOperator<number>).value).toEqual([10, 20, 30])
+
+      const locOnly = visibleCredentialWhere(scope, { slug: 's1' }, LOCATION_CODE)
+      expect(locOnly).toHaveLength(1)
+      expect(locOnly[0]).toMatchObject({ slug: 's1', hostType: LOCATION_CODE })
+      expect((locOnly[0].orgId as FindOperator<number>).value).toEqual([10, 20])
+
+      const emptyOps = { opsOrgIds: new Set<number>(), visibleOrgIds: [30] }
+      expect(visibleCredentialWhere(emptyOps, {}, LOCATION_CODE)).toEqual([])
+      expect(visibleCredentialWhere(emptyOps)).toHaveLength(1)
+      expect(visibleCredentialWhere({ opsOrgIds: new Set(), visibleOrgIds: [] })).toEqual([])
+    })
+
+    it('findVisibleCredentials returns [] on empty scope and queries repository with scope clauses', async () => {
+      const findMock = vi.fn().mockResolvedValue([{ id: 1 } as ExternalCredential])
+      const ds = { getRepository: () => ({ find: findMock }) } as unknown as DataSource
+
+      const empty = await findVisibleCredentials(
+        ds,
+        { opsOrgIds: new Set(), visibleOrgIds: [] },
+        {},
+      )
+      expect(empty).toEqual([])
+      expect(findMock).not.toHaveBeenCalled()
+
+      const active = await findVisibleCredentials(
+        ds,
+        { opsOrgIds: new Set([10]), visibleOrgIds: [10, 30] },
+        { includeDeactivated: false },
+      )
+      expect(active).toHaveLength(1)
+      expect(findMock).toHaveBeenCalledTimes(1)
+      const activeWhere = findMock.mock.calls[0][0].where
+      expect(activeWhere).toHaveLength(2)
+      expect((activeWhere[0].deactivatedAt as FindOperator<unknown>).type).toBe('isNull')
+
+      const withDeactivated = await findVisibleCredentials(
+        ds,
+        { opsOrgIds: new Set([10]), visibleOrgIds: [10, 30] },
+        { hostTypeCode: LOCATION_CODE, includeDeactivated: true },
+      )
+      expect(withDeactivated).toHaveLength(1)
+      const locWhere = findMock.mock.calls[1][0].where
+      expect(locWhere).toHaveLength(1)
+      expect(locWhere[0]).not.toHaveProperty('deactivatedAt')
+      expect((locWhere[0].orgId as FindOperator<number>).value).toEqual([10])
+    })
+
     it('evaluates self, downward, and upward vendor reveal decisions', () => {
       const p = makePrincipal({ effectiveOrgId: 10 })
       const scope = new Set([10, 20])
@@ -182,15 +256,15 @@ describe('externalCredentialAccess', () => {
       const p = makePrincipal({ effectiveOrgId: 10 })
       const ev = createCredentialRowAccessEvaluator(fakeDs, p)
 
-      const owned = await ev.evaluateRow('vendor', 10, false)
+      const owned = await ev.evaluateRow(rowOf(VENDOR_CODE, 10))
       expect(owned).toEqual({ canReveal: true, canWrite: true, maskPreview: false })
       expect(readableOpsMock).not.toHaveBeenCalled()
 
-      const down = await ev.evaluateRow('vendor', 20, false)
+      const down = await ev.evaluateRow(rowOf(VENDOR_CODE, 20))
       expect(down).toEqual({ canReveal: true, canWrite: false, maskPreview: false })
       expect(readableOpsMock).toHaveBeenCalledTimes(1)
 
-      const up = await ev.evaluateRow('vendor', 30, false)
+      const up = await ev.evaluateRow(rowOf(VENDOR_CODE, 30))
       expect(up).toEqual({ canReveal: false, canWrite: false, maskPreview: true })
       // Memoized across calls in the same evaluator.
       expect(readableOpsMock).toHaveBeenCalledTimes(1)
@@ -199,7 +273,7 @@ describe('externalCredentialAccess', () => {
     it('reuses a precomputed revealScope without querying readableOpsScope', async () => {
       const p = makePrincipal({ effectiveOrgId: 10 })
       const ev = createCredentialRowAccessEvaluator(fakeDs, p, new Set([10, 20]))
-      expect(await ev.evaluateRow('vendor', 20, false)).toEqual({
+      expect(await ev.evaluateRow(rowOf(VENDOR_CODE, 20))).toEqual({
         canReveal: true,
         canWrite: false,
         maskPreview: false,
@@ -207,21 +281,30 @@ describe('externalCredentialAccess', () => {
       expect(readableOpsMock).not.toHaveBeenCalled()
     })
 
+    it('evaluateCredentialRow delegates to the same evaluator for single-row handlers', async () => {
+      const p = makePrincipal({ effectiveOrgId: 10 })
+      expect(await evaluateCredentialRow(fakeDs, p, rowOf(VENDOR_CODE, 10))).toEqual({
+        canReveal: true,
+        canWrite: true,
+        maskPreview: false,
+      })
+    })
+
     it('sets canReveal and canWrite false on deactivated rows while keeping upward preview masked', async () => {
       const p = makePrincipal({ effectiveOrgId: 10 })
       const ev = createCredentialRowAccessEvaluator(fakeDs, p, new Set([10, 20]))
 
-      expect(await ev.evaluateRow('vendor', 10, true)).toEqual({
+      expect(await ev.evaluateRow(rowOf(VENDOR_CODE, 10, true))).toEqual({
         canReveal: false,
         canWrite: false,
         maskPreview: false,
       })
-      expect(await ev.evaluateRow('vendor', 30, true)).toEqual({
+      expect(await ev.evaluateRow(rowOf(VENDOR_CODE, 30, true))).toEqual({
         canReveal: false,
         canWrite: false,
         maskPreview: true,
       })
-      expect(await ev.evaluateRow('location', 10, true)).toEqual({
+      expect(await ev.evaluateRow(rowOf(LOCATION_CODE, 10, true))).toEqual({
         canReveal: false,
         canWrite: false,
         maskPreview: false,
@@ -235,7 +318,7 @@ describe('externalCredentialAccess', () => {
       const p = makePrincipal({ orgId: 1, effectiveOrgId: 10, isCrossOrg: true })
       const ev = createCredentialRowAccessEvaluator(fakeDs, p, new Set([10, 20]))
 
-      expect(await ev.evaluateRow('vendor', 10, false)).toEqual({
+      expect(await ev.evaluateRow(rowOf(VENDOR_CODE, 10))).toEqual({
         canReveal: false,
         canWrite: false,
         maskPreview: false,
@@ -252,7 +335,7 @@ describe('externalCredentialAccess', () => {
       })
       const ev = createCredentialRowAccessEvaluator(fakeDs, p, new Set([10]))
 
-      expect(await ev.evaluateRow('vendor', 10, false)).toEqual({
+      expect(await ev.evaluateRow(rowOf(VENDOR_CODE, 10))).toEqual({
         canReveal: false,
         canWrite: false,
         maskPreview: false,
@@ -269,22 +352,22 @@ describe('externalCredentialAccess', () => {
       const p = makePrincipal({ effectiveOrgId: 10 })
       const ev = createCredentialRowAccessEvaluator(fakeDs, p)
 
-      expect(await ev.evaluateRow('location', 10, false)).toEqual({
+      expect(await ev.evaluateRow(rowOf(LOCATION_CODE, 10))).toEqual({
         canReveal: true,
         canWrite: true,
         maskPreview: false,
       })
-      expect(await ev.evaluateRow('location', 20, false)).toEqual({
+      expect(await ev.evaluateRow(rowOf(LOCATION_CODE, 20))).toEqual({
         canReveal: true,
         canWrite: true,
         maskPreview: false,
       })
-      expect(await ev.evaluateRow('equipment', 20, false)).toEqual({
+      expect(await ev.evaluateRow(rowOf(EQUIPMENT_CODE, 20))).toEqual({
         canReveal: true,
         canWrite: true,
         maskPreview: false,
       })
-      expect(await ev.evaluateRow('location', 30, false)).toEqual({
+      expect(await ev.evaluateRow(rowOf(LOCATION_CODE, 30))).toEqual({
         canReveal: false,
         canWrite: false,
         maskPreview: false,

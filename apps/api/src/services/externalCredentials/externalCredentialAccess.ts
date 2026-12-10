@@ -1,7 +1,11 @@
 import type { Response } from 'express'
-import type { DataSource } from 'typeorm'
-import type { ExternalCredentialHostTypeKey } from '@quiver/types'
+import { In, IsNull, Not, type DataSource, type FindOptionsWhere } from 'typeorm'
+import {
+  EXTERNAL_CREDENTIAL_HOST_TYPE_BY_KEY,
+  type ExternalCredentialHostTypeKey,
+} from '@quiver/types'
 import type { ExternalCredentialRevealDirection } from '../../audit/externalCredentialAuditActions'
+import { ExternalCredential } from '../../entities/ExternalCredential'
 import {
   PROBLEM_TYPES,
   problemResult,
@@ -30,12 +34,10 @@ export type CredentialRowAccess = {
   maskPreview: boolean
 }
 
+export type CredentialRowLike = Pick<ExternalCredential, 'hostType' | 'orgId' | 'deactivatedAt'>
+
 export type CredentialRowAccessEvaluator = {
-  evaluateRow: (
-    hostType: ExternalCredentialHostTypeKey,
-    owningOrgId: number,
-    deactivated: boolean,
-  ) => Promise<CredentialRowAccess>
+  evaluateRow: (row: CredentialRowLike) => Promise<CredentialRowAccess>
 }
 
 export type VisibleExternalCredentialScope = {
@@ -47,6 +49,7 @@ const REVEAL_FORBIDDEN_DETAIL =
   'Only the owning organization or an organization above it can reveal this credential.'
 
 const EMPTY_SCOPE: ReadonlySet<number> = new Set<number>()
+const VENDOR_HOST_TYPE_CODE = EXTERNAL_CREDENTIAL_HOST_TYPE_BY_KEY.get('vendor')!.code
 
 /**
  * Gate 1 (owner write gate): vendor create, update, rotate, and deactivate stay
@@ -117,6 +120,52 @@ export async function resolveVisibleOrgScope(
     opsOrgIds,
     visibleOrgIds: [...new Set([...opsOrgIds, ...master])],
   }
+}
+
+/**
+ * TypeORM `WHERE` clauses enforcing that `vendor` credentials read across
+ * `ops ∪ master-data` (`visibleOrgIds`) while non-vendor credentials read
+ * strictly from the caller's readable operations scope (`opsOrgIds`).
+ */
+export function visibleCredentialWhere(
+  scope: VisibleExternalCredentialScope,
+  base: FindOptionsWhere<ExternalCredential> = {},
+  hostTypeCode: number | null = null,
+): FindOptionsWhere<ExternalCredential>[] {
+  if (hostTypeCode != null) {
+    const orgIds =
+      hostTypeCode === VENDOR_HOST_TYPE_CODE ? scope.visibleOrgIds : [...scope.opsOrgIds]
+    return orgIds.length === 0 ? [] : [{ ...base, hostType: hostTypeCode, orgId: In(orgIds) }]
+  }
+  const clauses: FindOptionsWhere<ExternalCredential>[] = []
+  if (scope.visibleOrgIds.length > 0) {
+    clauses.push({ ...base, hostType: VENDOR_HOST_TYPE_CODE, orgId: In(scope.visibleOrgIds) })
+  }
+  if (scope.opsOrgIds.size > 0) {
+    clauses.push({ ...base, hostType: Not(VENDOR_HOST_TYPE_CODE), orgId: In([...scope.opsOrgIds]) })
+  }
+  return clauses
+}
+
+/**
+ * Lists every external credential visible in `scope` (`ops ∪ master-data` for
+ * `vendor` rows, readable ops scope only for non-vendor rows).
+ */
+export async function findVisibleCredentials(
+  dataSource: DataSource,
+  scope: VisibleExternalCredentialScope,
+  opts: { hostTypeCode?: number | null; includeDeactivated?: boolean },
+): Promise<ExternalCredential[]> {
+  const where = visibleCredentialWhere(
+    scope,
+    opts.includeDeactivated ? {} : { deactivatedAt: IsNull() },
+    opts.hostTypeCode ?? null,
+  )
+  if (where.length === 0) return []
+  return dataSource.getRepository(ExternalCredential).find({
+    where,
+    order: { label: 'ASC', id: 'ASC' },
+  })
 }
 
 /**
@@ -229,21 +278,31 @@ export function createCredentialRowAccessEvaluator(
   }
 
   return {
-    evaluateRow: (hostType, owningOrgId, deactivated) =>
-      hostType === 'vendor'
+    evaluateRow: (row) => {
+      const deactivated = row.deactivatedAt != null
+      return row.hostType === VENDOR_HOST_TYPE_CODE
         ? evaluateVendorRowAccess(
             principal,
-            owningOrgId,
+            row.orgId,
             deactivated,
             getRevealScope,
             getEffectiveWriteAllowed,
           )
         : evaluateNonVendorRowAccess(
             principal,
-            owningOrgId,
+            row.orgId,
             deactivated,
             getEffectiveWriteAllowed,
             getCrossOrgWriteAllowed,
-          ),
+          )
+    },
   }
+}
+
+export async function evaluateCredentialRow(
+  dataSource: DataSource,
+  principal: Principal,
+  row: CredentialRowLike,
+): Promise<CredentialRowAccess> {
+  return createCredentialRowAccessEvaluator(dataSource, principal).evaluateRow(row)
 }

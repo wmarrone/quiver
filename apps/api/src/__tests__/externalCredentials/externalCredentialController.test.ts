@@ -987,23 +987,41 @@ describe('externalCredentialController', () => {
     outside.orgId = 99
     outside.slug = 'outsideslug123456789012'
     const inside = locationCredential()
-    const idsOf = (orgId: unknown): number[] | null => {
-      if (orgId == null || typeof orgId !== 'object') return null
-      const record = orgId as { value?: unknown; _value?: unknown }
-      const value = record.value ?? record._value
-      return Array.isArray(value) ? (value as number[]) : null
+    const matchesClause = (
+      row: { orgId: number; hostType: number; slug: string },
+      clause: { orgId?: unknown; hostType?: unknown; slug?: unknown },
+    ): boolean => {
+      if (clause.slug != null && clause.slug !== row.slug) return false
+      if (clause.hostType != null) {
+        if (typeof clause.hostType === 'number') {
+          if (clause.hostType !== row.hostType) return false
+        } else if (typeof clause.hostType === 'object') {
+          const op = clause.hostType as { type?: string; _type?: string; value?: unknown }
+          const kind = op.type ?? op._type
+          if (kind === 'not' && op.value === row.hostType) return false
+        }
+      }
+      if (clause.orgId != null && typeof clause.orgId === 'object') {
+        const record = clause.orgId as { value?: unknown; _value?: unknown }
+        const ids = record.value ?? record._value
+        if (Array.isArray(ids) && !ids.includes(row.orgId)) return false
+      }
+      return true
     }
-    credRepo.findOne = vi.fn(async (opts: { where?: { orgId?: unknown } }) => {
-      const ids = idsOf(opts.where?.orgId)
-      if (ids == null || ids.includes(outside.orgId)) return outside
-      return null
-    })
-    credRepo.find = vi.fn(async (opts: { where?: { orgId?: unknown } }) => {
-      const ids = idsOf(opts.where?.orgId)
-      const rows = [inside, outside]
-      if (ids == null) return rows
-      return rows.filter((row) => ids.includes(row.orgId))
-    })
+    const matchesWhere = (
+      row: { orgId: number; hostType: number; slug: string },
+      where: unknown,
+    ): boolean => {
+      if (where == null) return true
+      const clauses = Array.isArray(where) ? where : [where]
+      return clauses.some((c) => matchesClause(row, c as Record<string, unknown>))
+    }
+    credRepo.findOne = vi.fn(async (opts: { where?: unknown }) =>
+      matchesWhere(outside, opts.where) ? outside : null,
+    )
+    credRepo.find = vi.fn(async (opts: { where?: unknown }) =>
+      [inside, outside].filter((row) => matchesWhere(row, opts.where)),
+    )
 
     const c = controller()
     const revealRes = mockRes()
@@ -1079,7 +1097,7 @@ describe('externalCredentialController', () => {
     const principal = operatorPrincipal()
     const c = controller()
     const evaluator = createCredentialRowAccessEvaluator(dataSource as never, principal)
-    const expected = await evaluator.evaluateRow('vendor', 5, false)
+    const expected = await evaluator.evaluateRow(activeCredential({ orgId: 5 }))
 
     const createRes = mockRes()
     await c.create(
@@ -1349,8 +1367,30 @@ describe('externalCredentialController', () => {
     vi.mocked(resolveReadableOpsScopeOrgIds).mockResolvedValue([7])
     vi.mocked(resolveMasterDataScopeOrgIds).mockResolvedValue([5, 7])
     const parentLocRow = locationCredential()
-    credRepo.find = vi.fn().mockResolvedValue([parentLocRow])
-    credRepo.findOne = vi.fn().mockResolvedValue(parentLocRow)
+    const matchesWhere = (row: { orgId: number; hostType: number }, where: unknown): boolean => {
+      const clauses = Array.isArray(where) ? where : [where]
+      return clauses.some((raw) => {
+        const c = raw as {
+          orgId?: { value?: number[] }
+          hostType?: number | { type?: string; value?: number }
+        }
+        const htOk =
+          typeof c.hostType === 'number'
+            ? c.hostType === row.hostType
+            : c.hostType?.type === 'not'
+              ? c.hostType.value !== row.hostType
+              : true
+        const orgIds = c.orgId?.value
+        const orgOk = Array.isArray(orgIds) ? orgIds.includes(row.orgId) : true
+        return htOk && orgOk
+      })
+    }
+    credRepo.find = vi.fn(async (opts: { where?: unknown }) =>
+      [parentLocRow].filter((row) => matchesWhere(row, opts.where)),
+    )
+    credRepo.findOne = vi.fn(async (opts: { where?: unknown }) =>
+      matchesWhere(parentLocRow, opts.where) ? parentLocRow : null,
+    )
 
     const c = controller()
     const principal = practiceReaderPrincipal()
