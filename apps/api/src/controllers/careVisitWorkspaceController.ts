@@ -65,6 +65,12 @@ function sendPatchOutcome(
     })
     return
   }
+  if (outcome.kind === 'forbidden') {
+    sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Forbidden', outcome.message, {
+      code: outcome.code,
+    })
+    return
+  }
   if (outcome.kind === 'version_conflict') {
     sendProblem(
       res,
@@ -107,6 +113,11 @@ export function createCareVisitWorkspaceController(
         orgId: p.effectiveOrgId,
         patientSlug: slugs.patientSlug,
         visitSlug: slugs.visitSlug,
+        actor: {
+          homeUserId: p.homeUserId,
+          homeRoleKeys: p.homeRoleKeys,
+          actingAsUserId: p.actingAsUserId,
+        },
       })
       if (outcome.kind === 'not_found') {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Patient or visit not found')
@@ -174,6 +185,7 @@ export function createCareVisitWorkspaceController(
           {
             orgId: p.effectiveOrgId,
             actorUserId: p.homeUserId,
+            actorRoleKeys: p.homeRoleKeys,
             actingAsUserId: p.actingAsUserId,
             patientSlug: slugs.patientSlug,
             visitSlug: slugs.visitSlug,

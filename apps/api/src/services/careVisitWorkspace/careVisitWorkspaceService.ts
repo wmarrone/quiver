@@ -1,10 +1,12 @@
 import {
+  CARE_VISIT_WORKSPACE_PATCH_SCHEMAS,
   CARE_VISIT_WORKSPACE_PRIOR_HOLD_WALK_LIMIT,
   CARE_VISIT_WORKSPACE_SECTION_KEYS,
   CARE_VISIT_WORKSPACE_SECTION_SCHEMAS,
   CARE_VISIT_WORKSPACE_STATUS_EXTRACTORS,
   deriveActivePriorReferralHold,
   deriveWorkspaceStepStatuses,
+  intakeReviewStoredSectionSchema,
   railModeForAppointmentTypeKey,
   type CareVisitWorkspacePriorEvaluationContext,
   type CareVisitWorkspaceResponse,
@@ -14,23 +16,32 @@ import {
   type CareVisitWorkspaceStatusExtractorMap,
   type PatchCareVisitWorkspaceResponse,
 } from '@quiver/types'
+import { collectIntakeReviewActorIds, hydrateIntakeReviewForWire } from './actorDisplayNames'
 import type {
   CareVisitWorkspaceRow,
   CareVisitWorkspaceStore,
   PriorEvaluationContextRow,
   UpsertBeforeCommitContext,
 } from './careVisitWorkspaceStore'
+import type {
+  CareVisitWorkspaceActor,
+  ReferralClearancePolicyMode,
+} from './referralClearancePolicy'
 import {
-  validateResultsOutcomeTransition,
-  type ResultsOutcomeTransitionCode,
-} from './resultsOutcomeTransition'
+  CARE_VISIT_WORKSPACE_TRANSITION_VALIDATORS,
+  type CareWorkspaceTransitionErrorCode,
+  type SectionTransitionValidatorMap,
+} from './sectionTransitionRegistry'
 
 export type CareVisitWorkspaceWarnFn = (message: string, details: Record<string, unknown>) => void
 export type CareVisitWorkspaceInfoFn = (message: string, details: Record<string, unknown>) => void
 
 export interface CareVisitWorkspaceServiceOptions {
   sectionSchemas?: CareVisitWorkspaceSectionSchemaMap
+  patchSchemas?: CareVisitWorkspaceSectionSchemaMap
   statusExtractors?: CareVisitWorkspaceStatusExtractorMap
+  transitionValidators?: SectionTransitionValidatorMap
+  clearancePolicyMode?: ReferralClearancePolicyMode
   warn?: CareVisitWorkspaceWarnFn
   info?: CareVisitWorkspaceInfoFn
   now?: () => Date
@@ -49,13 +60,18 @@ export type GetWorkspaceOutcome =
 export type PatchSectionBadRequestCode =
   | 'UNKNOWN_SECTION'
   | 'SECTION_NOT_SHIPPED'
-  | ResultsOutcomeTransitionCode
+  | CareWorkspaceTransitionErrorCode
 
 export type PatchSectionOutcome =
   | { kind: 'not_found' }
   | {
       kind: 'bad_request'
       code: PatchSectionBadRequestCode
+      message: string
+    }
+  | {
+      kind: 'forbidden'
+      code: CareWorkspaceTransitionErrorCode
       message: string
     }
   | {
@@ -73,12 +89,14 @@ export interface CareVisitWorkspaceService {
     orgId: number
     patientSlug: string
     visitSlug: string
+    actor?: CareVisitWorkspaceActor
   }): Promise<GetWorkspaceOutcome>
 
   patchSection(
     params: {
       orgId: number
       actorUserId: number
+      actorRoleKeys?: readonly string[]
       actingAsUserId: number | null
       patientSlug: string
       visitSlug: string
@@ -186,6 +204,22 @@ function parsePriorEvaluationContext(
   }
 }
 
+async function hydrateSectionDataForWire(
+  sectionKey: CareVisitWorkspaceSectionKey,
+  data: unknown,
+  store: CareVisitWorkspaceStore,
+): Promise<unknown> {
+  if (sectionKey !== 'intakeReview' || data == null) return data
+  const stored = intakeReviewStoredSectionSchema.safeParse(data)
+  if (!stored.success) return data
+  const actorIds = collectIntakeReviewActorIds(stored.data)
+  const names =
+    store.resolveActorDisplayNames != null
+      ? await store.resolveActorDisplayNames(actorIds)
+      : new Map<number, string>()
+  return hydrateIntakeReviewForWire(stored.data, names)
+}
+
 /**
  * Single writer and reader for `care_visit_workspace` (QVR-268).
  * Zero Suno/NOAH imports, zero outbound work enqueue.
@@ -195,7 +229,12 @@ export function createCareVisitWorkspaceService(
   options: CareVisitWorkspaceServiceOptions = {},
 ): CareVisitWorkspaceService {
   const sectionSchemas = options.sectionSchemas ?? CARE_VISIT_WORKSPACE_SECTION_SCHEMAS
+  const patchSchemas =
+    options.patchSchemas ??
+    (options.sectionSchemas != null ? options.sectionSchemas : CARE_VISIT_WORKSPACE_PATCH_SCHEMAS)
   const statusExtractors = options.statusExtractors ?? CARE_VISIT_WORKSPACE_STATUS_EXTRACTORS
+  const transitionValidators =
+    options.transitionValidators ?? CARE_VISIT_WORKSPACE_TRANSITION_VALIDATORS
   const warn = options.warn ?? defaultWarn
   const info = options.info ?? defaultInfo
   const nowFn = options.now ?? (() => new Date())
@@ -207,6 +246,12 @@ export function createCareVisitWorkspaceService(
 
       const row = await store.findWorkspace(orgId, visit.visitId)
       const sections = parseCurrentSections(row, sectionSchemas, warn)
+      if (sections.intakeReview.data != null && !sections.intakeReview.unreadable) {
+        sections.intakeReview = {
+          ...sections.intakeReview,
+          data: await hydrateSectionDataForWire('intakeReview', sections.intakeReview.data, store),
+        }
+      }
       const railMode = railModeForAppointmentTypeKey(visit.appointmentTypeKey)
 
       const priorEvalRow =
@@ -286,7 +331,7 @@ export function createCareVisitWorkspaceService(
         }
       }
       const sectionKey = params.sectionKey as CareVisitWorkspaceSectionKey
-      const schema = sectionSchemas[sectionKey]
+      const schema = patchSchemas[sectionKey]
       if (schema == null) {
         return {
           kind: 'bad_request',
@@ -303,6 +348,14 @@ export function createCareVisitWorkspaceService(
         }
       }
 
+      const now = nowFn()
+      const validator = transitionValidators[sectionKey]
+      const actor: CareVisitWorkspaceActor = {
+        homeUserId: params.actorUserId,
+        homeRoleKeys: params.actorRoleKeys ?? [],
+        actingAsUserId: params.actingAsUserId,
+      }
+
       const upserted = await store.upsertSectionAtomic(
         {
           orgId: params.orgId,
@@ -313,15 +366,18 @@ export function createCareVisitWorkspaceService(
           payload: parsed.data,
           actorUserId: params.actorUserId,
           actingAsUserId: params.actingAsUserId,
-          now: nowFn(),
-          ...(sectionKey === 'resultsOutcome'
+          now,
+          ...(validator != null
             ? {
                 validateTransition: (ctx) =>
-                  validateResultsOutcomeTransition({
-                    previousRaw: ctx.previousRaw,
+                  validator({
+                    ...ctx,
                     nextPayload: parsed.data,
-                    getHasLaterVisitTakenPlace: ctx.getHasLaterVisitTakenPlace,
-                    getActivePriorHoldVisitSlug: ctx.getActivePriorHoldVisitSlug,
+                    actor,
+                    nowIso: now.toISOString(),
+                    ...(options.clearancePolicyMode != null
+                      ? { clearancePolicyMode: options.clearancePolicyMode }
+                      : {}),
                   }),
               }
             : {}),
@@ -339,6 +395,13 @@ export function createCareVisitWorkspaceService(
           patientSlug: params.patientSlug,
           visitSlug: params.visitSlug,
         })
+        if (upserted.status === 403) {
+          return {
+            kind: 'forbidden',
+            code: upserted.code,
+            message: upserted.message,
+          }
+        }
         return {
           kind: 'bad_request',
           code: upserted.code,
@@ -356,12 +419,17 @@ export function createCareVisitWorkspaceService(
           referralTransition: upserted.referralTransition,
         })
       }
+      const responseData = await hydrateSectionDataForWire(
+        sectionKey,
+        upserted.storedPayload ?? parsed.data,
+        store,
+      )
       return {
         kind: 'ok',
         result: {
           workspaceSlug: upserted.workspaceSlug,
           sectionKey,
-          data: parsed.data,
+          data: responseData,
           version: upserted.version,
         },
       }

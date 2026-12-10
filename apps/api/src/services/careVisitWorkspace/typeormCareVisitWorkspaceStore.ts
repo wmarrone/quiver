@@ -18,6 +18,7 @@ import { CdrVisit } from '../../entities/CdrVisit'
 import { isActivePatient } from '../cdr/activePatient'
 import { resolveVisitCalendarDate } from '../cdr/visitAnchorDate'
 import { resolveCivilTimeZone } from '../time/civilDate'
+import { resolveActorDisplayNames, resolveActorDisplayNamesWithManager } from './actorDisplayNames'
 import type {
   CareVisitWorkspaceRow,
   CareVisitWorkspaceStore,
@@ -29,8 +30,9 @@ import type {
   WorkspaceLiveVisitRow,
   WorkspaceSectionCell,
 } from './careVisitWorkspaceStore'
+import { verifyPatientIntakeSnapshotWithManager } from './intakeSnapshotOwnership'
 import { evaluateLaterVisitTakenPlace, type LaterVisitCandidate } from './laterVisitLock'
-import type { CareWorkspaceReferralTransition } from './resultsOutcomeTransition'
+import type { CareWorkspaceReferralTransitionAudit } from './sectionTransitionRegistry'
 
 const MYSQL_DUPLICATE_ENTRY = 'ER_DUP_ENTRY'
 
@@ -282,7 +284,8 @@ function readInsertId(raw: unknown): number {
 }
 
 interface TransitionMeta {
-  referralTransition?: CareWorkspaceReferralTransition
+  storedPayload?: unknown
+  referralTransition?: CareWorkspaceReferralTransitionAudit
   clearedPriorHoldVisitSlug?: string
 }
 
@@ -320,7 +323,8 @@ async function insertFirstSection(
     throw err
   }
   const workspaceId = readInsertId(insertRes)
-  await beforeCommit({ workspaceId, workspaceSlug: newSlug, version: 1, ...meta })
+  const { storedPayload: _stored, ...auditMeta } = meta
+  await beforeCommit({ workspaceId, workspaceSlug: newSlug, version: 1, ...auditMeta })
   return { kind: 'ok', workspaceId, workspaceSlug: newSlug, version: 1, ...meta }
 }
 
@@ -357,11 +361,12 @@ async function updateExistingSection(
     throw new ConflictRollbackSentinel('version_mismatch')
   }
   const newVersion = params.expectedVersion + 1
+  const { storedPayload: _stored, ...auditMeta } = meta
   await beforeCommit({
     workspaceId: existing.id,
     workspaceSlug: existing.slug,
     version: newVersion,
-    ...meta,
+    ...auditMeta,
   })
   return {
     kind: 'ok',
@@ -482,6 +487,10 @@ export function createTypeormCareVisitWorkspaceStore(
       return hasLaterVisitTakenPlaceWithManager(dataSource.manager, orgId, liveVisit, now)
     },
 
+    async resolveActorDisplayNames(userIds) {
+      return resolveActorDisplayNames(dataSource, userIds)
+    },
+
     async upsertSectionAtomic(
       params: UpsertSectionAtomicParams,
       beforeCommit: (ctx: UpsertBeforeCommitContext) => Promise<void>,
@@ -490,7 +499,6 @@ export function createTypeormCareVisitWorkspaceStore(
         throw new Error(`Unsupported section key: ${String(params.sectionKey)}`)
       }
       const cols = SECTION_COLUMN_MAP[params.sectionKey]
-      const jsonPayload = JSON.stringify(params.payload)
       let resolvedVisitId: string | null = null
 
       try {
@@ -507,17 +515,22 @@ export function createTypeormCareVisitWorkspaceStore(
           const existing = await em.getRepository(CareVisitWorkspace).findOne({
             where: { orgId: params.orgId, cdrVisitId: liveVisit.visitId, deactivatedAt: IsNull() },
           })
-          const existingCell =
-            existing == null ? null : toWorkspaceRow(existing).sections[params.sectionKey]
+          const existingRow = existing == null ? null : toWorkspaceRow(existing)
+          const existingCell = existingRow?.sections[params.sectionKey] ?? null
           const currentVersion = existingCell?.version ?? 0
           if (params.expectedVersion !== currentVersion) {
             return { kind: 'version_conflict', sectionKey: params.sectionKey, currentVersion }
           }
 
+          let payloadToStore = params.payload
           let meta: TransitionMeta = {}
           if (params.validateTransition != null) {
             const decision = await params.validateTransition({
               previousRaw: existingCell?.raw ?? null,
+              otherSectionsRaw: {
+                intakeReview: existingRow?.sections.intakeReview.raw ?? null,
+                resultsOutcome: existingRow?.sections.resultsOutcome.raw ?? null,
+              },
               getHasLaterVisitTakenPlace: () =>
                 hasLaterVisitTakenPlaceWithManager(
                   em,
@@ -543,11 +556,29 @@ export function createTypeormCareVisitWorkspaceStore(
                   ).activePriorReferralHold?.visitSlug ?? null
                 )
               },
+              verifyPatientIntakeSnapshot: (snapshotSlug, snapshotVersion) =>
+                verifyPatientIntakeSnapshotWithManager(em, {
+                  orgId: params.orgId,
+                  patientId: liveVisit.patientId,
+                  snapshotSlug,
+                  snapshotVersion,
+                }),
+              resolveActorDisplayNames: (userIds) =>
+                resolveActorDisplayNamesWithManager(em, userIds),
             })
             if (decision.kind === 'rejected') {
-              return { kind: 'transition_rejected', code: decision.code, message: decision.message }
+              return {
+                kind: 'transition_rejected',
+                status: decision.status,
+                code: decision.code,
+                message: decision.message,
+              }
+            }
+            if (decision.payloadToStore !== undefined) {
+              payloadToStore = decision.payloadToStore
             }
             meta = {
+              storedPayload: payloadToStore,
               ...(decision.referralTransition != null
                 ? { referralTransition: decision.referralTransition }
                 : {}),
@@ -556,6 +587,8 @@ export function createTypeormCareVisitWorkspaceStore(
                 : {}),
             }
           }
+
+          const jsonPayload = JSON.stringify(payloadToStore)
 
           if (existing == null) {
             return insertFirstSection(
