@@ -12,7 +12,7 @@ import { testApiBase } from '@/__tests__/test-utils'
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import { ORG_TYPE_BY_KEY } from '@quiver/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
@@ -397,11 +397,13 @@ describe('Clinical practice gate (portfolio Network)', () => {
     renderClinical('/clinical-review?practice=spoke')
 
     // Wait until homeSession has settled (ops-scope query is only enabled once principal != null,
-    // so needsPracticeGate is now true) and give React effects a turn to run while ops-scope is pending.
+    // so needsPracticeGate is now true) and flush React effects inside act while ops-scope is held.
     await waitFor(() => {
       expect(opsScopeRequested).toBe(true)
     })
-    await new Promise((r) => setTimeout(r, 25))
+    await act(async () => {
+      await Promise.resolve()
+    })
 
     // URL must not have been stripped while ops-scope is in flight.
     expect(screen.getByTestId('location-search')).toHaveTextContent('?practice=spoke')
