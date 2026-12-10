@@ -516,5 +516,7 @@ export const integrationShardSplit: IntegrationShardSplit = {
     { path: 'tests/integration/staff/staffDocuments.test.ts', ms: 2500, shard: 2 },
     { path: 'tests/integration/staff/staffLicensesCrud.test.ts', ms: 2500, shard: 2 },
     { path: 'tests/integration/staff/staffMigrations.test.ts', ms: 1500, shard: 2 },
+    // QVR-245 launch lookup store & shared liveVisit integration test (shard 2).
+    { path: 'tests/integration/cdr/cdrLaunchLookup.integration.test.ts', ms: 1500, shard: 2 },
   ],
 }
