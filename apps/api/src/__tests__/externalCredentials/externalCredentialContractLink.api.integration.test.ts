@@ -153,8 +153,12 @@ async function waitForMergeSuccess(runSlug: string): Promise<void> {
   throw new Error(`Location merge timed out for run ${runSlug}`)
 }
 
-describe('QVR-201 external credential type & linked contract HTTP integration', () => {
+const run = process.env.QUIVER_INTEGRATION_DB === '1'
+const describeOrSkip = run ? describe : describe.skip
+
+describeOrSkip('QVR-201 external credential type & linked contract HTTP integration', () => {
   const crypto = createRevealSpyCrypto()
+  let openedConnection = false
   let network: Org
   let practiceA: Org
   let practiceB: Org
@@ -178,6 +182,11 @@ describe('QVR-201 external credential type & linked contract HTTP integration', 
   let contractNetwork: VendorContract
 
   beforeAll(async () => {
+    if (!AppDataSource.isInitialized) {
+      await AppDataSource.initialize()
+      await AppDataSource.runMigrations()
+      openedConnection = true
+    }
     network = await createTestOrg('QVR-201 Network', NETWORK_TYPE)
     practiceA = await createTestOrg('QVR-201 Practice A', PRACTICE_TYPE)
     practiceB = await createTestOrg('QVR-201 Practice B', PRACTICE_TYPE)
@@ -257,7 +266,9 @@ describe('QVR-201 external credential type & linked contract HTTP integration', 
   })
 
   afterAll(async () => {
-    // Shared worker database is truncated by integration setup between runs.
+    if (openedConnection && AppDataSource.isInitialized) {
+      await AppDataSource.destroy()
+    }
   })
 
   it('QVR-201-AC10: enforces full 8-case contract coverage matrix and rejects deactivated/network/cross-org targets with fixed 403', async () => {
