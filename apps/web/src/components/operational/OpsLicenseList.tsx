@@ -9,6 +9,9 @@ import {
   type OpsListContext,
 } from '@/components/operational/opsListContext'
 import { OPS_LENS_ALL, OpsOuTagFilters } from '@/components/operational/OpsOuTagFilters'
+import { OpsOwnerFilter } from '@/components/operational/OpsOwnerFilter'
+import { matchesOpsOwnerFilter, opsOwnerLabel } from '@/components/operational/opsOwnerFilter'
+import { useOpsOwnerFilter } from '@/components/operational/useOpsOwnerFilter'
 import { licenseTypeName } from '@/components/operational/catalogTypeName'
 import { OpsLicenseForm } from '@/components/operational/OpsLicenseForm'
 import { sortBlanksLast } from '@/components/operational/sortBlanksLast'
@@ -32,10 +35,6 @@ type OpsLicenseListProps = {
   context?: OpsListContext
 }
 
-function ownerLabel(l: OpsLicenseResponse): string {
-  return l.scope === 'network' ? 'Network-wide' : l.ownerName
-}
-
 export function OpsLicenseList({ context }: OpsLicenseListProps = {}) {
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [operatingUnitFilter, setOperatingUnitFilter] = useState<string>(OPS_LENS_ALL)
@@ -45,10 +44,6 @@ export function OpsLicenseList({ context }: OpsLicenseListProps = {}) {
   const [deactivateItem, setDeactivateItem] = useState<OpsLicenseResponse | null>(null)
   const [docsHost, setDocsHost] = useState<OpsLicenseResponse | null>(null)
   const [credsHost, setCredsHost] = useState<OpsLicenseResponse | null>(null)
-  const hideOwner =
-    context?.practiceSlug != null ||
-    context?.locationSlug != null ||
-    context?.operatingUnitSlug != null
   const hideOperatingUnit =
     context?.operatingUnitSlug != null && context.operatingUnitSlug.length > 0
   const hideTag = context?.tagSlug != null && context.tagSlug.length > 0
@@ -67,12 +62,15 @@ export function OpsLicenseList({ context }: OpsLicenseListProps = {}) {
 
   const listQuery = useOpsLicensesList({ includeDeactivated: showDeactivated })
   const locationsQuery = useLocationsList({ includeDeactivated: true })
+  const owner = useOpsOwnerFilter(listQuery.data, context)
   const rows = useMemo(() => {
     const locations = locationsQuery.data ?? []
-    return (listQuery.data ?? []).filter((l) =>
-      licenseMatchesOpsContext(l, effectiveContext, locations),
+    return (listQuery.data ?? []).filter(
+      (l) =>
+        licenseMatchesOpsContext(l, effectiveContext, locations) &&
+        matchesOpsOwnerFilter(l, owner.value),
     )
-  }, [listQuery.data, locationsQuery.data, effectiveContext])
+  }, [listQuery.data, locationsQuery.data, effectiveContext, owner.value])
 
   const columns = useMemo((): ColumnDef<OpsLicenseResponse>[] => {
     const cols: ColumnDef<OpsLicenseResponse>[] = [
@@ -115,12 +113,12 @@ export function OpsLicenseList({ context }: OpsLicenseListProps = {}) {
       },
     ]
 
-    if (!hideOwner) {
+    if (!owner.hideOwner) {
       cols.push({
         id: 'owner',
-        accessorFn: (l) => ownerLabel(l),
+        accessorFn: opsOwnerLabel,
         header: ({ column }) => <DataTableColumnHeader column={column} title="Owner" />,
-        cell: ({ row }) => ownerLabel(row.original),
+        cell: ({ row }) => opsOwnerLabel(row.original),
         meta: { label: 'Owner' },
       })
     }
@@ -217,7 +215,7 @@ export function OpsLicenseList({ context }: OpsLicenseListProps = {}) {
     )
 
     return cols
-  }, [hideOwner])
+  }, [owner.hideOwner])
 
   if (listQuery.isError) {
     return (
@@ -225,8 +223,11 @@ export function OpsLicenseList({ context }: OpsLicenseListProps = {}) {
     )
   }
 
+  const listIsFiltered = showDeactivated || owner.isActive
+
   const toolbar = (
     <>
+      <OpsOwnerFilter id="license-owner-filter" filter={owner} />
       <OpsOuTagFilters
         operatingUnitFilter={operatingUnitFilter}
         onOperatingUnitChange={setOperatingUnitFilter}
@@ -276,13 +277,15 @@ export function OpsLicenseList({ context }: OpsLicenseListProps = {}) {
         emptyState={
           <EmptyState
             icon={BadgeCheck}
-            title={showDeactivated ? 'No licenses match' : 'No licenses yet'}
+            title={listIsFiltered ? 'No licenses match' : 'No licenses yet'}
             description={
-              showDeactivated
-                ? 'Try turning off “Load deactivated” or add a license.'
-                : 'Add business operating permits, sales-tax registrations, occupancy certificates, and related licenses.'
+              owner.isActive
+                ? 'No licenses for that owner. Choose All owners to see them.'
+                : showDeactivated
+                  ? 'Try turning off “Load deactivated” or add a license.'
+                  : 'Add business operating permits, sales-tax registrations, occupancy certificates, and related licenses.'
             }
-            noFilterMatches={showDeactivated}
+            noFilterMatches={listIsFiltered}
           />
         }
       />
