@@ -197,6 +197,20 @@ type RentStepRow = {
 
 type LoadedRentStep = { orgId: number; step: VendorContractResponse['steps'][number] }
 
+/**
+ * A raw DATE is a local Date from mysql2, or an ISO string after entity hydration.
+ * The calendar day is the local year, month, and day. Slicing String(date) yields
+ * the weekday, which is not a date.
+ */
+function isoDateColumn(value: unknown): string {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    const month = String(value.getMonth() + 1).padStart(2, '0')
+    const day = String(value.getDate()).padStart(2, '0')
+    return `${value.getFullYear()}-${month}-${day}`
+  }
+  return String(value).slice(0, 10)
+}
+
 /** One query for the visible contract ids. Callers drop a step whose org does not match. */
 export async function loadRentStepsByContractIds(
   dataSource: DataSource | EntityManager,
@@ -223,7 +237,7 @@ export async function loadRentStepsByContractIds(
       orgId: Number(row.orgId),
       step: {
         slug: row.slug,
-        effectiveDate: String(row.effectiveDate).slice(0, 10),
+        effectiveDate: isoDateColumn(row.effectiveDate),
         amountCents: String(row.amountCents),
         note: row.note,
       },

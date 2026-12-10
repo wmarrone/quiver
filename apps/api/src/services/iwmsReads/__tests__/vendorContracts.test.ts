@@ -7,7 +7,11 @@ import {
   OPS_SCOPE_BY_KEY,
 } from '@quiver/types'
 import { testPrincipal } from '../../../__tests__/testPrincipal'
-import { getVendorContract, listVendorContracts } from '../vendorContracts'
+import {
+  getVendorContract,
+  listVendorContracts,
+  loadRentStepsByContractIds,
+} from '../vendorContracts'
 
 vi.mock('../../operational/readableOpsScope', () => ({
   resolveReadableOpsScopeOrgIds: vi.fn(async () => [4]),
@@ -87,6 +91,41 @@ const otherUnit = testPrincipal({
 })
 
 describe('vendor contract reads', () => {
+  it('reads a rent-step DATE column as a calendar day', async () => {
+    const qb = {
+      select: () => qb,
+      addSelect: () => qb,
+      where: () => qb,
+      andWhere: () => qb,
+      getRawMany: async () => [
+        {
+          vendorContractId: 9,
+          orgId: 4,
+          slug: 'step1',
+          effectiveDate: new Date(2027, 0, 1),
+          amountCents: '120000',
+          note: null,
+        },
+        {
+          vendorContractId: 9,
+          orgId: 4,
+          slug: 'step2',
+          effectiveDate: '2026-06-01',
+          amountCents: '110000',
+          note: 'June',
+        },
+      ],
+    }
+    const source = {
+      getRepository: () => ({ createQueryBuilder: () => qb }),
+    } as unknown as DataSource
+    const loaded = await loadRentStepsByContractIds(source, [9])
+    expect(loaded.get(9)?.map((row) => row.step)).toEqual([
+      { slug: 'step2', effectiveDate: '2026-06-01', amountCents: '110000', note: 'June' },
+      { slug: 'step1', effectiveDate: '2027-01-01', amountCents: '120000', note: null },
+    ])
+  })
+
   it('denies a caller without a non-clinical grant and marks the scope denial', async () => {
     const list = await listVendorContracts(dataSource(null), noScope, { includeDeactivated: false })
     const get = await getVendorContract(dataSource(null), noScope, {

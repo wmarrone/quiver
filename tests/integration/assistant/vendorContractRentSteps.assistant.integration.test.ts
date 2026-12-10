@@ -1,8 +1,14 @@
 import request from 'supertest'
 import type { Express } from 'express'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
-import { generateSlug, ORG_TYPE_BY_KEY } from '@quiver/types'
+import {
+  generateSlug,
+  ORG_TYPE_BY_KEY,
+  RENT_STEP_CREATE_SLUG_REFUSAL,
+  RENT_STEP_NOT_ON_CONTRACT_REFUSAL,
+} from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
+import { OrgFeatureGrant } from '../../../apps/api/src/entities/OrgFeatureGrant'
 import { Vendor } from '../../../apps/api/src/entities/Vendor'
 import { VendorContract } from '../../../apps/api/src/entities/VendorContract'
 import { VendorContractRentStep } from '../../../apps/api/src/entities/VendorContractRentStep'
@@ -43,6 +49,16 @@ const FREQUENCY_SENTENCE =
 
 function toolCall(id: number, name: string, args: unknown) {
   return { jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }
+}
+
+/** A schema refusal is `{ error }`. A route 400 keeps the sentence on `problem.detail`. */
+function refusalText(res: request.Response): string {
+  const content = res.body.result?.structuredContent as
+    | { error?: unknown; problem?: { detail?: unknown } }
+    | undefined
+  if (typeof content?.problem?.detail === 'string') return content.problem.detail
+  if (typeof content?.error === 'string') return content.error
+  return ''
 }
 
 describeDb('integration: assistant rent steps (QVR-200)', () => {
@@ -254,7 +270,27 @@ describeDb('integration: assistant rent steps (QVR-200)', () => {
     })
     const denied = await mcp(reader, 'create_iwms_record', { resource: 'vendor_contract', data })
     expect(denied.body.result.isError).toBe(true)
-    expect(JSON.stringify(denied.body.result)).toContain('403')
+    expect(denied.body.result.structuredContent).toEqual({
+      error: 'This connection cannot make changes.',
+    })
+    const writer = await connectAssistant(
+      app,
+      signingKey,
+      { exchangeAuthorizationCode, refreshWithRefreshToken },
+      practice.id,
+      `nofac@${generateSlug()}.example.test`,
+      { write: true, admin: true },
+    )
+    await AppDataSource.getRepository(OrgFeatureGrant).update(
+      { orgId: practice.id, featureKey: 'operational.facilities.manage' },
+      { enabled: false },
+    )
+    const forbidden = await mcp(writer, 'create_iwms_record', { resource: 'vendor_contract', data })
+    expect(forbidden.body.result.isError).toBe(true)
+    expect(forbidden.body.result.structuredContent).toMatchObject({
+      status: 403,
+      problem: { type: '/problems/forbidden', status: 403 },
+    })
     expect(
       await AppDataSource.getRepository(VendorContract).count({ where: { orgId: practice.id } }),
     ).toBe(before)
@@ -310,6 +346,7 @@ describeDb('integration: assistant rent steps (QVR-200)', () => {
       },
     })
     expect(unknown.body.result.isError).toBe(true)
+    expect(refusalText(unknown)).toContain('is not a field on this resource')
     const withSlug = await mcp(admin, 'create_iwms_record', {
       resource: 'vendor_contract',
       data: {
@@ -318,9 +355,7 @@ describeDb('integration: assistant rent steps (QVR-200)', () => {
       },
     })
     expect(withSlug.body.result.isError).toBe(true)
-    expect(withSlug.body.result.structuredContent.problem.detail).toBe(
-      'slug is not allowed when creating a rent step',
-    )
+    expect(refusalText(withSlug)).toContain(RENT_STEP_CREATE_SLUG_REFUSAL)
     const twenty = Array.from({ length: 20 }, (_, index) => ({
       effectiveDate: `2027-01-${String(index + 1).padStart(2, '0')}`,
       amountCents: '120000',
@@ -370,9 +405,7 @@ describeDb('integration: assistant rent steps (QVR-200)', () => {
       },
     })
     expect(revived.body.result.isError).toBe(true)
-    expect(revived.body.result.structuredContent.problem.detail).toBe(
-      'That rent step does not belong to this contract.',
-    )
+    expect(refusalText(revived)).toBe(RENT_STEP_NOT_ON_CONTRACT_REFUSAL)
     const row = await AppDataSource.getRepository(VendorContractRentStep).findOneByOrFail({
       slug: drop.slug,
     })
