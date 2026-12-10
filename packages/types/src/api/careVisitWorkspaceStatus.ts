@@ -319,6 +319,17 @@ export function resolveActiveReferralHoldState(
   return { active: false }
 }
 
+/**
+ * True when either current-visit referral-hold section (`intakeReview` or `resultsOutcome`)
+ * failed schema parse on GET, so the header must show a hold-unknown notice instead of "no hold"
+ * (QVR-222 BH222S-6, AC 23).
+ */
+export function hasUnreadableReferralHoldSection(
+  sections: Record<CareVisitWorkspaceSectionKey, CareVisitWorkspaceSectionEnvelope>,
+): boolean {
+  return sections.intakeReview.unreadable === true || sections.resultsOutcome.unreadable === true
+}
+
 /** Visible rail steps for a visit's rail mode and prior-evaluation availability (Flo Q2(a)). */
 export function visibleStepKeysForWorkspace(
   railMode: CareVisitWorkspaceRailMode,

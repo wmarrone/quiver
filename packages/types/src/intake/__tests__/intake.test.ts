@@ -28,6 +28,7 @@ import {
   importedIntakeSnapshotDtoSchema,
   intakeCompletenessSchema,
   intakeDiscrepancySchema,
+  patientIntakeForVisitResponseSchema,
   intakeTemplateRegistryKey,
   isConceptCatalogSourceComplete,
   isIntakeConceptKey,
@@ -642,5 +643,32 @@ describe('QVR-45 template registry & snapshot answer shape validation (Bob fold-
         reason: 'not_present',
       }).success,
     ).toBe(true)
+  })
+
+  it('QVR-222 AC 2 & AC 11: validates discrepanciesChecked, latestSubmittedAt, and discrepancyRecordValues on visit read', () => {
+    const valid = patientIntakeForVisitResponseSchema.safeParse({
+      status: 'connected',
+      assignmentActive: true,
+      snapshot: buildSnapshot(),
+      discrepanciesChecked: true,
+      latestSubmittedAt: '2026-12-09T14:00:00.000Z',
+      discrepancyRecordValues: {
+        full_name: 'Pat Example',
+        address: '100 Main St, Austin, TX 78701',
+      },
+    })
+    expect(valid.success).toBe(true)
+
+    const withInsuranceKey = patientIntakeForVisitResponseSchema.safeParse({
+      status: 'connected',
+      assignmentActive: true,
+      snapshot: buildSnapshot(),
+      discrepanciesChecked: true,
+      latestSubmittedAt: '2026-12-09T14:00:00.000Z',
+      discrepancyRecordValues: {
+        insurance_carrier: 'Not allowed in v1',
+      },
+    })
+    expect(withInsuranceKey.success).toBe(false)
   })
 })

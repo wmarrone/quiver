@@ -88,6 +88,22 @@ export const CARE_VISIT_WORKSPACE_SECTION_SCHEMAS = {
   firstListen: null,
 } as const satisfies Record<CareVisitWorkspaceSectionKey, z.ZodType | null>
 
+/**
+ * Per-section client PATCH input schemas. Defaults to the stored schema for sections
+ * whose DB and PATCH shapes match; sections with server-owned stamps (`intakeReview`)
+ * register a separate strict PATCH schema here (Blackhat BH222P-5).
+ */
+export const CARE_VISIT_WORKSPACE_PATCH_SCHEMAS = {
+  intakeReview: null,
+  earCheck: null,
+  resultsOutcome: resultsOutcomeSectionSchema,
+  styleSelection: null,
+  coveragePresentation: null,
+  baselineGoals: null,
+  fitVerification: null,
+  firstListen: null,
+} as const satisfies Record<CareVisitWorkspaceSectionKey, z.ZodType | null>
+
 export type CareVisitWorkspaceSectionSchemas = typeof CARE_VISIT_WORKSPACE_SECTION_SCHEMAS
 
 export type SectionPayloadOf<K extends CareVisitWorkspaceSectionKey> =
@@ -172,6 +188,14 @@ export interface CareVisitWorkspaceActivePriorReferralHold {
   source: CareVisitWorkspaceReferralHoldSource
 }
 
+export interface CareVisitWorkspaceCapabilities {
+  canRecordReferralHold: boolean
+  canEditReferralHold: boolean
+  canMarkIntakeReviewed: boolean
+  canClearReferralHold: boolean
+  canRemoveReferralInError: boolean
+}
+
 export interface CareVisitWorkspaceResponse {
   workspaceSlug: string | null
   patientSlug: string
@@ -193,6 +217,11 @@ export interface CareVisitWorkspaceResponse {
    * (`?? true`) on the web if absent.
    */
   hasLaterVisitTakenPlace?: boolean
+  /**
+   * Server-computed action capabilities for this principal (QVR-222 Bob 12 / AC 16).
+   * Optional on the wire for rolling deploy safety; treated fail-closed (`?? false`) on the web.
+   */
+  capabilities?: CareVisitWorkspaceCapabilities
 }
 
 export interface PatchCareVisitWorkspaceRequest {
@@ -251,6 +280,16 @@ export const careVisitWorkspaceActivePriorReferralHoldSchema = z
   })
   .strict()
 
+export const careVisitWorkspaceCapabilitiesSchema = z
+  .object({
+    canRecordReferralHold: z.boolean(),
+    canEditReferralHold: z.boolean(),
+    canMarkIntakeReviewed: z.boolean(),
+    canClearReferralHold: z.boolean(),
+    canRemoveReferralInError: z.boolean(),
+  })
+  .strict()
+
 export const careVisitWorkspaceResponseSchema = z
   .object({
     workspaceSlug: z.string().min(1).nullable(),
@@ -287,6 +326,7 @@ export const careVisitWorkspaceResponseSchema = z
     activePriorReferralHold: careVisitWorkspaceActivePriorReferralHoldSchema.nullable(),
     priorReferralHoldUnknown: z.boolean(),
     hasLaterVisitTakenPlace: z.boolean().optional(),
+    capabilities: careVisitWorkspaceCapabilitiesSchema.optional(),
   })
   .strict()
 

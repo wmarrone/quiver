@@ -129,6 +129,15 @@ export {
   type UnmatchedIntakesListQuery,
 } from './unmatchedIntake.js'
 export {
+  RED_FLAG_STORED_CODE_RULES,
+  evaluateIntakeRedFlags,
+  type IntakeRedFlagEvaluation,
+  type IntakeRedFlagItem,
+  type IntakeRedFlagItemStatus,
+  type IntakeRedFlagStoredCodeRule,
+} from './redFlags.js'
+export {
+  INTAKE_DEMOGRAPHIC_DISCREPANCY_CONCEPT_KEYS,
   INTAKE_DISCREPANCY_FLAGS,
   INTAKE_VERIFICATION_STATES,
   importedIntakeSnapshotDtoSchema,
@@ -146,8 +155,10 @@ export {
   type ImportedIntakeSnapshotHeader,
   type ImportedIntakeSnapshotValidationResult,
   type IntakeCompleteness,
+  type IntakeDemographicDiscrepancyConceptKey,
   type IntakeDiscrepancy,
   type IntakeDiscrepancyFlag,
+  type IntakeDiscrepancyRecordValues,
   type IntakeMissingRequiredItem,
   type IntakeSectionVerification,
   type IntakeUnmappedAnswer,
