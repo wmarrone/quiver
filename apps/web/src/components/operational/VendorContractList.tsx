@@ -9,26 +9,14 @@ import {
   type OpsListContext,
 } from '@/components/operational/opsListContext'
 import { OPS_LENS_ALL, OpsOuTagFilters } from '@/components/operational/OpsOuTagFilters'
+import { buildVendorContractColumns } from '@/components/operational/vendorContractColumns'
 import { VendorContractDetailSheet } from '@/components/operational/VendorContractDetailSheet'
-import { contractTypeName } from '@/components/operational/catalogTypeName'
 import { VendorContractForm } from '@/components/operational/VendorContractForm'
-import { sortBlanksLast } from '@/components/operational/sortBlanksLast'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useVendorContractsList } from '@/hooks/useVendorContracts'
-import { vendorLabel } from '@/components/operational/masterDataLabels'
 import type { VendorContractResponse } from '@quiver/types'
-import {
-  CONTRACT_STATUS_BY_KEY,
-  CONTRACT_TYPES,
-  OPS_SCOPE_BY_KEY,
-  type ContractTypeKey,
-} from '@quiver/types'
-import {
-  DataTable,
-  DataTableColumnHeader,
-  type ColumnDef,
-} from '@quiver/core-ui/components/data-table'
-import { Badge } from '@quiver/core-ui/components/ui/badge'
+import { CONTRACT_TYPES, type ContractTypeKey } from '@quiver/types'
+import { DataTable } from '@quiver/core-ui/components/data-table'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Label } from '@quiver/core-ui/components/ui/label'
 import {
@@ -39,7 +27,8 @@ import {
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
 import { Switch } from '@quiver/core-ui/components/ui/switch'
-import { FileText, Paperclip } from 'lucide-react'
+import { TooltipProvider } from '@quiver/core-ui/components/ui/tooltip'
+import { FileText } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 type DocumentFilter = 'all' | 'has' | 'none'
@@ -54,10 +43,6 @@ function isContractTypeFilter(value: string): value is ContractTypeKey | typeof 
 
 type VendorContractListProps = {
   context?: OpsListContext
-}
-
-function ownerLabel(c: VendorContractResponse): string {
-  return c.scope === 'network' ? 'Network-wide' : c.ownerName
 }
 
 export function VendorContractList({ context }: VendorContractListProps = {}) {
@@ -116,191 +101,22 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
     })
   }, [contextRows, documentFilter, contractTypeFilter])
 
-  const columns = useMemo((): ColumnDef<VendorContractResponse>[] => {
-    const cols: ColumnDef<VendorContractResponse>[] = [
-      {
-        id: 'type',
-        accessorFn: (c) => contractTypeName(c.contractType, c.contractTypeUnknown),
-        header: ({ column }) => <DataTableColumnHeader column={column} title="Type" />,
-        cell: ({ row }) => (
-          <span className="font-medium">
-            {contractTypeName(row.original.contractType, row.original.contractTypeUnknown)}
-          </span>
-        ),
-        meta: { label: 'Type' },
-      },
-      {
-        id: 'description',
-        accessorFn: (c) => c.description,
-        sortingFn: sortBlanksLast,
-        header: ({ column }) => <DataTableColumnHeader column={column} title="Description" />,
-        cell: ({ row }) => {
-          const text = row.original.description ?? ''
-          const trimmed = text.trim()
-          if (trimmed.length === 0) return '—'
-          return (
-            <span className="block max-w-xs truncate" title={text}>
-              {text}
-            </span>
-          )
+  const columns = useMemo(
+    () =>
+      buildVendorContractColumns({
+        hideOwner,
+        actions: {
+          onDocs: setDocsHost,
+          onCredentials: setCredsHost,
+          onEdit: (c) => {
+            setEditContract(c)
+            setFormOpen(true)
+          },
+          onDeactivate: setDeactivateItem,
         },
-        meta: { label: 'Description' },
-      },
-      {
-        id: 'vendor',
-        accessorFn: (c) => vendorLabel(c.vendorName, c.vendorDeactivated),
-        header: ({ column }) => <DataTableColumnHeader column={column} title="Vendor" />,
-        cell: ({ row }) => (
-          <span data-slug={row.original.vendorSlug}>
-            {vendorLabel(row.original.vendorName, row.original.vendorDeactivated)}
-          </span>
-        ),
-        meta: { label: 'Vendor' },
-      },
-      {
-        id: 'endDate',
-        accessorFn: (c) => c.endDate,
-        sortingFn: sortBlanksLast,
-        header: ({ column }) => <DataTableColumnHeader column={column} title="End date" />,
-        cell: ({ row }) => row.original.endDate ?? '—',
-        meta: { label: 'End date' },
-      },
-      {
-        id: 'renewalDate',
-        accessorFn: (c) => c.renewalDate,
-        sortingFn: sortBlanksLast,
-        header: ({ column }) => <DataTableColumnHeader column={column} title="Renewal date" />,
-        cell: ({ row }) => row.original.renewalDate ?? '—',
-        meta: { label: 'Renewal date' },
-      },
-      {
-        id: 'autoRenew',
-        accessorFn: (c) => (c.autoRenew ? 'Yes' : ''),
-        header: ({ column }) => <DataTableColumnHeader column={column} title="Auto-renew" />,
-        cell: ({ row }) => (row.original.autoRenew ? 'Yes' : ''),
-        meta: { label: 'Auto-renew' },
-      },
-    ]
-
-    if (!hideOwner) {
-      cols.push({
-        id: 'owner',
-        accessorFn: (c) => ownerLabel(c),
-        header: ({ column }) => <DataTableColumnHeader column={column} title="Owner" />,
-        cell: ({ row }) => ownerLabel(row.original),
-        meta: { label: 'Owner' },
-      })
-    }
-
-    cols.push(
-      {
-        id: 'scope',
-        accessorFn: (c) => OPS_SCOPE_BY_KEY.get(c.scope)?.name ?? c.scope,
-        header: ({ column }) => <DataTableColumnHeader column={column} title="Scope" />,
-        cell: ({ row }) => OPS_SCOPE_BY_KEY.get(row.original.scope)?.name ?? row.original.scope,
-        meta: { label: 'Scope' },
-      },
-      {
-        id: 'status',
-        accessorFn: (c) =>
-          c.status != null ? (CONTRACT_STATUS_BY_KEY.get(c.status)?.name ?? c.status) : '',
-        header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
-        cell: ({ row }) => {
-          const c = row.original
-          return c.status != null ? (
-            <Badge variant="secondary">
-              {CONTRACT_STATUS_BY_KEY.get(c.status)?.name ?? c.status}
-            </Badge>
-          ) : (
-            '—'
-          )
-        },
-        meta: { label: 'Status' },
-      },
-      {
-        id: 'active',
-        accessorFn: (c) => (c.deactivatedAt != null ? 'Deactivated' : 'Active'),
-        header: ({ column }) => <DataTableColumnHeader column={column} title="Active" />,
-        cell: ({ row }) =>
-          row.original.deactivatedAt != null ? (
-            <Badge variant="outline">Deactivated</Badge>
-          ) : (
-            <Badge>Active</Badge>
-          ),
-        meta: { label: 'Active' },
-      },
-      {
-        id: 'doc',
-        accessorFn: (c) => c.documentCount,
-        header: ({ column }) => <DataTableColumnHeader column={column} title="Doc" />,
-        cell: ({ row }) => {
-          const c = row.original
-          return (
-            <span className="inline-flex items-center gap-1.5">
-              <Paperclip className="size-3.5" aria-hidden />
-              <span>{c.documentCount}</span>
-              {c.hasPendingDocument ? <Badge variant="outline">Pending</Badge> : null}
-            </span>
-          )
-        },
-        meta: { label: 'Doc' },
-      },
-      {
-        id: 'actions',
-        enableSorting: false,
-        header: () => <span className="sr-only">Actions</span>,
-        cell: ({ row }) => {
-          const c = row.original
-          return (
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={c.deactivatedAt != null}
-                onClick={() => setDocsHost(c)}
-              >
-                Docs
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={c.deactivatedAt != null}
-                onClick={() => setCredsHost(c)}
-              >
-                Credentials
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={c.deactivatedAt != null}
-                onClick={() => {
-                  setEditContract(c)
-                  setFormOpen(true)
-                }}
-              >
-                Edit
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={c.deactivatedAt != null}
-                onClick={() => setDeactivateItem(c)}
-              >
-                Deactivate
-              </Button>
-            </div>
-          )
-        },
-        meta: { label: 'Actions' },
-      },
-    )
-
-    return cols
-  }, [hideOwner])
+      }),
+    [hideOwner],
+  )
 
   if (listQuery.isError) {
     return (
@@ -429,47 +245,49 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
 
   return (
     <div className="flex flex-col gap-4">
-      <DataTable
-        data={rows}
-        columns={columns}
-        getRowId={(r) => r.slug}
-        accessibleName="Contracts"
-        onRowActivate={setDetailContract}
-        toolbar={toolbar}
-        toolbarEnd={toolbarEnd}
-        isLoading={listQuery.isLoading}
-        searchPlaceholder="Search contracts…"
-        initialSorting={
-          hideOwner
-            ? [{ id: 'type', desc: false }]
-            : [
-                { id: 'owner', desc: false },
-                { id: 'type', desc: false },
-              ]
-        }
-        emptyState={
-          <EmptyState
-            icon={FileText}
-            title={listIsFiltered ? 'No contracts match' : 'No contracts yet'}
-            description={
-              narrowedBy > 1
-                ? 'No contracts match these filters. Choose All to see them.'
-                : documentFilter === 'none'
-                  ? 'Every contract in this list has a stored file. Choose All to see them.'
-                  : documentFilter === 'has'
-                    ? 'No contract in this list has a stored file yet. Choose All to see them.'
-                    : contractTypeFilter !== OPS_LENS_ALL
-                      ? 'No contracts of that type. Choose All types to see them.'
-                      : autoRenewFilter === 'yes'
-                        ? 'No contracts are set to auto-renew. Choose All to see them.'
-                        : showDeactivated
-                          ? 'Try turning off “Load deactivated” or add a contract.'
-                          : 'Add vendor contracts for leases, insurance, utilities, and facility services.'
-            }
-            noFilterMatches={listIsFiltered}
-          />
-        }
-      />
+      <TooltipProvider>
+        <DataTable
+          data={rows}
+          columns={columns}
+          getRowId={(r) => r.slug}
+          accessibleName="Contracts"
+          onRowActivate={setDetailContract}
+          toolbar={toolbar}
+          toolbarEnd={toolbarEnd}
+          isLoading={listQuery.isLoading}
+          searchPlaceholder="Search contracts…"
+          initialSorting={
+            hideOwner
+              ? [{ id: 'type', desc: false }]
+              : [
+                  { id: 'owner', desc: false },
+                  { id: 'type', desc: false },
+                ]
+          }
+          emptyState={
+            <EmptyState
+              icon={FileText}
+              title={listIsFiltered ? 'No contracts match' : 'No contracts yet'}
+              description={
+                narrowedBy > 1
+                  ? 'No contracts match these filters. Choose All to see them.'
+                  : documentFilter === 'none'
+                    ? 'Every contract in this list has a stored file. Choose All to see them.'
+                    : documentFilter === 'has'
+                      ? 'No contract in this list has a stored file yet. Choose All to see them.'
+                      : contractTypeFilter !== OPS_LENS_ALL
+                        ? 'No contracts of that type. Choose All types to see them.'
+                        : autoRenewFilter === 'yes'
+                          ? 'No contracts are set to auto-renew. Choose All to see them.'
+                          : showDeactivated
+                            ? 'Try turning off “Load deactivated” or add a contract.'
+                            : 'Add vendor contracts for leases, insurance, utilities, and facility services.'
+              }
+              noFilterMatches={listIsFiltered}
+            />
+          }
+        />
+      </TooltipProvider>
 
       <VendorContractDetailSheet
         contract={detailContract}

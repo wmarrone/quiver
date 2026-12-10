@@ -1,10 +1,10 @@
 import { EmptyState } from '@/components/common/EmptyState'
 import { QueryError } from '@/components/common/QueryError'
-import { CalibrationDueCell } from '@/components/operational/CalibrationDueCell'
 import { DeactivateEquipmentDialog } from '@/components/operational/DeactivateEquipmentDialog'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
 import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
 import { EquipmentForm } from '@/components/operational/EquipmentForm'
+import { OpsDueDateCell } from '@/components/operational/OpsDueDateCell'
 import {
   equipmentMatchesOpsContext,
   mergeOpsListContext,
@@ -181,9 +181,10 @@ export function EquipmentManagementView({
         sortingFn: sortBlanksLast,
         header: ({ column }) => <DataTableColumnHeader column={column} title="Calibration due" />,
         cell: ({ row }) => (
-          <CalibrationDueCell
-            calibrationDueDate={row.original.calibrationDueDate}
+          <OpsDueDateCell
+            dueDate={row.original.calibrationDueDate}
             deactivatedAt={row.original.deactivatedAt}
+            statusPrefix="Calibration"
           />
         ),
         meta: { label: 'Calibration due' },
