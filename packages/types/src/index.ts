@@ -2198,6 +2198,7 @@ export {
   isKnownCarePresenterTestScreenKey,
   isSameCalendarDayInZone,
   isSameDayContinuation,
+  presenterCalendarDateInZone,
   resolvePresenterTimeZone,
   type CarePresenterClientEndReason,
   type CarePresenterEndReason,

@@ -5,8 +5,8 @@ import {
   type CdrLaunchLookupResponse,
   type CdrLaunchLookupVisitItem,
 } from '@quiver/types'
-import { isExcludedVisitStatus } from '../../careVisitWorkspace/laterVisitLock'
 import { isLiveVisitForPatient } from '../liveVisit'
+import { isExcludedVisitStatus } from '../visitStatus'
 
 export interface CdrLaunchLookupVisitRecord {
   slug: string
@@ -127,6 +127,7 @@ export function createCdrLaunchLookupService(
 
       const todays: Array<{ scheduledMs: number; item: CdrLaunchLookupVisitItem }> = []
       for (const row of candidates) {
+        // Deliberate defense-in-depth after the store's liveVisitWhere SQL filter (also guards fake stores).
         if (!isLiveVisitForPatient(row, patient.id)) continue
         if (isExcludedVisitStatus(row.status)) continue
         if (row.scheduledAt == null) continue

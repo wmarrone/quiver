@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { evaluateLaterVisitTakenPlace, isExcludedVisitStatus } from '../laterVisitLock'
+import { isExcludedVisitStatus } from '../../cdr/visitStatus'
+import { evaluateLaterVisitTakenPlace } from '../laterVisitLock'
 import { validateResultsOutcomeTransition } from '../resultsOutcomeTransition'
 
 describe('isExcludedVisitStatus (QVR-245)', () => {

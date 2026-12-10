@@ -4,6 +4,7 @@ import {
   LAUNCH_LOOKUP_APPOINTMENT_ID_MAX_LEN,
   LAUNCH_LOOKUP_MAX_TODAYS_VISITS,
   isSameCalendarDayInZone,
+  presenterCalendarDateInZone,
   resolvePresenterTimeZone,
 } from '../index.js'
 
@@ -60,6 +61,12 @@ describe('cdrLaunchLookup constants and presenter same-day owner (QVR-245)', () 
     // Invalid ISO fails closed
     expect(isSameCalendarDayInZone('not-a-date', '2026-12-09T15:00:00.000Z', null)).toEqual({
       sameDay: false,
+      timeZone: CARE_PRESENTER_DEFAULT_TIME_ZONE,
+    })
+
+    // Single presenterCalendarDateInZone owner returns resolved zone + local date for valid/null/invalid zones
+    expect(presenterCalendarDateInZone('2026-12-10T02:30:00.000Z', 'Not/A_Zone')).toEqual({
+      calendarDate: '2026-12-09',
       timeZone: CARE_PRESENTER_DEFAULT_TIME_ZONE,
     })
   })

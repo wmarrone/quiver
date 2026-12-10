@@ -245,100 +245,103 @@ describe('createCdrLaunchLookupService (QVR-245 AC 3, AC 4, AC 5)', () => {
     }
   })
 
-  it('agrees with carePresenterService on same-day calendar dates for the same visit and zone (Bob 5cf64440 #3)', async () => {
+  it('agrees with carePresenterService on same-day calendar dates for valid, null, and invalid stored zones (Bob code R1 SF-1)', async () => {
     const now = new Date('2026-12-09T23:30:00.000Z')
     const visitInstant = new Date('2026-12-10T02:30:00.000Z') // Dec 9 20:30 America/Chicago
-    const visitRow = {
-      id: '1',
-      slug: 'vis000000000000000000001',
-      patientId: PATIENT_ID,
-      scheduledAt: visitInstant,
-      timeZone: 'America/Chicago',
-      appointmentTypeKey: null,
-    }
-    const presenterService = createCarePresenterService(
-      {
-        findPatientBySlug: vi.fn(async () => ({
-          id: PATIENT_ID,
-          slug: PATIENT_SLUG,
-          givenName: 'Test',
-          familyName: 'Patient',
-          dateOfBirth: '1970-01-01',
-        })),
-        findPatientsByIds: vi.fn(async () => [
-          {
+
+    for (const storedZone of ['America/Chicago', null, 'Invalid/Stored_Zone'] as const) {
+      const visitRow = {
+        id: '1',
+        slug: 'vis000000000000000000001',
+        patientId: PATIENT_ID,
+        scheduledAt: visitInstant,
+        timeZone: storedZone,
+        appointmentTypeKey: null,
+      }
+      const presenterService = createCarePresenterService(
+        {
+          findPatientBySlug: vi.fn(async () => ({
             id: PATIENT_ID,
             slug: PATIENT_SLUG,
             givenName: 'Test',
             familyName: 'Patient',
             dateOfBirth: '1970-01-01',
-          },
-        ]),
-        findVisitBySlug: vi.fn(async () => visitRow),
-        findVisitsByIds: vi.fn(async () => [visitRow]),
-        findUsersByIds: vi.fn(async () => [
-          { id: 1, slug: 'usr000000000000000000001', firstName: 'Pat', lastName: 'Provider' },
-        ]),
-        findSessionBySlug: vi.fn(async () => null),
-        findOpenSessionForUser: vi.fn(async () => null),
-        listOpenSessions: vi.fn(async () => []),
-        listOpenSessionsForUser: vi.fn(async () => []),
-        listSessionsForPatient: vi.fn(async () => []),
-        insertSession: vi.fn(async (input) => ({
-          id: 1,
-          slug: 'ses000000000000000000001',
-          orgId: input.orgId,
-          patientId: input.patientId,
-          visitId: input.visitId,
-          presenterUserId: input.presenterUserId,
-          actingAsUserId: input.actingAsUserId ?? null,
-          startedAt: input.startedAt,
-          lastSeenAt: input.startedAt,
-          suspendedAt: null,
-          endedAt: null,
-          endReason: null,
-        })),
-        touchSession: vi.fn(async () => undefined),
-        endSessionIfOpen: vi.fn(async () => true),
-        findOpenScreens: vi.fn(async () => []),
-        showScreen: vi.fn(async () => ({ kind: 'not_active' as const })),
-        hideOpenScreen: vi.fn(async () => ({ kind: 'not_active' as const })),
-        listScreens: vi.fn(async () => []),
-      },
-      () => now,
-    )
+          })),
+          findPatientsByIds: vi.fn(async () => [
+            {
+              id: PATIENT_ID,
+              slug: PATIENT_SLUG,
+              givenName: 'Test',
+              familyName: 'Patient',
+              dateOfBirth: '1970-01-01',
+            },
+          ]),
+          findVisitBySlug: vi.fn(async () => visitRow),
+          findVisitsByIds: vi.fn(async () => [visitRow]),
+          findUsersByIds: vi.fn(async () => [
+            { id: 1, slug: 'usr000000000000000000001', firstName: 'Pat', lastName: 'Provider' },
+          ]),
+          findSessionBySlug: vi.fn(async () => null),
+          findOpenSessionForUser: vi.fn(async () => null),
+          listOpenSessions: vi.fn(async () => []),
+          listOpenSessionsForUser: vi.fn(async () => []),
+          listSessionsForPatient: vi.fn(async () => []),
+          insertSession: vi.fn(async (input) => ({
+            id: 1,
+            slug: 'ses000000000000000000001',
+            orgId: input.orgId,
+            patientId: input.patientId,
+            visitId: input.visitId,
+            presenterUserId: input.presenterUserId,
+            actingAsUserId: input.actingAsUserId ?? null,
+            startedAt: input.startedAt,
+            lastSeenAt: input.startedAt,
+            suspendedAt: null,
+            endedAt: null,
+            endReason: null,
+          })),
+          touchSession: vi.fn(async () => undefined),
+          endSessionIfOpen: vi.fn(async () => true),
+          findOpenScreens: vi.fn(async () => []),
+          showScreen: vi.fn(async () => ({ kind: 'not_active' as const })),
+          hideOpenScreen: vi.fn(async () => ({ kind: 'not_active' as const })),
+          listScreens: vi.fn(async () => []),
+        },
+        () => now,
+      )
 
-    const started = await presenterService.start({
-      orgId: ORG_ID,
-      presenterUserId: 1,
-      actingAsUserId: null,
-      patientSlug: PATIENT_SLUG,
-      visitSlug: 'vis000000000000000000001',
-    })
-    expect(started.kind).toBe('ok')
+      const started = await presenterService.start({
+        orgId: ORG_ID,
+        presenterUserId: 1,
+        actingAsUserId: null,
+        patientSlug: PATIENT_SLUG,
+        visitSlug: 'vis000000000000000000001',
+      })
+      expect(started.kind).toBe('ok')
 
-    const lookupOut = await createCdrLaunchLookupService(
-      makeStore({
-        listPatientVisitsInWindow: vi.fn(async () => [
-          makeVisit({
-            slug: 'vis000000000000000000001',
-            scheduledAt: visitInstant,
-            locationTimeZone: 'America/Chicago',
-          }),
-        ]),
-      }),
-      () => now,
-    ).lookup({
-      orgId: ORG_ID,
-      patientSlug: PATIENT_SLUG,
-      appointmentId: null,
-      workspaceAvailable: true,
-    })
+      const lookupOut = await createCdrLaunchLookupService(
+        makeStore({
+          listPatientVisitsInWindow: vi.fn(async () => [
+            makeVisit({
+              slug: 'vis000000000000000000001',
+              scheduledAt: visitInstant,
+              locationTimeZone: storedZone,
+            }),
+          ]),
+        }),
+        () => now,
+      ).lookup({
+        orgId: ORG_ID,
+        patientSlug: PATIENT_SLUG,
+        appointmentId: null,
+        workspaceAvailable: true,
+      })
 
-    expect(started.kind === 'ok' && started.session.visit.calendarDate).toBe('2026-12-09')
-    expect(lookupOut.kind === 'ok' && lookupOut.response.todaysVisits).toHaveLength(1)
-    expect(lookupOut.kind === 'ok' && lookupOut.response.todaysVisits[0]?.timeZone).toBe(
-      'America/Chicago',
-    )
+      expect(started.kind === 'ok' && started.session.visit.calendarDate).toBe('2026-12-09')
+      expect(lookupOut.kind === 'ok' && lookupOut.response.todaysVisits).toHaveLength(1)
+      expect(lookupOut.kind === 'ok' && lookupOut.response.todaysVisits[0]?.timeZone).toBe(
+        'America/Chicago',
+      )
+    }
   })
 })

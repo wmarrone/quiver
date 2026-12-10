@@ -193,6 +193,23 @@ export function resolvePresenterTimeZone(timeZone: string | null | undefined): s
 }
 
 /**
+ * Single owner for converting an instant + raw location time zone into the presenter/launch
+ * calendar date (`YYYY-MM-DD`) and resolved IANA time zone. Both `carePresenterService` and
+ * `cdrLaunchLookupService` (via `isSameCalendarDayInZone`) use this helper so valid, null, and
+ * invalid zones always agree.
+ */
+export function presenterCalendarDateInZone(
+  iso: string,
+  timeZone: string | null | undefined,
+): { calendarDate: string | null; timeZone: string } {
+  const resolvedZone = resolvePresenterTimeZone(timeZone)
+  return {
+    calendarDate: calendarDateInZone(iso, resolvedZone),
+    timeZone: resolvedZone,
+  }
+}
+
+/**
  * Check whether `visitIso` falls on the same local calendar day as `nowIso` in the resolved
  * presenter zone. Returns both the boolean decision and the exact resolved zone used.
  */
@@ -201,12 +218,11 @@ export function isSameCalendarDayInZone(
   nowIso: string,
   timeZone: string | null | undefined,
 ): { sameDay: boolean; timeZone: string } {
-  const resolvedZone = resolvePresenterTimeZone(timeZone)
-  const visitDay = calendarDateInZone(visitIso, resolvedZone)
-  const today = calendarDateInZone(nowIso, resolvedZone)
+  const visit = presenterCalendarDateInZone(visitIso, timeZone)
+  const today = calendarDateInZone(nowIso, visit.timeZone)
   return {
-    sameDay: visitDay != null && today != null && visitDay === today,
-    timeZone: resolvedZone,
+    sameDay: visit.calendarDate != null && today != null && visit.calendarDate === today,
+    timeZone: visit.timeZone,
   }
 }
 
