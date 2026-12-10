@@ -25,6 +25,7 @@ function makeContract120(i: number): VendorContractResponse {
   const isTarget = i === 115
   return {
     id: i + 1,
+    slug: `vc-${i}`,
     orgId: isTarget ? 20 : 10,
     ownerOrgSlug: isTarget ? 'prac-z' : 'prac-a',
     ownerName: isTarget ? 'Zeta Practice' : 'Alpha Practice',
