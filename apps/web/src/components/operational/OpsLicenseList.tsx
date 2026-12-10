@@ -10,8 +10,10 @@ import {
 } from '@/components/operational/opsListContext'
 import { OPS_LENS_ALL, OpsOuTagFilters } from '@/components/operational/OpsOuTagFilters'
 import { licenseTypeName } from '@/components/operational/catalogTypeName'
+import { OpsDueDateCell } from '@/components/operational/OpsDueDateCell'
 import { OpsLicenseForm } from '@/components/operational/OpsLicenseForm'
 import { sortBlanksLast } from '@/components/operational/sortBlanksLast'
+import { upcomingLicenseDue } from '@/components/operational/upcomingDueDate'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useOpsLicensesList } from '@/hooks/useOpsLicenses'
 import type { OpsLicenseResponse } from '@quiver/types'
@@ -25,6 +27,7 @@ import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Label } from '@quiver/core-ui/components/ui/label'
 import { Switch } from '@quiver/core-ui/components/ui/switch'
+import { TooltipProvider } from '@quiver/core-ui/components/ui/tooltip'
 import { BadgeCheck } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
@@ -112,6 +115,24 @@ export function OpsLicenseList({ context }: OpsLicenseListProps = {}) {
         header: ({ column }) => <DataTableColumnHeader column={column} title="Expiration" />,
         cell: ({ row }) => row.original.expirationDate ?? '—',
         meta: { label: 'Expiration' },
+      },
+      {
+        id: 'upcomingDue',
+        accessorFn: (l) => upcomingLicenseDue(l)?.isoDate ?? null,
+        sortingFn: sortBlanksLast,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Upcoming due date" />,
+        cell: ({ row }) => {
+          const due = upcomingLicenseDue(row.original)
+          return (
+            <OpsDueDateCell
+              dueDate={due?.isoDate ?? null}
+              deactivatedAt={row.original.deactivatedAt}
+              label={due?.label ?? null}
+              statusPrefix={due != null ? `${due.label}:` : ''}
+            />
+          )
+        },
+        meta: { label: 'Upcoming due date' },
       },
     ]
 
@@ -263,29 +284,31 @@ export function OpsLicenseList({ context }: OpsLicenseListProps = {}) {
 
   return (
     <div className="flex flex-col gap-4">
-      <DataTable
-        data={rows}
-        columns={columns}
-        getRowId={(r) => r.slug}
-        accessibleName="Licenses"
-        toolbar={toolbar}
-        toolbarEnd={toolbarEnd}
-        isLoading={listQuery.isLoading}
-        searchPlaceholder="Search licenses…"
-        initialSorting={[{ id: 'expiration', desc: false }]}
-        emptyState={
-          <EmptyState
-            icon={BadgeCheck}
-            title={showDeactivated ? 'No licenses match' : 'No licenses yet'}
-            description={
-              showDeactivated
-                ? 'Try turning off “Load deactivated” or add a license.'
-                : 'Add business operating permits, sales-tax registrations, occupancy certificates, and related licenses.'
-            }
-            noFilterMatches={showDeactivated}
-          />
-        }
-      />
+      <TooltipProvider>
+        <DataTable
+          data={rows}
+          columns={columns}
+          getRowId={(r) => r.slug}
+          accessibleName="Licenses"
+          toolbar={toolbar}
+          toolbarEnd={toolbarEnd}
+          isLoading={listQuery.isLoading}
+          searchPlaceholder="Search licenses…"
+          initialSorting={[{ id: 'expiration', desc: false }]}
+          emptyState={
+            <EmptyState
+              icon={BadgeCheck}
+              title={showDeactivated ? 'No licenses match' : 'No licenses yet'}
+              description={
+                showDeactivated
+                  ? 'Try turning off “Load deactivated” or add a license.'
+                  : 'Add business operating permits, sales-tax registrations, occupancy certificates, and related licenses.'
+              }
+              noFilterMatches={showDeactivated}
+            />
+          }
+        />
+      </TooltipProvider>
 
       <OpsLicenseForm
         open={formOpen}
