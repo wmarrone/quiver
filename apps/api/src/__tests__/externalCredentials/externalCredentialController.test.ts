@@ -1352,4 +1352,41 @@ describe('externalCredentialController', () => {
       { passwordPreview: 'ab…12', canReveal: true, canWrite: false },
     ])
   })
+
+  it('excludes non-vendor credentials reachable only via master-data scope from list, rotations, and reveal', async () => {
+    vi.mocked(resolveReadableOpsScopeOrgIds).mockResolvedValue([7])
+    vi.mocked(resolveMasterDataScopeOrgIds).mockResolvedValue([5, 7])
+    const parentLocRow = locationCredential()
+    credRepo.find = vi.fn().mockResolvedValue([parentLocRow])
+    credRepo.findOne = vi.fn().mockResolvedValue(parentLocRow)
+
+    const c = controller()
+    const principal = practiceReaderPrincipal()
+
+    const orgListRes = mockRes()
+    await c.list({ principal, query: {} } as unknown as Request, orgListRes, vi.fn())
+    expect(orgListRes.statusCode).toBe(200)
+    expect(orgListRes.body).toEqual([])
+
+    const rotRes = mockRes()
+    await c.listRotations(
+      { principal, params: { slug: 'credslug123456789012345' } } as unknown as Request,
+      rotRes,
+      vi.fn(),
+    )
+    expect(rotRes.statusCode).toBe(404)
+
+    const revRes = mockRes()
+    await c.reveal(
+      {
+        principal,
+        params: { slug: 'credslug123456789012345' },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      revRes,
+      vi.fn(),
+    )
+    expect(revRes.statusCode).toBe(404)
+    expect(encryptedFields.decrypt).not.toHaveBeenCalled()
+  })
 })

@@ -62,12 +62,14 @@ describeOrSkip('QVR-203 external credential reveal (set QUIVER_INTEGRATION_DB=1)
   let coverageNet: Org
   let coveragePractice: Org
   let regNet: Org
+  let regMember: Org
   let stranger: Org
 
   let operatorUser: User
   let parentAdmin: User
   let parentReader: User
   let memberAdmin: User
+  let regMemberAdmin: User
   let ssAdmin: User
   let ssReader: User
   let regNetReader: User
@@ -75,6 +77,7 @@ describeOrSkip('QVR-203 external credential reveal (set QUIVER_INTEGRATION_DB=1)
 
   let parentVendor: Vendor
   let memberVendor: Vendor
+  let regMemberVendor: Vendor
   let coverageNetVendor: Vendor
   let coveragePracticeVendor: Vendor
   let memberLocation: Location
@@ -82,6 +85,7 @@ describeOrSkip('QVR-203 external credential reveal (set QUIVER_INTEGRATION_DB=1)
 
   let parentCred: ExternalCredential
   let memberCred: ExternalCredential
+  let regMemberCred: ExternalCredential
   let coverageNetCred: ExternalCredential
   let coveragePracticeCred: ExternalCredential
   let memberLocCred: ExternalCredential
@@ -102,17 +106,19 @@ describeOrSkip('QVR-203 external credential reveal (set QUIVER_INTEGRATION_DB=1)
     coverageNet = await createTestOrg('QVR203 Coverage Net', NETWORK_TYPE)
     coveragePractice = await createTestOrg('QVR203 Coverage Practice', PRACTICE_TYPE)
     regNet = await createTestOrg('QVR203 Regular Net', NETWORK_TYPE)
+    regMember = await createTestOrg('QVR203 Regular Member Practice', PRACTICE_TYPE)
     stranger = await createTestOrg('QVR203 Stranger Practice', PRACTICE_TYPE)
 
     await linkOrgs(parentPg, member, PORTFOLIO_CTX)
     await linkOrgs(supportService, coverageNet, SUPPORT_SERVICE_CTX)
     await linkOrgs(coverageNet, coveragePractice, PORTFOLIO_CTX)
-    await linkOrgs(regNet, member, PORTFOLIO_CTX)
+    await linkOrgs(regNet, regMember, PORTFOLIO_CTX)
 
     operatorUser = await createTestUser(platform, true)
     parentAdmin = await createTestUser(parentPg, true)
     parentReader = await createTestUser(parentPg, false)
     memberAdmin = await createTestUser(member, true)
+    regMemberAdmin = await createTestUser(regMember, true)
     ssAdmin = await createTestUser(supportService, true)
     ssReader = await createTestUser(supportService, false)
     regNetReader = await createTestUser(regNet, false)
@@ -120,6 +126,7 @@ describeOrSkip('QVR-203 external credential reveal (set QUIVER_INTEGRATION_DB=1)
 
     parentVendor = await createTestVendor(parentPg, 'Parent Shared Vendor')
     memberVendor = await createTestVendor(member, 'Member Own Vendor')
+    regMemberVendor = await createTestVendor(regMember, 'Regular Member Vendor')
     coverageNetVendor = await createTestVendor(coverageNet, 'Coverage Net Vendor')
     coveragePracticeVendor = await createTestVendor(coveragePractice, 'Coverage Practice Vendor')
     memberLocation = await createTestLocation(member, 'Member Main Clinic')
@@ -144,6 +151,15 @@ describeOrSkip('QVR-203 external credential reveal (set QUIVER_INTEGRATION_DB=1)
       plaintextPassword: MEMBER_SECRET,
       rotatedByUserId: memberAdmin.id,
       notes: 'Member private note',
+    })
+    regMemberCred = await seedCredentialWithRotation({
+      org: regMember,
+      hostType: 'vendor',
+      hostId: regMemberVendor.id,
+      label: 'Regular Member Secret Label',
+      username: 'reg-member-user',
+      plaintextPassword: MEMBER_SECRET,
+      rotatedByUserId: regMemberAdmin.id,
     })
     coverageNetCred = await seedCredentialWithRotation({
       org: coverageNet,
@@ -371,33 +387,33 @@ describeOrSkip('QVR-203 external credential reveal (set QUIVER_INTEGRATION_DB=1)
     const app = buildRevealTestApp(regNetReader, regNet, crypto)
 
     const revRes = await request(app)
-      .post(`/api/external-credentials/${memberCred.slug}/reveal`)
-      .set('X-Org-Context', member.slug)
+      .post(`/api/external-credentials/${regMemberCred.slug}/reveal`)
+      .set('X-Org-Context', regMember.slug)
       .expect(403)
     expect(revRes.body).toMatchObject({ type: '/problems/cross-org-denied', status: 403 })
     expect(crypto.decrypt).not.toHaveBeenCalled()
-    expect(await auditRowsForCredential(memberCred.id, since)).toHaveLength(0)
+    expect(await auditRowsForCredential(regMemberCred.id, since)).toHaveLength(0)
 
     const listRes = await request(app)
       .get('/api/external-credentials')
-      .query({ hostType: 'vendor', hostSlug: memberVendor.slug })
-      .set('X-Org-Context', member.slug)
+      .query({ hostType: 'vendor', hostSlug: regMemberVendor.slug })
+      .set('X-Org-Context', regMember.slug)
       .expect(200)
     expect(listRes.body).toMatchObject([
       {
-        slug: memberCred.slug,
-        passwordPreview: memberCred.passwordPreview,
+        slug: regMemberCred.slug,
+        passwordPreview: regMemberCred.passwordPreview,
         canReveal: false,
         canWrite: false,
       },
     ])
 
     const rotRes = await request(app)
-      .get(`/api/external-credentials/${memberCred.slug}/rotations`)
-      .set('X-Org-Context', member.slug)
+      .get(`/api/external-credentials/${regMemberCred.slug}/rotations`)
+      .set('X-Org-Context', regMember.slug)
       .expect(200)
     expect(rotRes.body).toMatchObject([
-      { passwordPreview: memberCred.passwordPreview, canReveal: false },
+      { passwordPreview: regMemberCred.passwordPreview, canReveal: false },
     ])
     expect(rotRes.body[0]).not.toHaveProperty('canWrite')
   })
@@ -702,7 +718,14 @@ describeOrSkip('QVR-203 external credential reveal (set QUIVER_INTEGRATION_DB=1)
     expect(readReveal.body).toMatchObject({ type: '/problems/cross-org-denied', status: 403 })
     expect(await auditRowsForCredential(memberLocCred.id, since)).toHaveLength(0)
 
-    // Backward hop to parent-owned location is out of ops scope -> 404.
+    // Backward hop to parent-owned location is out of ops scope -> 404 (not leaked via master-data scope).
+    const mOrgWide = await request(memberApp).get('/api/external-credentials').expect(200)
+    expect(
+      (mOrgWide.body as Array<{ slug: string }>).find((r) => r.slug === parentLocCred.slug),
+    ).toBeUndefined()
+    await request(memberApp)
+      .get(`/api/external-credentials/${parentLocCred.slug}/rotations`)
+      .expect(404)
     await request(memberApp)
       .post(`/api/external-credentials/${parentLocCred.slug}/reveal`)
       .expect(404)
