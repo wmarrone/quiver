@@ -1,3 +1,4 @@
+import { classifyCalibrationStatus } from '@/components/operational/calibrationStatus'
 import { contractTypeName, licenseTypeName } from '@/components/operational/catalogTypeName'
 import {
   contractMatchesOpsContext,
@@ -413,11 +414,11 @@ export function buildOpsSignals(
       assetValueCents += valueCents
     }
 
-    const calDays = daysUntil(eq.calibrationDueDate, now)
-    if (calDays != null) {
-      if (calDays < 0) calibrationOverdue += 1
-      else if (calDays <= WARNING_DAYS) calibrationDue30 += 1
-      const calSev = severityForDays(calDays)
+    const calStatus = classifyCalibrationStatus(eq, now)
+    if (calStatus.kind === 'overdue') calibrationOverdue += 1
+    else if (calStatus.kind === 'due_soon') calibrationDue30 += 1
+    if (calStatus.daysUntil != null) {
+      const calSev = severityForDays(calStatus.daysUntil)
       if (calSev != null) {
         const label = [eq.make, eq.model].filter(Boolean).join(' ') || eq.equipmentType
         attention.push({
@@ -427,7 +428,7 @@ export function buildOpsSignals(
           title: 'Calibration due',
           detail: label,
           dueDate: eq.calibrationDueDate,
-          daysUntil: calDays,
+          daysUntil: calStatus.daysUntil,
           section: 'equipment',
         })
       }
