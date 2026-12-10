@@ -9,9 +9,21 @@ import { Badge } from '@quiver/core-ui/components/ui/badge'
 
 type IntakeSnapshotHeaderProps = {
   snapshot: ImportedIntakeSnapshotDto
-  allSnapshots: readonly ImportedIntakeSnapshotDto[]
-  selectedIndex: number
-  onSelectIndex: (index: number) => void
+  /**
+   * Latest submission timestamp across all of this patient's snapshots, or null
+   * when none is newer. Both the chart view (from `allSnapshots[0]`) and the
+   * visit workspace (from the visit-intake read) supply this single source of truth.
+   */
+  latestSubmittedAt?: string | null
+  allSnapshots?: readonly ImportedIntakeSnapshotDto[]
+  selectedIndex?: number
+  onSelectIndex?: (index: number) => void
+  /**
+   * Controls whether the DSSI-11 screener notice is rendered. Defaults to `true`
+   * for the patient chart (QVR-45) and is set to `false` on the Arrow Care
+   * Intake step (QVR-222 AC 12 / Bob #3).
+   */
+  showDssi11Notice?: boolean
 }
 
 function Dssi11OutcomeNotice({ outcome }: { outcome: Dssi11Outcome }) {
@@ -42,12 +54,19 @@ function Dssi11OutcomeNotice({ outcome }: { outcome: Dssi11Outcome }) {
 
 export function IntakeSnapshotHeader({
   snapshot,
+  latestSubmittedAt,
   allSnapshots,
-  selectedIndex,
+  selectedIndex = 0,
   onSelectIndex,
+  showDssi11Notice = true,
 }: IntakeSnapshotHeaderProps) {
-  const latest = allSnapshots[0]
-  const isOlderSnapshot = selectedIndex > 0 && latest != null
+  const resolvedLatestSubmittedAt =
+    latestSubmittedAt !== undefined ? latestSubmittedAt : (allSnapshots?.[0]?.submittedAt ?? null)
+  const isOlderByIndex = allSnapshots != null && selectedIndex > 0 && allSnapshots[0] != null
+  const isOlderByDate =
+    resolvedLatestSubmittedAt != null &&
+    Date.parse(resolvedLatestSubmittedAt) > Date.parse(snapshot.submittedAt)
+  const isOlderSnapshot = (isOlderByIndex || isOlderByDate) && resolvedLatestSubmittedAt != null
   const isUpdatedInSuno = (snapshot.snapshotVersion ?? 1) > 1
   const missingLabels = snapshot.completeness.missingRequired.map((item) => item.label)
 
@@ -76,7 +95,7 @@ export function IntakeSnapshotHeader({
           ) : null}
         </div>
 
-        {allSnapshots.length > 1 ? (
+        {allSnapshots != null && allSnapshots.length > 1 && onSelectIndex != null ? (
           <label className="flex items-center gap-2 text-sm">
             <span className="text-muted-foreground">Submission</span>
             <select
@@ -105,7 +124,7 @@ export function IntakeSnapshotHeader({
           className="rounded-md border border-blue-500/40 bg-blue-500/10 px-3 py-2 text-sm text-blue-900 dark:text-blue-200"
           role="status"
         >
-          Older intake. Latest submitted {formatDate(latest.submittedAt)}.
+          Older intake. Latest submitted {formatDate(resolvedLatestSubmittedAt)}.
         </p>
       ) : null}
 
@@ -118,7 +137,7 @@ export function IntakeSnapshotHeader({
         </p>
       ) : null}
 
-      <Dssi11OutcomeNotice outcome={snapshot.dssi11} />
+      {showDssi11Notice ? <Dssi11OutcomeNotice outcome={snapshot.dssi11} /> : null}
     </div>
   )
 }

@@ -635,4 +635,45 @@ describe('PatientIntakeSection (QVR-45-AC3, BH4, AC5, AC6, FLO45P-1..5, Bob R1 #
     await user.selectOptions(picker, '1')
     expect(screen.queryByText('Updated in Suno')).not.toBeInTheDocument()
   })
+
+  it('QVR-222 Bob #9: mounts #patient-intake anchor and pre-selects snapshot matching ?intake=<slug>', async () => {
+    const newer = buildGoldenSnapshot({
+      snapshotSlug: 'snap_newer_slug_01',
+      submittedAt: '2026-12-05T15:00:00.000Z',
+    })
+    const older = buildGoldenSnapshot({
+      snapshotSlug: 'snap_older_slug_02',
+      submittedAt: '2026-11-15T15:00:00.000Z',
+    })
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const reader: PatientIntakeChartReader = vi.fn().mockResolvedValue({
+      status: 'connected',
+      assignmentActive: true,
+      snapshots: [newer, older],
+    })
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter
+          initialEntries={[
+            '/clinical-review/patients/pat_synthetic_01?intake=snap_older_slug_02#patient-intake',
+          ]}
+        >
+          <PatientIntakeSection
+            patientSlug="pat_synthetic_01"
+            enabled
+            reader={reader}
+            templates={TEST_TEMPLATES}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    expect(
+      await screen.findByText(`As of ${formatDate('2026-11-15T15:00:00.000Z')}`),
+    ).toBeInTheDocument()
+    expect(container.querySelector('#patient-intake')).not.toBeNull()
+    expect(screen.getByText(/Older intake\./)).toBeInTheDocument()
+    const picker = screen.getByLabelText('Intake submission') as HTMLSelectElement
+    expect(picker.value).toBe('1')
+  })
 })

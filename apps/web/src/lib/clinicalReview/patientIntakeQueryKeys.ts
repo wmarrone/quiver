@@ -21,6 +21,25 @@ export function patientIntakeChartKey(input: {
   ]
 }
 
+export function patientIntakeVisitKey(input: {
+  orgSlug: string | null
+  xOrgContext: string | null
+  practiceKey: string | null
+  patientSlug: string
+  visitSlug: string
+}): readonly unknown[] {
+  return [
+    'cdr',
+    'patientIntake',
+    'visit',
+    input.orgSlug,
+    input.xOrgContext,
+    input.practiceKey,
+    input.patientSlug,
+    input.visitSlug,
+  ]
+}
+
 export function unmatchedIntakeListKey(input: {
   orgSlug: string | null
   xOrgContext: string | null

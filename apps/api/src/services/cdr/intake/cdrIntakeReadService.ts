@@ -16,7 +16,10 @@ import { CdrIntakeSnapshotLink } from '../../../entities/CdrIntakeSnapshotLink'
 import { CdrPatient } from '../../../entities/CdrPatient'
 import { CdrVisit } from '../../../entities/CdrVisit'
 import { Location } from '../../../entities/Location'
-import { evaluateIntakeDemographicDiscrepancies } from './intakeDiscrepancyEvaluator'
+import {
+  evaluateIntakeDemographicDiscrepancies,
+  evaluateIntakeDemographicDiscrepanciesWithRecordValues,
+} from './intakeDiscrepancyEvaluator'
 import { retryUnlinkedCutoff } from './intakePatientLinker'
 import { resolveVisitEndCutoff, selectSnapshotForVisit } from './visitEndCutoff'
 
@@ -245,10 +248,13 @@ export async function getPatientIntakeForVisit(
         status: 'not_connected',
         assignmentActive: false,
         snapshot: null,
+        discrepanciesChecked: false,
+        latestSubmittedAt: null,
       },
     }
   }
 
+  const latestSubmittedAt = rows[0]?.snapshot.submittedAt.toISOString() ?? null
   const cutoff = resolveVisitEndCutoff(visit, location?.timeZone ?? null)
   const selected = selectSnapshotForVisit({
     snapshots: rows.map((row) => ({
@@ -272,15 +278,22 @@ export async function getPatientIntakeForVisit(
         status: 'connected',
         assignmentActive,
         snapshot: null,
+        discrepanciesChecked: false,
+        latestSubmittedAt,
+        discrepancyRecordValues: {},
       },
     }
   }
 
-  // FLO221P-3: return discrepancies ONLY when the selected snapshot is the patient's latest.
+  // FLO221P-3 & QVR-222 AC 2: return discrepancies + matching recordValues ONLY when
+  // the selected snapshot is the patient's latest; always return latestSubmittedAt.
   const isLatestForPatient = rows[0]?.snapshot.id === selected.row.snapshot.id
-  const discrepancies = isLatestForPatient
-    ? evaluateIntakeDemographicDiscrepancies(selected.row.snapshot.answersJson, patient)
-    : []
+  const evaluated = isLatestForPatient
+    ? evaluateIntakeDemographicDiscrepanciesWithRecordValues(
+        selected.row.snapshot.answersJson,
+        patient,
+      )
+    : { discrepancies: [], recordValues: {} }
 
   return {
     kind: 'ok',
@@ -292,8 +305,11 @@ export async function getPatientIntakeForVisit(
       snapshot: toSnapshotDto({
         row: selected.row,
         patientSlug: patient.slug,
-        discrepancies,
+        discrepancies: evaluated.discrepancies,
       }),
+      discrepanciesChecked: isLatestForPatient,
+      latestSubmittedAt,
+      discrepancyRecordValues: evaluated.recordValues,
     },
   }
 }

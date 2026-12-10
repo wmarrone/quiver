@@ -133,6 +133,13 @@ function makeWorkspace(
     activePriorReferralHold: null,
     priorReferralHoldUnknown: false,
     hasLaterVisitTakenPlace: false,
+    capabilities: {
+      canRecordReferralHold: true,
+      canEditReferralHold: true,
+      canMarkIntakeReviewed: true,
+      canClearReferralHold: true,
+      canRemoveReferralInError: true,
+    },
     ...overrides,
   }
 }
@@ -692,5 +699,72 @@ describe('ResultsStepPanel & CounselingOutcomeForm (QVR-224-AC1b..c, AC3, AC6a..
         referralRemovedReason: null,
       }),
     )
+  })
+
+  it('QVR-222 X4 & capabilities fail-closed: disables clearance when capability is false/missing and hides checkbox when intake already cleared prior hold', () => {
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    const { rerender } = render(
+      <ResultsStepPanel
+        patientSlug={PATIENT_SLUG}
+        visitSlug={VISIT_SLUG}
+        workspace={makeWorkspace({
+          capabilities: undefined,
+          activePriorReferralHold: {
+            visitSlug: PRIOR_VISIT_SLUG,
+            visitDate: '2026-10-15',
+            source: 'results_referral',
+          },
+        })}
+        sectionKey="resultsOutcome"
+        saving={false}
+        onSaveSection={onSave}
+      />,
+    )
+    const expectedLabel = `Medical clearance received for the referral on ${formatDate('2026-10-15')}`
+    expect(screen.getByLabelText(expectedLabel)).toBeDisabled()
+
+    rerender(
+      <ResultsStepPanel
+        patientSlug={PATIENT_SLUG}
+        visitSlug={VISIT_SLUG}
+        workspace={makeWorkspace({
+          capabilities: {
+            canRecordReferralHold: true,
+            canEditReferralHold: true,
+            canMarkIntakeReviewed: true,
+            canClearReferralHold: true,
+            canRemoveReferralInError: true,
+          },
+          activePriorReferralHold: {
+            visitSlug: PRIOR_VISIT_SLUG,
+            visitDate: '2026-10-15',
+            source: 'results_referral',
+          },
+          sections: {
+            ...makeWorkspace().sections,
+            intakeReview: {
+              data: {
+                schemaVersion: 1,
+                hold: {
+                  kind: 'cleared',
+                  clearedAt: '2026-11-30T10:00:00.000Z',
+                  clearedByDisplayName: 'Pat Example',
+                  clearedActingAsDisplayName: null,
+                  clearedSource: 'prior_visit_hold',
+                  clearedPriorHoldVisitSlug: PRIOR_VISIT_SLUG,
+                },
+                review: null,
+                history: [],
+              },
+              version: 1,
+            },
+          },
+        })}
+        sectionKey="resultsOutcome"
+        saving={false}
+        onSaveSection={onSave}
+      />,
+    )
+    expect(screen.queryByTestId('prior-referral-clearance-checkbox')).not.toBeInTheDocument()
   })
 })

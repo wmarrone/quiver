@@ -1,5 +1,9 @@
 import { Link } from 'react-router-dom'
-import { resolveActiveReferralHoldState, type CareVisitWorkspaceResponse } from '@quiver/types'
+import {
+  hasUnreadableReferralHoldSection,
+  resolveActiveReferralHoldState,
+  type CareVisitWorkspaceResponse,
+} from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { useCdrPatient } from '@/hooks/useCdrPatients'
 import { liveCdrPatientDetail } from '@/lib/clinicalReview/liveCdrPatientDetail'
@@ -8,6 +12,8 @@ import { formatDate } from '@/lib/format'
 export interface WorkspaceHeaderProps {
   patientSlug: string
   workspace: CareVisitWorkspaceResponse
+  /** Navigates to the Intake step when an active current-visit intake hold is shown (QVR-222 AC 24). */
+  onNavigateToIntake?: () => void
 }
 
 function formatPatientName(
@@ -26,11 +32,15 @@ function formatPatientName(
 }
 
 /**
- * Top context header for an Arrow Care visit workspace (QVR-268-AC2a, AC2e, BH268P-5).
- * Hold badge renders first right after the visit type; the BH268P-5 unknown-status warning badge
- * sits directly to its right when `priorReferralHoldUnknown` is true and never blocks any step.
+ * Top context header for an Arrow Care visit workspace (QVR-268-AC2a, AC2e, BH268P-5, QVR-222 AC 24/25).
+ * Hold badge renders first right after the visit type; unknown-status warning badges sit directly
+ * to its right when current or earlier hold sections are unreadable and never block any step.
  */
-export function WorkspaceHeader({ patientSlug, workspace }: WorkspaceHeaderProps) {
+export function WorkspaceHeader({
+  patientSlug,
+  workspace,
+  onNavigateToIntake,
+}: WorkspaceHeaderProps) {
   const patientQuery = useCdrPatient(patientSlug)
   const livePatient = liveCdrPatientDetail(patientQuery.data)
   const patientName = formatPatientName(livePatient, patientQuery.isLoading)
@@ -46,6 +56,12 @@ export function WorkspaceHeader({ patientSlug, workspace }: WorkspaceHeaderProps
     workspace.visitDate,
     workspace.activePriorReferralHold,
   )
+  const currentHoldUnreadable = hasUnreadableReferralHoldSection(workspace.sections)
+  const showIntakeClearanceLink =
+    holdState.active &&
+    holdState.source === 'intake_hold' &&
+    holdState.visitSlug == null &&
+    onNavigateToIntake != null
 
   return (
     <header className="flex flex-col gap-2 border-b pb-4" data-testid="workspace-header">
@@ -82,6 +98,27 @@ export function WorkspaceHeader({ patientSlug, workspace }: WorkspaceHeaderProps
               {holdState.visitDate != null
                 ? `Medical referral hold since ${formatDate(holdState.visitDate)}`
                 : 'Medical referral hold'}
+            </Badge>
+          ) : null}
+
+          {showIntakeClearanceLink ? (
+            <button
+              type="button"
+              className="text-primary text-xs font-medium underline"
+              onClick={onNavigateToIntake}
+              data-testid="header-intake-clearance-link"
+            >
+              Record clearance on Intake
+            </button>
+          ) : null}
+
+          {currentHoldUnreadable ? (
+            <Badge
+              role="status"
+              data-testid="current-referral-hold-unknown-badge"
+              className="border-warning-border bg-warning-tint text-warning-foreground border"
+            >
+              Referral hold status unknown
             </Badge>
           ) : null}
 

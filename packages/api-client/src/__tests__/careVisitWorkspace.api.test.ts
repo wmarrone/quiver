@@ -140,4 +140,64 @@ describe('careVisitWorkspace api-client', () => {
       ),
     ).toBeNull()
   })
+
+  it('GET parses capabilities and client.cdr.getPatientVisitIntake parses QVR-222 visit fields', async () => {
+    const sections = emptySections()
+    const payload: CareVisitWorkspaceResponse = {
+      workspaceSlug: 'w'.repeat(24),
+      patientSlug: PATIENT,
+      visitSlug: VISIT,
+      visitDate: '2026-12-01',
+      appointmentTypeKey: 'testing',
+      appointmentTypeName: 'New Patient Eval',
+      railMode: 'eval',
+      sections,
+      stepStatuses: deriveWorkspaceStepStatuses(sections),
+      priorEvaluationContext: null,
+      activePriorReferralHold: null,
+      priorReferralHoldUnknown: false,
+      capabilities: {
+        canRecordReferralHold: true,
+        canEditReferralHold: true,
+        canMarkIntakeReviewed: true,
+        canClearReferralHold: false,
+        canRemoveReferralInError: false,
+      },
+    }
+    server.use(
+      http.get(`${baseUrl}/api/cdr/patients/${PATIENT}/visits/${VISIT}/workspace`, () =>
+        HttpResponse.json(payload),
+      ),
+      http.get(`${baseUrl}/api/cdr/patients/${PATIENT}/visits/${VISIT}/intake`, ({ request }) => {
+        expect(request.headers.get('X-Org-Context')).toBe('clinic-a')
+        return HttpResponse.json({
+          status: 'connected',
+          assignmentActive: true,
+          snapshot: null,
+          discrepanciesChecked: false,
+          latestSubmittedAt: '2026-12-01T12:00:00.000Z',
+          discrepancyRecordValues: { email: 'pat@example.test' },
+        })
+      }),
+    )
+    const client = new ApiClient({ baseUrl, defaultTimeoutMs: 0 })
+    const ws = await client.careVisitWorkspace.get(PATIENT, VISIT, 'clinic-a')
+    expect(ws.capabilities).toEqual({
+      canRecordReferralHold: true,
+      canEditReferralHold: true,
+      canMarkIntakeReviewed: true,
+      canClearReferralHold: false,
+      canRemoveReferralInError: false,
+    })
+
+    const visitIntake = await client.cdr.getPatientVisitIntake(PATIENT, VISIT, 'clinic-a')
+    expect(visitIntake).toEqual({
+      status: 'connected',
+      assignmentActive: true,
+      snapshot: null,
+      discrepanciesChecked: false,
+      latestSubmittedAt: '2026-12-01T12:00:00.000Z',
+      discrepancyRecordValues: { email: 'pat@example.test' },
+    })
+  })
 })

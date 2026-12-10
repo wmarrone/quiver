@@ -4,6 +4,7 @@ import {
   RESULTS_COUNSELING_OUTCOMES,
   RESULTS_OUTCOME_REASONS_BY_OUTCOME,
   RESULTS_OUTCOME_SUMMARY_NOTE_MAX_CHARS,
+  intakeReviewWireSectionSchema,
   reasonCodeRequiresSummaryNote,
   resultsOutcomeSectionSchema,
   type CareVisitWorkspaceResponse,
@@ -15,7 +16,11 @@ import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Label } from '@quiver/core-ui/components/ui/label'
 import { Textarea } from '@quiver/core-ui/components/ui/textarea'
-import { formatDate } from '@/lib/format'
+import {
+  REFERRAL_CONTROL_SELECT_CLS,
+  ReferralRemovalFieldset,
+  formatPriorHoldClearanceLabel,
+} from './ReferralHoldControls'
 
 const OUTCOME_LABELS: Record<ResultsCounselingOutcome, string> = {
   proceedsToRecommendation: 'Proceeds to recommendation',
@@ -71,47 +76,14 @@ function buildPayload(args: {
   return parsed.success ? parsed.data : null
 }
 
-const SELECT_CLS =
-  'border-input bg-background ring-offset-background focus-visible:ring-ring shadow-xs flex h-9 w-full rounded-md border px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2'
-
-function ReferralRemovalFieldset(props: {
-  idPrefix: string
-  hasLaterVisitTakenPlace: boolean
-  removalChoice: ReferralRemovedReason | null
-  saving: boolean
-  onSelect: (reason: ReferralRemovedReason) => void
-}) {
+function parseIntakeClearedPriorHold(raw: unknown): boolean {
+  if (raw == null) return false
+  const parsed = intakeReviewWireSectionSchema.safeParse(raw)
+  if (!parsed.success) return false
+  const hold = parsed.data.hold
   return (
-    <fieldset
-      className="border-warning-border bg-warning-tint/40 flex flex-col gap-2 rounded-md border p-3"
-      data-testid="referral-removal-prompt"
-    >
-      <legend className="px-1 text-sm font-medium">Why is the referral being removed?</legend>
-      {!props.hasLaterVisitTakenPlace ? (
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="radio"
-            name={`${props.idPrefix}-removal-reason`}
-            value="entered_in_error"
-            checked={props.removalChoice === 'entered_in_error'}
-            onChange={() => props.onSelect('entered_in_error')}
-            disabled={props.saving}
-          />
-          <span>Referral entered in error</span>
-        </label>
-      ) : null}
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="radio"
-          name={`${props.idPrefix}-removal-reason`}
-          value="clearance_received"
-          checked={props.removalChoice === 'clearance_received'}
-          onChange={() => props.onSelect('clearance_received')}
-          disabled={props.saving}
-        />
-        <span>Medical clearance received</span>
-      </label>
-    </fieldset>
+    hold.kind === 'cleared' &&
+    (hold.clearedSource === 'prior_visit_hold' || hold.clearedSource === 'both')
   )
 }
 
@@ -151,10 +123,17 @@ export function CounselingOutcomeForm({
   const reasonOptions = outcome === '' ? [] : RESULTS_OUTCOME_REASONS_BY_OUTCOME[outcome]
   const isRemovingSavedReferral =
     saved?.outcome === 'medicalReferral' && outcome !== '' && outcome !== 'medicalReferral'
-  // Fail closed when an older API omits hasLaterVisitTakenPlace during a rolling deploy.
+  // Fail closed when an older API omits hasLaterVisitTakenPlace or capabilities during a rolling deploy.
   const hasLaterVisitTakenPlace = workspace.hasLaterVisitTakenPlace ?? true
+  const canClearReferralHold = workspace.capabilities?.canClearReferralHold ?? false
+  const intakeAlreadyClearedPriorHold = useMemo(
+    () => parseIntakeClearedPriorHold(workspace.sections.intakeReview.data),
+    [workspace.sections.intakeReview.data],
+  )
   const showPriorHoldCheckbox =
-    workspace.activePriorReferralHold != null && !isRemovingSavedReferral
+    workspace.activePriorReferralHold != null &&
+    !isRemovingSavedReferral &&
+    !intakeAlreadyClearedPriorHold
   const outcomeMissing = outcome === ''
   const reasonInClosedList =
     reasonCode != null && reasonOptions.some((opt) => opt.code === reasonCode)
@@ -162,8 +141,16 @@ export function CounselingOutcomeForm({
   const noteRequired = reasonInClosedList && reasonCodeRequiresSummaryNote(reasonCode)
   const noteMissing = noteRequired && summaryNote.trim().length === 0
   const removalMissing = isRemovingSavedReferral && removalChoice == null
+  const clearanceForbidden =
+    !canClearReferralHold &&
+    (isRemovingSavedReferral || (medicalClearanceReceived && !saved?.medicalClearanceReceived))
   const canSubmit =
-    !saving && !outcomeMissing && !reasonMissing && !noteMissing && !removalMissing
+    !saving &&
+    !outcomeMissing &&
+    !reasonMissing &&
+    !noteMissing &&
+    !removalMissing &&
+    !clearanceForbidden
 
   function handleOutcomeChange(nextOutcome: ResultsCounselingOutcome | '') {
     setOutcome(nextOutcome)
@@ -204,10 +191,7 @@ export function CounselingOutcomeForm({
     }
   }
 
-  const priorHoldLabel =
-    workspace.activePriorReferralHold?.visitDate != null
-      ? `Medical clearance received for the referral on ${formatDate(workspace.activePriorReferralHold.visitDate)}`
-      : 'Medical clearance received'
+  const priorHoldLabel = formatPriorHoldClearanceLabel(workspace.activePriorReferralHold?.visitDate)
 
   return (
     <form
@@ -219,7 +203,7 @@ export function CounselingOutcomeForm({
         <Label htmlFor={`${idPrefix}-outcome`}>Counseling outcome</Label>
         <select
           id={`${idPrefix}-outcome`}
-          className={SELECT_CLS}
+          className={REFERRAL_CONTROL_SELECT_CLS}
           value={outcome}
           onChange={(e) => handleOutcomeChange(e.target.value as ResultsCounselingOutcome | '')}
           disabled={saving}
@@ -239,7 +223,7 @@ export function CounselingOutcomeForm({
           <Label htmlFor={`${idPrefix}-reason`}>Reason</Label>
           <select
             id={`${idPrefix}-reason`}
-            className={SELECT_CLS}
+            className={REFERRAL_CONTROL_SELECT_CLS}
             value={reasonCode ?? ''}
             onChange={(e) => {
               setReasonCode(e.target.value || null)
@@ -264,6 +248,7 @@ export function CounselingOutcomeForm({
           hasLaterVisitTakenPlace={hasLaterVisitTakenPlace}
           removalChoice={removalChoice}
           saving={saving}
+          canClearReferralHold={canClearReferralHold}
           onSelect={setRemovalChoice}
         />
       ) : null}
@@ -276,7 +261,7 @@ export function CounselingOutcomeForm({
           <input
             type="checkbox"
             checked={medicalClearanceReceived}
-            disabled={saving || outcome === 'medicalReferral'}
+            disabled={saving || outcome === 'medicalReferral' || !canClearReferralHold}
             onChange={(e) => setMedicalClearanceReceived(e.target.checked)}
           />
           <span>{priorHoldLabel}</span>

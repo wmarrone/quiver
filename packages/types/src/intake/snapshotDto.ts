@@ -32,6 +32,17 @@ export const INTAKE_DISCREPANCY_FLAGS = [
 ] as const
 export type IntakeDiscrepancyFlag = (typeof INTAKE_DISCREPANCY_FLAGS)[number]
 
+export const INTAKE_DEMOGRAPHIC_DISCREPANCY_CONCEPT_KEYS = [
+  'full_name',
+  'preferred_name',
+  'dob',
+  'phone.number',
+  'email',
+  'address',
+] as const
+export type IntakeDemographicDiscrepancyConceptKey =
+  (typeof INTAKE_DEMOGRAPHIC_DISCREPANCY_CONCEPT_KEYS)[number]
+
 const intakeAnswerPathSchema = z
   .string()
   .refine((value) => tryParseAnswerPath(value) != null, 'Invalid intake concept key')
@@ -166,12 +177,27 @@ export const patientIntakeChartResponseSchema = z.discriminatedUnion('status', [
 
 export type PatientIntakeChartResponse = z.infer<typeof patientIntakeChartResponseSchema>
 
+const intakeDiscrepancyRecordValuesSchema = z
+  .object({
+    full_name: z.string().nullable().optional(),
+    preferred_name: z.string().nullable().optional(),
+    dob: z.string().nullable().optional(),
+    'phone.number': z.string().nullable().optional(),
+    email: z.string().nullable().optional(),
+    address: z.string().nullable().optional(),
+  })
+  .strict()
+
+export type IntakeDiscrepancyRecordValues = z.infer<typeof intakeDiscrepancyRecordValuesSchema>
+
 export const patientIntakeForVisitResponseSchema = z.discriminatedUnion('status', [
   z
     .object({
       status: z.literal('not_connected'),
       assignmentActive: z.boolean().optional(),
       snapshot: z.null(),
+      discrepanciesChecked: z.boolean().optional(),
+      latestSubmittedAt: z.string().nullable().optional(),
     })
     .strict(),
   z
@@ -179,6 +205,9 @@ export const patientIntakeForVisitResponseSchema = z.discriminatedUnion('status'
       status: z.literal('connected'),
       assignmentActive: z.boolean().optional(),
       snapshot: importedIntakeSnapshotDtoSchema.nullable(),
+      discrepanciesChecked: z.boolean().optional(),
+      latestSubmittedAt: z.string().nullable().optional(),
+      discrepancyRecordValues: intakeDiscrepancyRecordValuesSchema.optional(),
     })
     .strict(),
 ])

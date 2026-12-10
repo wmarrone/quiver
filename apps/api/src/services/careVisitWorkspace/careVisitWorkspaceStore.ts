@@ -4,10 +4,11 @@ import type {
   QuiverAppointmentTypeKey,
 } from '@quiver/types'
 import type {
-  CareWorkspaceReferralTransition,
-  ResultsOutcomeTransitionCode,
-  ResultsOutcomeTransitionDecision,
-} from './resultsOutcomeTransition'
+  CareWorkspaceReferralTransitionAudit,
+  CareWorkspaceTransitionErrorCode,
+  SectionTransitionContext,
+  SectionTransitionDecision,
+} from './sectionTransitionRegistry'
 
 export interface WorkspaceLiveVisitRow {
   patientId: number
@@ -41,11 +42,10 @@ export interface PriorEvaluationContextRow {
   coveragePresentation: unknown | null
 }
 
-export interface UpsertTransitionContext {
-  previousRaw: unknown | null
-  getHasLaterVisitTakenPlace: () => Promise<boolean>
-  getActivePriorHoldVisitSlug: () => Promise<string | null>
-}
+export type UpsertTransitionContext = Omit<
+  SectionTransitionContext,
+  'nextPayload' | 'actor' | 'nowIso' | 'clearancePolicyMode'
+>
 
 export interface UpsertSectionAtomicParams {
   orgId: number
@@ -57,14 +57,14 @@ export interface UpsertSectionAtomicParams {
   actorUserId: number
   actingAsUserId: number | null
   now?: Date
-  validateTransition?: (ctx: UpsertTransitionContext) => Promise<ResultsOutcomeTransitionDecision>
+  validateTransition?: (ctx: UpsertTransitionContext) => Promise<SectionTransitionDecision>
 }
 
 export interface UpsertBeforeCommitContext {
   workspaceId: number
   workspaceSlug: string
   version: number
-  referralTransition?: CareWorkspaceReferralTransition
+  referralTransition?: CareWorkspaceReferralTransitionAudit
   clearedPriorHoldVisitSlug?: string
 }
 
@@ -72,7 +72,8 @@ export type UpsertSectionAtomicResult =
   | { kind: 'not_found' }
   | {
       kind: 'transition_rejected'
-      code: ResultsOutcomeTransitionCode
+      status?: 400 | 403
+      code: CareWorkspaceTransitionErrorCode
       message: string
     }
   | {
@@ -85,7 +86,8 @@ export type UpsertSectionAtomicResult =
       workspaceId: number
       workspaceSlug: string
       version: number
-      referralTransition?: CareWorkspaceReferralTransition
+      storedPayload?: unknown
+      referralTransition?: CareWorkspaceReferralTransitionAudit
       clearedPriorHoldVisitSlug?: string
     }
 
@@ -126,6 +128,8 @@ export interface CareVisitWorkspaceStore {
     liveVisit: WorkspaceLiveVisitRow,
     now?: Date,
   ): Promise<boolean>
+
+  resolveActorDisplayNames?(userIds: readonly number[]): Promise<Map<number, string>>
 
   upsertSectionAtomic(
     params: UpsertSectionAtomicParams,

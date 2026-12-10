@@ -118,7 +118,11 @@ export function CareVisitWorkspacePage({ patientSlug, visitSlug }: CareVisitWork
 
   return (
     <div className="flex flex-col gap-4 p-4" data-testid="care-visit-workspace">
-      <WorkspaceHeader patientSlug={patientSlug} workspace={workspace} />
+      <WorkspaceHeader
+        patientSlug={patientSlug}
+        workspace={workspace}
+        onNavigateToIntake={() => setSelectedStep('intake')}
+      />
 
       <WorkspacePresenterBar patientSlug={patientSlug} visitSlug={visitSlug} />
 

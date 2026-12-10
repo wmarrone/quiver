@@ -2,7 +2,12 @@ import express from 'express'
 import request from 'supertest'
 import type { DataSource } from 'typeorm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ARROW_PATIENT_INTAKE_SLUG, ORG_TYPE_BY_KEY, PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
+import {
+  ARROW_PATIENT_INTAKE_SLUG,
+  ORG_TYPE_BY_KEY,
+  PLATFORM_ORG_TYPE_CODE,
+  patientIntakeForVisitResponseSchema,
+} from '@quiver/types'
 import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
 import { createOrgIntakeAssignmentController } from '../../controllers/orgIntakeAssignmentController'
 import { CdrIntakeFormAssignment } from '../../entities/CdrIntakeFormAssignment'
@@ -461,7 +466,12 @@ describe('QVR-221 CDR intake & org intake-assignment routes (AC4, AC4b, AC5, AC8
           },
           conceptMappings: [],
           consentMappings: [],
-          sectionVerification: { '1': 'verified', '2': 'verified', '3': 'verified', '4': 'verified' },
+          sectionVerification: {
+            '1': 'verified',
+            '2': 'verified',
+            '3': 'verified',
+            '4': 'verified',
+          },
           dssi11Mapping: null,
         }),
       await request(app).delete(`/api/orgs/${ORG_SLUG}/intake-assignment`),
@@ -481,5 +491,77 @@ describe('QVR-221 CDR intake & org intake-assignment routes (AC4, AC4b, AC5, AC8
     const deactivatedRes = await request(app).get(`/api/orgs/${ORG_SLUG}/intake-assignment`)
     expect(deactivatedRes.status).toBe(422)
     expect(deactivatedRes.body.type).toBe('/problems/cdr-org-not-eligible')
+  })
+
+  it('QVR-222 AC 2 & AC 17: visit intake returns discrepanciesChecked, latestSubmittedAt, and discrepancyRecordValues while keeping QVR-221 guards', async () => {
+    const olderSnap = makeSnapshotEntity({
+      id: '101',
+      slug: 'snapold11111111111111111',
+      submittedAt: new Date('2026-11-11T10:00:00.000Z'),
+      answersJson: { full_name: 'Alex Sample', email: 'other@example.test' },
+    })
+    const newerSnap = makeSnapshotEntity({
+      id: '102',
+      slug: 'snapnew22222222222222222',
+      submittedAt: new Date('2026-11-14T10:00:00.000Z'),
+      answersJson: { full_name: 'Alex Sample', email: 'newest@example.test' },
+    })
+
+    // Latest snapshot selected for visit -> discrepanciesChecked=true + recordValues populated
+    grant(['bullseye.viewer'])
+    const latestAudit = vi.fn().mockResolvedValue(undefined)
+    const { app: appLatest } = buildCdrApp({
+      assignmentActive: true,
+      snapshots: [olderSnap],
+      auditLog: latestAudit,
+    })
+    const latestRes = await request(appLatest).get(
+      `/api/cdr/patients/${PATIENT_SLUG}/visits/${VISIT_SLUG}/intake`,
+    )
+    expect(latestRes.status).toBe(200)
+    const parsedLatest = patientIntakeForVisitResponseSchema.parse(latestRes.body)
+    expect(parsedLatest.status).toBe('connected')
+    if (parsedLatest.status === 'connected') {
+      expect(parsedLatest.discrepanciesChecked).toBe(true)
+      expect(parsedLatest.latestSubmittedAt).toBe('2026-11-11T10:00:00.000Z')
+      expect(parsedLatest.discrepancyRecordValues).toEqual({ email: 'alex@example.test' })
+    }
+    // Audit log carries no PHI values
+    expect(JSON.stringify(latestAudit.mock.calls)).not.toContain('alex@example.test')
+
+    // Newer snapshot exists after visit end -> older snapshot selected, discrepanciesChecked=false
+    const { app: appOlder } = buildCdrApp({
+      assignmentActive: true,
+      snapshots: [newerSnap, olderSnap],
+    })
+    const olderRes = await request(appOlder).get(
+      `/api/cdr/patients/${PATIENT_SLUG}/visits/${VISIT_SLUG}/intake`,
+    )
+    expect(olderRes.status).toBe(200)
+    const parsedOlder = patientIntakeForVisitResponseSchema.parse(olderRes.body)
+    expect(parsedOlder.status).toBe('connected')
+    if (parsedOlder.status === 'connected') {
+      expect(parsedOlder.snapshot?.snapshotSlug).toBe(olderSnap.slug)
+      expect(parsedOlder.discrepanciesChecked).toBe(false)
+      expect(parsedOlder.latestSubmittedAt).toBe('2026-11-14T10:00:00.000Z')
+      expect(parsedOlder.snapshot?.discrepancies).toEqual([])
+      expect(parsedOlder.discrepancyRecordValues).toEqual({})
+    }
+
+    // canAccessPhi=false still refused with 403
+    const { app: appNoPhi } = buildCdrApp({
+      principal: testPrincipal({
+        userId: 9,
+        orgId: ORG_ID,
+        effectiveOrgId: ORG_ID,
+        canAccessPhi: false,
+      }),
+      assignmentActive: true,
+      snapshots: [olderSnap],
+    })
+    const denied = await request(appNoPhi).get(
+      `/api/cdr/patients/${PATIENT_SLUG}/visits/${VISIT_SLUG}/intake`,
+    )
+    expect(denied.status).toBe(403)
   })
 })
