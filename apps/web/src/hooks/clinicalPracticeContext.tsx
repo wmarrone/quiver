@@ -163,7 +163,9 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
     }
     const current = searchParams.get('practice')
     if (selectedSlug == null) {
-      if (current != null) {
+      // Do not strip a reachable ?practice= on the render where ops-scope just settled
+      // before the reconciliation effect binds selectedSlug.
+      if (current != null && resolveReachableSlug(current, practices) == null) {
         const next = new URLSearchParams(searchParams)
         next.delete('practice')
         setSearchParams(next, { replace: true })
@@ -181,6 +183,7 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
     practicesLoading,
     practicesError,
     requestedPracticeUnavailable,
+    practices,
     selectedSlug,
     searchParams,
     setSearchParams,
