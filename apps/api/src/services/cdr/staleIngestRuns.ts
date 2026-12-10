@@ -1,5 +1,5 @@
-import type { DataSource, EntityManager } from 'typeorm'
-import { In, LessThan } from 'typeorm'
+import type { DataSource, EntityManager, FindOptionsWhere } from 'typeorm'
+import { In, LessThan, Not } from 'typeorm'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 
 /**
@@ -31,10 +31,17 @@ export const SCHEDULED_INCREMENTAL_SOURCE_REF = 'suno-scheduled-incremental'
 export const SCHEDULED_FULL_SOURCE_REF = 'suno-scheduled-full'
 export const VISIT_WINDOW_TIER2_SOURCE_REF = 'suno-visit-window-tier2'
 export const VISIT_WINDOW_CATCH_UP_SOURCE_REF = 'suno-visit-window-catch-up'
+/** Dedicated Lane B visit-day intake source ref (QVR-221, Bob item 2). */
+export const VISIT_DAY_INTAKE_SOURCE_REF = 'suno-visit-day-intake'
 
 export const VISIT_WINDOW_SOURCE_REFS = [
   VISIT_WINDOW_TIER2_SOURCE_REF,
   VISIT_WINDOW_CATCH_UP_SOURCE_REF,
+] as const
+
+export const SHORT_HEARTBEAT_SOURCE_REFS = [
+  ...VISIT_WINDOW_SOURCE_REFS,
+  VISIT_DAY_INTAKE_SOURCE_REF,
 ] as const
 
 export const SCHEDULED_HARVEST_SOURCE_REFS = [
@@ -66,7 +73,7 @@ export async function interruptStaleRunningIngests(
   const vwResult = await repo.update(
     {
       status: 'running',
-      sourceRef: In([...VISIT_WINDOW_SOURCE_REFS]),
+      sourceRef: In([...SHORT_HEARTBEAT_SOURCE_REFS]),
       updatedAt: LessThan(vwCutoff),
     },
     {
@@ -98,6 +105,19 @@ export async function interruptStaleRunningIngests(
 }
 
 /**
+ * Single shared live-org-ingest blocking predicate (QVR-221, Bob item 2 & Bob SF4).
+ * Excludes Lane B (`suno-visit-day-intake`) so visit-day intake runs never
+ * block scheduled harvests, attended Sync Now, connection UI status, or regular lease takeover.
+ */
+export function orgIngestBlockingWhere(orgId: number): FindOptionsWhere<CdrIngestionRun> {
+  return {
+    orgId,
+    status: 'running',
+    sourceRef: Not(VISIT_DAY_INTAKE_SOURCE_REF),
+  }
+}
+
+/**
  * Interrupt leftover `running` rows for one org after taking over that org's
  * expired lease. Do not use a cluster-wide scheduled-source update — overlapping
  * ticks mean another org's harvest may still be live.
@@ -109,12 +129,36 @@ export async function interruptRunningIngestsForOrg(
 ): Promise<number> {
   const now = opts.now ?? new Date()
   const result = await source.getRepository(CdrIngestionRun).update(
-    { orgId, status: 'running' },
+    orgIngestBlockingWhere(orgId),
     {
       status: 'interrupted',
       finishedAt: now,
       errorsSummary: {
         interrupted_reason: opts.reason ?? 'stale_org_lease_takeover',
+      },
+    },
+  )
+  return result.affected ?? 0
+}
+
+/**
+ * Interrupt leftover visit-day intake `running` rows for one org after taking
+ * over an expired `cdr_intake_visit_day_lease` (Bob item 2). Never touches
+ * regular org-ingest or Lane A runs.
+ */
+export async function interruptRunningVisitDayIntakeForOrg(
+  source: DataSource | EntityManager,
+  orgId: number,
+  opts: { now?: Date; reason?: string } = {},
+): Promise<number> {
+  const now = opts.now ?? new Date()
+  const result = await source.getRepository(CdrIngestionRun).update(
+    { orgId, status: 'running', sourceRef: VISIT_DAY_INTAKE_SOURCE_REF },
+    {
+      status: 'interrupted',
+      finishedAt: now,
+      errorsSummary: {
+        interrupted_reason: opts.reason ?? 'stale_intake_visit_day_lease_takeover',
       },
     },
   )

@@ -1,3 +1,4 @@
+import { SeverityIcon } from '@/components/operational/OpsSeverityIcon'
 import {
   formatDueLabel,
   groupAttentionItems,
@@ -12,34 +13,13 @@ import {
   CalloutTitle,
 } from '@quiver/core-ui/components/ui/callout'
 import { cn } from '@quiver/core-ui/lib/utils'
-import {
-  AlertCircleIcon,
-  CheckCircle2,
-  InfoIcon,
-  TriangleAlertIcon,
-} from 'lucide-react'
+import { AlertCircleIcon, CheckCircle2, InfoIcon, TriangleAlertIcon } from 'lucide-react'
 
 type OpsAttentionPanelProps = {
   items: AttentionItem[]
   variant?: 'compact' | 'full'
   onSelect?: (item: AttentionItem) => void
   className?: string
-}
-
-function SeverityIcon({
-  severity,
-  className,
-}: {
-  severity: Severity
-  className?: string
-}) {
-  if (severity === 'critical') {
-    return <AlertCircleIcon className={cn('text-destructive mt-0.5 size-3.5 shrink-0', className)} aria-hidden />
-  }
-  if (severity === 'warning') {
-    return <TriangleAlertIcon className={cn('text-warning mt-0.5 size-3.5 shrink-0', className)} aria-hidden />
-  }
-  return <InfoIcon className={cn('text-info mt-0.5 size-3.5 shrink-0', className)} aria-hidden />
 }
 
 function HeaderIcon({ severity }: { severity: Severity | null }) {
@@ -159,7 +139,7 @@ function AttentionRow({
           aria-hidden
         />
       ) : (
-        <SeverityIcon severity={group.severity} />
+        <SeverityIcon severity={group.severity} className="mt-0.5" />
       )}
       <div className="min-w-0 flex-1">
         <div className={cn('font-medium leading-snug', compact ? 'text-xs' : 'text-sm')}>
@@ -189,7 +169,9 @@ function AttentionRow({
           onClick={() => onSelect(group.primary)}
           className={cn(
             'hover:bg-muted/60 flex w-full items-start gap-2 rounded-md text-left transition-colors',
-            compact ? 'hover:border-border border border-transparent px-1 py-1' : '-mx-1 px-1 py-0.5',
+            compact
+              ? 'hover:border-border border border-transparent px-1 py-1'
+              : '-mx-1 px-1 py-0.5',
           )}
         >
           {body}

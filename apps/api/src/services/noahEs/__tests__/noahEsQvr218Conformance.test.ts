@@ -326,7 +326,7 @@ describe('QVR-218 HIMSA cert conformance (AC3, AC4, AC6, AC7, AC8)', () => {
     expect(harvest.counts.actionsSkippedDenied).toBe(1)
     expect(harvest.counts.actionsCaptured).toBe(1)
     expect(getAction).toHaveBeenCalledTimes(1)
-    expect(getAction).toHaveBeenCalledWith(PATIENT_GUID, SESSION_1, ACTION_2)
+    expect(getAction).toHaveBeenCalledWith(PATIENT_GUID, SESSION_1, ACTION_2, 16)
   })
 
   it('AC4 + BH218R-4/5: post-grant removal stops harvest and closes event drain action as ignored/not_granted without writing or leaking body', async () => {

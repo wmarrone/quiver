@@ -20,6 +20,8 @@ import { createCdrNoahDeletedController } from '../controllers/cdrNoahDeletedCon
 import { createCarePresenterSessionController } from '../controllers/carePresenterSessionController'
 import { createCareVisitWorkspaceController } from '../controllers/careVisitWorkspaceController'
 import { createUnaidedResultsController } from '../controllers/unaidedResultsController'
+import { createCdrIntakeController } from '../controllers/cdrIntakeController'
+import type { PatientIntakeViewGate } from '../services/cdr/intake/patientIntakeViewGate'
 import {
   createCarePresenterService,
   type CarePresenterService,
@@ -59,6 +61,8 @@ export type MountCdrRoutesDeps = {
   unaidedResultsService?: UnaidedResultsService
   /** Test seam. Production reads DB-only `platform.care_visit_workspace` (BH268P-1). */
   isCareVisitWorkspaceEnabled?: CareVisitWorkspaceGate
+  /** Test seam. Production reads DB-only `platform.patient_intake_view_enabled` (QVR-45 / QVR-221). */
+  isPatientIntakeViewEnabled?: PatientIntakeViewGate
 }
 
 export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router> {
@@ -131,6 +135,14 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   r.patch('/patients/:patientSlug/visits/:visitSlug/workspace', noahRead, phi, workspace.patch)
   // Arrow Care unaided audiogram counseling results (QVR-224). Read-only; clinical review read + PHI access.
   r.get('/patients/:patientSlug/visits/:visitSlug/unaided-results', noahRead, phi, unaided.get)
+  // Arrow Care imported Suno patient intake & unmatched queue (QVR-221). Read-only + PHI access.
+  const intake = createCdrIntakeController({
+    dataSource: d.dataSource,
+    isPatientIntakeViewEnabled: d.isPatientIntakeViewEnabled,
+  })
+  r.get('/patients/:slug/intake', read, phi, intake.getPatientIntake)
+  r.get('/patients/:slug/visits/:visitSlug/intake', read, phi, intake.getPatientVisitIntake)
+  r.get('/unmatched-intakes', read, phi, intake.listUnmatchedIntakes)
   r.get('/patients/:slug/visits', read, phi, c.listVisits)
   r.get('/patients/:slug/devices', read, phi, c.listDevices)
   r.get('/patients/:slug', read, phi, c.get)

@@ -356,8 +356,7 @@ export async function previewOrgPracticeGroupOrTypeChange(
 
   // Rows reconcilePersonAssignmentsForOrgChange will revoke. A practice-group flip
   // keeps financial and VCP rows and drops IWMS. A type change drops a row the new hat cannot keep.
-  const hatChanges =
-    org.type !== nextType || org.isPracticeGroup !== nextIsPracticeGroup
+  const hatChanges = org.type !== nextType || org.isPracticeGroup !== nextIsPracticeGroup
   const prunedFeatureAssignments: OrgPracticeGroupOrTypeChangePreview['prunedFeatureAssignments'] =
     []
   if (hatChanges) {

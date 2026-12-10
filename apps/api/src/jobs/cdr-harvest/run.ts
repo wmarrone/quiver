@@ -25,6 +25,7 @@ import {
   createVisitWindowLeaseHolder,
   releaseAllLeasesForHolder,
 } from '../../services/cdr/orgIngestLease'
+import { releaseAllIntakeVisitDayLeasesForHolder } from '../../services/cdr/intake/intakeVisitDayLease'
 import { runScheduledHarvestTick } from '../../services/cdr/scheduledHarvestJob'
 import { VISIT_WINDOW_LOG_PREFIX } from '../../services/cdr/visitWindow/constants'
 import { releaseVisitWindowTickLease } from '../../services/cdr/visitWindow/tickLease'
@@ -69,6 +70,7 @@ async function releaseHeldLeasesAndClose(): Promise<void> {
   if (lockHolder != null) {
     const holder = lockHolder
     releaseTasks.push(() => releaseAllLeasesForHolder(AppDataSource, holder))
+    releaseTasks.push(() => releaseAllIntakeVisitDayLeasesForHolder(AppDataSource, holder))
   }
   if (visitWindowTickHolder != null) {
     const tickHolder = visitWindowTickHolder

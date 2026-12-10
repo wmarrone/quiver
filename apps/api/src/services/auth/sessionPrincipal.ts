@@ -18,6 +18,7 @@ import {
   sessionFieldsFromNonclinicalScope,
 } from '../authz/resolveNonclinicalScope'
 import { isCareVisitWorkspaceEnabled } from '../careVisitWorkspace/careVisitWorkspaceGate'
+import { isPatientIntakeViewEnabled } from '../cdr/intake/patientIntakeViewGate'
 
 function sessionActingAs(req: Request): number | undefined {
   const s = req.session as { actingAsUserId?: number } | null | undefined
@@ -198,6 +199,10 @@ export async function buildSessionResponseForRequest(
 
   const effectiveOrgId = crossOrgTargetId ?? effectiveHome.orgId
   const careVisitWorkspaceEnabled = await isCareVisitWorkspaceEnabled(dataSource, effectiveOrgId)
+  const patientIntakeViewEnabled = await isPatientIntakeViewEnabled(dataSource)
 
-  return { kind: 'ok', body: { principal, impersonation, careVisitWorkspaceEnabled } }
+  return {
+    kind: 'ok',
+    body: { principal, impersonation, careVisitWorkspaceEnabled, patientIntakeViewEnabled },
+  }
 }

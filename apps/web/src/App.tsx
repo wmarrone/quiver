@@ -17,6 +17,7 @@ import AdminOrgNoahEsRoute from '@/routes/admin/orgs/[slug]/noah-es'
 import AdminOrgNoahEsActivityRoute from '@/routes/admin/orgs/[slug]/noah-es/activity'
 import AdminOrgFilePipelineRoute from '@/routes/admin/orgs/[slug]/file-pipeline'
 import AdminOrgEhrListsRoute from '@/routes/admin/orgs/[slug]/ehr-lists'
+import AdminOrgIntakeAssignmentRoute from '@/routes/admin/orgs/[slug]/intake-assignment'
 import AdminOrgDataImportsRoute from '@/routes/admin/orgs/[slug]/data-imports'
 import AdminOrgCohortCacheRoute from '@/routes/admin/orgs/[slug]/cohort-cache'
 import AdminOrgReportingHoursRoute from '@/routes/admin/orgs/[slug]/reporting-hours'
@@ -31,6 +32,7 @@ import AdminOrgLocationTagDetailRoute from '@/routes/admin/orgs/[slug]/location-
 import AdminClinicalReviewNoahRoute from '@/routes/admin/orgs/[slug]/clinical-review/noah/index'
 import AdminClinicalReviewNoahPatientRoute from '@/routes/admin/orgs/[slug]/clinical-review/noah/[patientSlug]'
 import AdminClinicalReviewDeletedInNoahRoute from '@/routes/admin/orgs/[slug]/clinical-review/deleted-in-noah'
+import AdminClinicalReviewUnmatchedIntakeRoute from '@/routes/admin/orgs/[slug]/clinical-review/unmatched-intake'
 import AdminClinicalReviewRoute from '@/routes/admin/orgs/[slug]/clinical-review/index'
 import AdminClinicalReviewPatientRoute from '@/routes/admin/orgs/[slug]/clinical-review/[patientSlug]'
 import AdminClinicalReviewAppointmentsRoute from '@/routes/admin/orgs/[slug]/clinical-review/appointments'
@@ -41,6 +43,7 @@ import { ClinicalReviewOutlet } from '@/routes/clinical-review/ClinicalReviewOut
 import ClinicalReviewNoahRoute from '@/routes/clinical-review/noah/index'
 import ClinicalReviewNoahPatientRoute from '@/routes/clinical-review/noah/[patientSlug]'
 import ClinicalReviewDeletedInNoahRoute from '@/routes/clinical-review/deleted-in-noah'
+import ClinicalReviewUnmatchedIntakeRoute from '@/routes/clinical-review/unmatched-intake'
 import ClinicalReviewRoute from '@/routes/clinical-review/index'
 import ClinicalReviewPatientRoute from '@/routes/clinical-review/[patientSlug]'
 import ClinicalReviewPresentRoute from '@/routes/clinical-review/present'
@@ -360,6 +363,10 @@ export default function App() {
                         path="deleted-in-noah"
                         element={<ClinicalReviewDeletedInNoahRoute />}
                       />
+                      <Route
+                        path="unmatched-intake"
+                        element={<ClinicalReviewUnmatchedIntakeRoute />}
+                      />
                       <Route path=":patientSlug" element={<ClinicalReviewPatientRoute />} />
                       <Route path=":patientSlug/present" element={<ClinicalReviewPresentRoute />} />
                       <Route
@@ -398,6 +405,7 @@ export default function App() {
                     <Route path="noah-es/activity" element={<AdminOrgNoahEsActivityRoute />} />
                     <Route path="file-pipeline" element={<AdminOrgFilePipelineRoute />} />
                     <Route path="ehr-lists" element={<AdminOrgEhrListsRoute />} />
+                    <Route path="intake-assignment" element={<AdminOrgIntakeAssignmentRoute />} />
                     <Route path="data-imports" element={<AdminOrgDataImportsRoute />} />
                     <Route path="cohort-cache" element={<AdminOrgCohortCacheRoute />} />
                     <Route element={<RequireFeatureLayout feature="org-admin.users.manage" />}>
@@ -466,6 +474,10 @@ export default function App() {
                           <Route
                             path="deleted-in-noah"
                             element={<AdminClinicalReviewDeletedInNoahRoute />}
+                          />
+                          <Route
+                            path="unmatched-intake"
+                            element={<AdminClinicalReviewUnmatchedIntakeRoute />}
                           />
                           <Route
                             path=":patientSlug"

@@ -11,6 +11,7 @@ import {
 import { isScheduledPriorityActive } from '../scheduledHarvestPriority'
 import { VISIT_WINDOW_LOG_PREFIX, type VisitWindowSkipReason } from './constants'
 import { makeSkippedVisitWindowResult, type OpenVisitWindowCandidate } from './candidateSelection'
+import { linkAbortSignal } from './orgRunLifecycle'
 import { runVisitWindowPullForOrg, type VisitWindowOrgResult } from './visitWindowOrgPull'
 
 export type CandidatePoolOptions = {
@@ -50,11 +51,7 @@ async function runWithHeldOrgLease(opts: {
 }): Promise<VisitWindowOrgResult> {
   const { dataSource, candidate, holder, nowFn, tickSignal } = opts
   const orgAbort = new AbortController()
-  const onTickAbort = () => {
-    if (!orgAbort.signal.aborted) orgAbort.abort(tickSignal.reason)
-  }
-  if (tickSignal.aborted) onTickAbort()
-  else tickSignal.addEventListener('abort', onTickAbort, { once: true })
+  const unlinkTickAbort = linkAbortSignal(tickSignal, orgAbort)
 
   const renewLease = () =>
     renewOrgIngestLease(dataSource, candidate.orgId, holder, {
@@ -88,7 +85,7 @@ async function runWithHeldOrgLease(opts: {
     )
   } finally {
     clearInterval(renewInterval)
-    tickSignal.removeEventListener('abort', onTickAbort)
+    unlinkTickAbort()
     try {
       await releaseOrgIngestLease(dataSource, candidate.orgId, holder)
     } catch (err) {

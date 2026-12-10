@@ -38,6 +38,10 @@ vi.mock('@/hooks/useNoahDeleted', () => ({
   useNoahDeletedGranted: () => false,
 }))
 
+vi.mock('@/hooks/useSession', () => ({
+  useSessionQuery: () => ({ data: { patientIntakeViewEnabled: false } }),
+}))
+
 describe('AppointmentList', () => {
   beforeEach(() => {
     lastQuery = undefined

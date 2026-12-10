@@ -1,3 +1,4 @@
+import { useLatestMutation } from '@/hooks/useLatestMutation'
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { ArrowSpeechIndexComputeRequest, ArrowSpeechIndexSimulateRequest } from '@quiver/types'
@@ -15,8 +16,7 @@ export function useArrowSpeechIndexComputeMutation() {
 export function useArrowSpeechIndexSimulateMutation() {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
-  return useMutation({
-    mutationFn: (body: ArrowSpeechIndexSimulateRequest) =>
-      client.arrowSpeechIndex.simulate(body, xOrgContext),
-  })
+  return useLatestMutation((body: ArrowSpeechIndexSimulateRequest) =>
+    client.arrowSpeechIndex.simulate(body, xOrgContext),
+  )
 }

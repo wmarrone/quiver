@@ -1,6 +1,12 @@
 import request from 'supertest'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { FEATURES, ORG_TYPE_BY_KEY, generateSlug, personAssignmentFor, type FeatureKey } from '@quiver/types'
+import {
+  FEATURES,
+  ORG_TYPE_BY_KEY,
+  generateSlug,
+  personAssignmentFor,
+  type FeatureKey,
+} from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
 import { AuditLog } from '../../entities/AuditLog'
 import { FeatureDefault } from '../../entities/FeatureDefault'

@@ -35,6 +35,8 @@ export type BuildOrgDetailNavOptions = {
   /** Practice-group Network (`is_practice_group`); units live on this org. */
   isPracticeGroup?: boolean
   features: string[]
+  /** DB-backed `platform.patient_intake_view_enabled` flag from `/api/me`. */
+  patientIntakeViewEnabled?: boolean
 }
 
 function isPracticeOrg(orgType: number | undefined): boolean {
@@ -70,6 +72,7 @@ export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
     ehrPracticeId,
     isPracticeGroup = false,
     features,
+    patientIntakeViewEnabled = false,
   } = opts
   const base = basePath(orgSlug)
   const practice = isPracticeOrg(orgType)
@@ -192,11 +195,23 @@ export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
         icon: <List className="size-4" />,
       },
       {
+        title: 'Intake assignment',
+        url: `${base}/intake-assignment`,
+        icon: <ClipboardList className="size-4" />,
+      },
+      {
         title: 'Clinical review',
         url: `${base}/clinical-review`,
         icon: <Stethoscope className="size-4" />,
       },
     )
+    if (patientIntakeViewEnabled && canAccessFeature(ac, 'cdr.clinical-review.read')) {
+      clinicalItems.push({
+        title: 'Unmatched intake',
+        url: `${base}/clinical-review/unmatched-intake`,
+        icon: <ClipboardList className="size-4" />,
+      })
+    }
     if (canAccessFeature(ac, 'cdr.noah-deleted.read')) {
       clinicalItems.push({
         title: 'Deleted in Noah',

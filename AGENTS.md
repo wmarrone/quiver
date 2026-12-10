@@ -11,7 +11,7 @@ These same pages are operator and developer documentation. Allowlisted files und
 - `docs/dev/engineering-standards.md` is the live **code-quality** contract — layering, validation, config, observability, testing, and CI rules, numbered so a reviewer can cite one. Implement from it. It defers to this file and to identity architecture on anything authz, PHI, or tenancy related, so the two cannot disagree.
 - `docs/dev/audit.md` and the other `docs/dev/*audit*.md` files are **findings logs**: what is still open, not how the system works. They are not the live contract. Do not implement new behavior from them. Use identity §8 for audit.
 
-Always-on Cursor rules that stay thin and unchanged: `.cursor/rules/aws-hipaa-cloud.mdc` and `.cursor/rules/no-sandbox-in-tests.mdc`. Linear cards and delivery stages live in `.cursor/rules/quiver-delivery.mdc` (always on). Path-scoped rules under `.cursor/rules/quiver-*.mdc` point back here and at the pages below. A short completeness skill lives at `.cursor/skills/quiver-completeness/SKILL.md`.
+Always-on Cursor rules that stay thin and unchanged: `.cursor/rules/aws-hipaa-cloud.mdc` and `.cursor/rules/no-sandbox-in-tests.mdc`. Linear cards and delivery stages live in `.cursor/rules/quiver-delivery.mdc` (always on). Path-scoped rules under `.cursor/rules/quiver-*.mdc` point back here and at the pages below. A short completeness skill lives at `.cursor/skills/quiver-completeness/SKILL.md`. Thin Antigravity adapters under `.agents/` (`rules/*.md`, `skills.json`, `skills/load-card/`) inline those same `.cursor/rules/*.mdc` files via `@[...]` includes and register `.cursor/skills/` and `.claude/skills/` in place as the single source of truth — update rules in `.cursor/rules/`, not in `.agents/`.
 
 ## Starting a change
 
@@ -102,7 +102,7 @@ These are not style preferences. Violating them creates a HIPAA or tenancy defec
 
 Write complete sentences in the existing architecture and operations pages. Operators read the same files in `/admin/docs`. Agents read the same files when this contract tells them to. A second “agent-only” architecture is a defect: it will drift, and operators will not see it.
 
-Pages copied into operator-docs **must not link** to files that are not in the operator-docs manifest (`AGENTS.md`, `docs/architecture/*`, `.cursor/*`, and other repo-only paths). `docs/architecture/` is repo-only and must not be added to the operator-docs manifest. Operators read `/admin/docs`; agents read `AGENTS.md` in the repo. Do not add `AGENTS.md` to the operator-docs manifest.
+Pages copied into operator-docs **must not link** to files that are not in the operator-docs manifest (`AGENTS.md`, `docs/architecture/*`, `.cursor/*`, `.agents/*`, and other repo-only paths). `docs/architecture/` is repo-only and must not be added to the operator-docs manifest. Operators read `/admin/docs`; agents read `AGENTS.md` in the repo. Do not add `AGENTS.md` to the operator-docs manifest.
 
 When you change a page that the operator-docs manifest lists, run `pnpm updocs` (alias for `pnpm --filter @quiver/api docs:sync`) so the in-product copy matches. Either name is fine. Do not invent a third docs pipeline.
 

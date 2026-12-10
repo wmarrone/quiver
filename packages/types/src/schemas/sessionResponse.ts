@@ -36,4 +36,5 @@ export const sessionResponseSchema = z.object({
   principal: sessionPrincipalSchema,
   impersonation: sessionImpersonationSchema.nullable(),
   careVisitWorkspaceEnabled: z.boolean().optional(),
+  patientIntakeViewEnabled: z.boolean().optional(),
 })

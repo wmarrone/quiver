@@ -13,14 +13,24 @@ const KINDS: AudiogramSymbolKind[] = [
   'bc_left_bracket',
   'bc_left_bracket_masked',
   'sf',
+  'sf_masked',
+  'sf_aided',
+  'sf_aided_masked',
   'binaural',
+  'binaural_masked',
+  'binaural_bc',
+  'binaural_bc_masked',
+  'binaural_sf',
+  'binaural_sf_masked',
+  'binaural_sf_aided',
+  'binaural_sf_aided_masked',
   'unknown_circle',
   'unknown_cross',
   'unknown_square',
 ]
 
 describe('AudiogramSymbol', () => {
-  it('draws each kind, including the sound-field S and a binaural diamond', () => {
+  it('draws each kind, including masked/aided SF, distinct binaural conductions, and aided AC badge', () => {
     for (const kind of KINDS) {
       const { container, unmount } = render(
         <svg>
@@ -28,14 +38,41 @@ describe('AudiogramSymbol', () => {
         </svg>,
       )
       expect(container.querySelector('g')).not.toBeNull()
-      if (kind === 'sf') {
+      if (
+        kind === 'sf' ||
+        kind === 'sf_masked' ||
+        kind === 'binaural_sf' ||
+        kind === 'binaural_sf_masked'
+      ) {
         expect(container.querySelector('text')?.textContent).toBe('S')
       }
-      if (kind === 'binaural') {
+      if (
+        kind === 'sf_aided' ||
+        kind === 'sf_aided_masked' ||
+        kind === 'binaural_sf_aided' ||
+        kind === 'binaural_sf_aided_masked'
+      ) {
+        expect(container.querySelector('text')?.textContent).toBe('A')
+      }
+      if (kind === 'binaural_bc' || kind === 'binaural_bc_masked') {
+        expect(container.querySelector('text')?.textContent).toBe('B')
+      }
+      if (kind === 'binaural' || kind === 'binaural_masked') {
         expect(container.querySelector('polygon')).not.toBeNull()
+      }
+      if (kind.endsWith('_masked') && !kind.startsWith('bc_')) {
+        expect(container.querySelector('[data-masked-modifier="true"]')).not.toBeNull()
       }
       unmount()
     }
+
+    const aidedAc = render(
+      <svg>
+        <AudiogramSymbol cx={10} cy={10} color="#FF0000" kind="ac_right_circle" aided />
+      </svg>,
+    )
+    expect(aidedAc.container.querySelector('[data-aided-modifier="true"]')?.textContent).toBe('A')
+    aidedAc.unmount()
   })
 
   it('draws CNT, DNT, NM, and Unrecognized as status markers without a no-response arrow', () => {
@@ -87,15 +124,15 @@ describe('AudiogramSymbol', () => {
     const leftUnmasked = renderPath('bc_left_bracket')
     const leftMasked = renderPath('bc_left_bracket_masked')
 
-    // Unmasked BC uses 2-segment chevrons (< left of gridline for right ear, > right of gridline for left ear).
-    expect(rightUnmasked.d).toBe('M 16 3 L 10 10 L 16 17')
-    expect(leftUnmasked.d).toBe('M 24 3 L 30 10 L 24 17')
+    // Unmasked BC uses 2-segment chevrons (< left of gridline for right ear, > right of gridline for left ear, ±5px offset -> 2px inner clearance).
+    expect(rightUnmasked.d).toBe('M 18 3 L 12 10 L 18 17')
+    expect(leftUnmasked.d).toBe('M 22 3 L 28 10 L 22 17')
     expect(rightUnmasked.linecap).toBe('round')
     expect(leftUnmasked.linecap).toBe('round')
 
     // Masked BC reserves 3-segment square brackets ([ left of gridline for right ear, ] right of gridline for left ear).
-    expect(rightMasked.d).toBe('M 16 3 L 10 3 L 10 17 L 16 17')
-    expect(leftMasked.d).toBe('M 24 3 L 30 3 L 30 17 L 24 17')
+    expect(rightMasked.d).toBe('M 18 3 L 12 3 L 12 17 L 18 17')
+    expect(leftMasked.d).toBe('M 22 3 L 28 3 L 28 17 L 22 17')
     expect(rightMasked.linecap).toBe('square')
     expect(leftMasked.linecap).toBe('square')
 
@@ -121,5 +158,22 @@ describe('AudiogramSymbol', () => {
       </svg>,
     )
     expect(right.container.querySelector('line')).not.toBeNull()
+    right.unmount()
+
+    // Sound-field NR arrows orient down-right for left ear and down-left for right ear.
+    const sfLeft = render(
+      <svg>
+        <AudiogramSymbol cx={20} cy={10} color="#0000FF" kind="sf" earSide="left" noResponse />
+      </svg>,
+    )
+    expect(sfLeft.container.querySelector('line[data-no-response-arrow="left"]')).not.toBeNull()
+    sfLeft.unmount()
+
+    const sfRight = render(
+      <svg>
+        <AudiogramSymbol cx={20} cy={10} color="#FF0000" kind="sf" earSide="right" noResponse />
+      </svg>,
+    )
+    expect(sfRight.container.querySelector('line[data-no-response-arrow="right"]')).not.toBeNull()
   })
 })

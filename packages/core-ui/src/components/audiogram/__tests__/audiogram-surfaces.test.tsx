@@ -326,8 +326,8 @@ describe('audiogram dialog surfaces', () => {
     expect(screen.queryByText('Audiometer')).toBeTruthy()
   })
 
-  it('shows the Noah standard when the audiometer block has no lines', () => {
-    render(
+  it('shows the Noah standard when the audiometer block has no lines, including converted source format', () => {
+    const { rerender } = render(
       <AudiogramDialog
         open
         onOpenChange={() => undefined}
@@ -337,6 +337,20 @@ describe('audiogram dialog surfaces', () => {
     expect(screen.getByText('Noah standard')).toBeTruthy()
     expect(screen.getByText('100')).toBeTruthy()
     expect(screen.queryByText('Audiometer')).toBeNull()
+
+    rerender(
+      <AudiogramDialog
+        open
+        onOpenChange={() => undefined}
+        data={{
+          noahStandardVersion: '500',
+          convertedFromDataStandard: '200',
+          audiometer: {},
+          ears: HL_EAR.ears,
+        }}
+      />,
+    )
+    expect(screen.getByText('500 (converted from 200)')).toBeTruthy()
   })
 })
 

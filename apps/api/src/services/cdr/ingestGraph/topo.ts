@@ -89,6 +89,7 @@ const FEED_TIEBREAK: readonly GraphNodeId[] = [
   'device',
   'noah_clinical',
   'sale_item',
+  'intake_submission',
 ]
 
 /** Full graph — Phase 5+ import order. Includes CSV kinds and `hearing_aid` (no harvest runner). */
@@ -118,6 +119,7 @@ const harvestRunnerGraphOrder = topoSort(RUNNER_IDS, RUNNER_EDGES, [
   'appointment',
   'device',
   'sale_item',
+  'intake_submission',
 ])
 
 function toHarvestKind(id: GraphNodeId): HarvestRunnerKind {

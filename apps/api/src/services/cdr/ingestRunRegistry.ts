@@ -1,5 +1,15 @@
 import type { DataSource } from 'typeorm'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
+import { orgIngestBlockingWhere, VISIT_DAY_INTAKE_SOURCE_REF } from './staleIngestRuns'
+
+export { orgIngestBlockingWhere, VISIT_DAY_INTAKE_SOURCE_REF }
+
+export async function hasLiveOrgIngestRun(dataSource: DataSource, orgId: number): Promise<boolean> {
+  const count = await dataSource.getRepository(CdrIngestionRun).count({
+    where: orgIngestBlockingWhere(orgId),
+  })
+  return count > 0
+}
 
 export type InFlightIngestHandle = {
   runId: string
@@ -104,7 +114,7 @@ export async function assertNoRunningIngestForOrg(
   orgId: number,
 ): Promise<void> {
   const existing = await dataSource.getRepository(CdrIngestionRun).findOne({
-    where: { orgId, status: 'running' },
+    where: orgIngestBlockingWhere(orgId),
     select: { id: true },
   })
   if (existing != null) {
