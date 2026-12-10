@@ -307,19 +307,13 @@ describeDb('integration: QVR-296 IWMS host-scoped document reads across org rela
         expect(single.status).toBe(200)
       }
     }
-    await expectHostsStatus(
-      supportApp,
-      await seedFiveHostTypesWithDocs(uncoveredPrac),
-      404,
-      'uncov',
-    )
-    await expectHostsStatus(supportApp, await seedFiveHostTypesWithDocs(deactPrac), 404, 'deact')
-    await expectHostsStatus(
-      supportApp,
-      await seedFiveHostTypesWithDocs(stakeholderPrac),
-      404,
-      'stk',
-    )
+    for (const [org, label] of [
+      [uncoveredPrac, 'uncov'],
+      [deactPrac, 'deact'],
+      [stakeholderPrac, 'stk'],
+    ] as const) {
+      await expectHostsStatus(supportApp, await seedFiveHostTypesWithDocs(org), 404, label)
+    }
   })
 
   it('QVR-296-AC6a: staff host branch keeps multi-org staff scope across two practices and subset/empty scope untouched', async () => {
