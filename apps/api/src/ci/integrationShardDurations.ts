@@ -516,5 +516,16 @@ export const integrationShardSplit: IntegrationShardSplit = {
     { path: 'tests/integration/staff/staffDocuments.test.ts', ms: 2500, shard: 2 },
     { path: 'tests/integration/staff/staffLicensesCrud.test.ts', ms: 2500, shard: 2 },
     { path: 'tests/integration/staff/staffMigrations.test.ts', ms: 1500, shard: 2 },
+    // QVR-296 IWMS network host document reads & assistant parity integration tests (shard 2).
+    {
+      path: 'tests/integration/iwms/networkHostDocuments.api.integration.test.ts',
+      ms: 3500,
+      shard: 2,
+    },
+    {
+      path: 'tests/integration/iwms/assistantNetworkHostDocuments.api.integration.test.ts',
+      ms: 4500,
+      shard: 2,
+    },
   ],
 }
