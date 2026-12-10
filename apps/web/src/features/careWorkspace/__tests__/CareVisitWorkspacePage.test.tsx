@@ -60,6 +60,22 @@ vi.mock('@/hooks/useOrgContext', () => ({
   useOrgContext: () => ({ xOrgContext: 'practice-slug' }),
 }))
 
+vi.mock('@/hooks/usePatientIntake', () => ({
+  usePatientVisitIntake: () => ({
+    data: {
+      status: 'connected',
+      assignmentActive: true,
+      snapshot: null,
+      discrepanciesChecked: false,
+      latestSubmittedAt: null,
+      discrepancyRecordValues: {},
+    },
+    isLoading: false,
+    isError: false,
+    refetch: vi.fn(),
+  }),
+}))
+
 vi.mock('@/features/presenter', () => ({
   usePresenter: () => presenterState,
 }))
@@ -339,5 +355,74 @@ describe('CareVisitWorkspacePage (QVR-268)', () => {
     expect(screen.getByText('Presenting another visit')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Switch display to this visit' }))
     expect(presenterState.changeVisit).toHaveBeenCalledWith(VISIT_SLUG)
+  })
+
+  it('QVR-222 AC 24 & AC 25 / BH222S-6: shows Record clearance on Intake link ONLY for current-visit intake hold, and shows Referral hold status unknown when unreadable without blocking other steps', () => {
+    workspaceQueryState.data = makeWorkspace({
+      sections: {
+        ...emptySections(),
+        intakeReview: {
+          data: {
+            schemaVersion: 1,
+            hold: {
+              kind: 'held',
+              reasonCode: 'ear_pain_drainage_or_infection',
+              note: '',
+              recordedAt: '2026-11-30T10:00:00.000Z',
+              recordedByDisplayName: 'Pat Example',
+              recordedActingAsDisplayName: null,
+              updatedAt: '2026-11-30T10:00:00.000Z',
+              updatedByDisplayName: 'Pat Example',
+              updatedActingAsDisplayName: null,
+            },
+            review: null,
+            history: [],
+          },
+          version: 1,
+        },
+      },
+    })
+    const { rerender } = renderPage()
+    // Navigate away from intake, then click header link -> returns to Intake step
+    fireEvent.click(screen.getByTestId('workspace-step-selection'))
+    expect(screen.getByTestId('workspace-step-panel')).toHaveTextContent('Style Selection')
+    const link = screen.getByTestId('header-intake-clearance-link')
+    expect(link).toHaveTextContent('Record clearance on Intake')
+    fireEvent.click(link)
+    expect(screen.getByTestId('workspace-step-panel')).toHaveTextContent('Intake')
+
+    // Carried-forward prior hold must NOT show "Record clearance on Intake"
+    workspaceQueryState.data = makeWorkspace({
+      activePriorReferralHold: {
+        visitSlug: PRIOR_VISIT_SLUG,
+        visitDate: '2026-10-15',
+        source: 'intake_hold',
+      },
+    })
+    rerender(
+      <MemoryRouter initialEntries={[`/clinical-review/${PATIENT_SLUG}/visits/${VISIT_SLUG}`]}>
+        <CareVisitWorkspacePage patientSlug={PATIENT_SLUG} visitSlug={VISIT_SLUG} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByTestId('referral-hold-badge')).toBeInTheDocument()
+    expect(screen.queryByTestId('header-intake-clearance-link')).not.toBeInTheDocument()
+
+    // T10 unreadable intakeReview -> header shows Referral hold status unknown, other steps stay usable
+    workspaceQueryState.data = makeWorkspace({
+      sections: {
+        ...emptySections(),
+        intakeReview: { data: null, version: 2, unreadable: true },
+      },
+    })
+    rerender(
+      <MemoryRouter initialEntries={[`/clinical-review/${PATIENT_SLUG}/visits/${VISIT_SLUG}`]}>
+        <CareVisitWorkspacePage patientSlug={PATIENT_SLUG} visitSlug={VISIT_SLUG} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByTestId('current-referral-hold-unknown-badge')).toHaveTextContent(
+      'Referral hold status unknown',
+    )
+    fireEvent.click(screen.getByTestId('workspace-step-selection'))
+    expect(screen.getByTestId('workspace-step-panel')).toHaveTextContent('Style Selection')
   })
 })

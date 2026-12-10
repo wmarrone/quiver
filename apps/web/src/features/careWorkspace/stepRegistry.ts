@@ -5,6 +5,7 @@ import {
   type CareVisitWorkspaceSectionKey,
   type CareVisitWorkspaceStepKey,
 } from '@quiver/types'
+import { IntakeStepPanel } from './IntakeStepPanel'
 import { ResultsStepPanel } from './ResultsStepPanel'
 
 export interface WorkspaceStepPanelProps {
@@ -28,7 +29,12 @@ export const WORKSPACE_STEP_PLACEHOLDER_COPY =
   'Coming soon in Arrow Care. Do this step the usual way in Suno or Noah today.'
 
 export const WORKSPACE_STEP_REGISTRY: readonly WorkspaceStepDefinition[] = [
-  { key: 'intake', sectionKey: CARE_VISIT_STEP_TO_SECTION.intake, label: 'Intake' },
+  {
+    key: 'intake',
+    sectionKey: CARE_VISIT_STEP_TO_SECTION.intake,
+    label: 'Intake',
+    Panel: IntakeStepPanel,
+  },
   { key: 'ear-check', sectionKey: CARE_VISIT_STEP_TO_SECTION['ear-check'], label: 'Ear Check' },
   {
     key: 'results',
