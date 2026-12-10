@@ -65,6 +65,8 @@ const orgNetworkIntegrationTest =
   'apps/api/src/__tests__/orgNetwork/orgNetwork.api.integration.test.ts'
 
 const storedFlagsTest = 'apps/api/src/__tests__/iwms/storedFlags.api.integration.test.ts'
+const vendorContractRentStepsTest =
+  'apps/api/src/__tests__/iwms/vendorContractRentSteps.api.integration.test.ts'
 
 const practiceGroupRolesMigrationTest =
   'apps/api/src/__tests__/migrations/practiceGroupRoles.integration.test.ts'
@@ -208,6 +210,7 @@ export default defineConfig({
           softDeleteEdgesOfDeactivatedOrgsTest,
           orgNetworkIntegrationTest,
           storedFlagsTest,
+          vendorContractRentStepsTest,
           practiceGroupRolesMigrationTest,
           practiceGroupRolesApiTest,
           practiceGroupFlipTest,
@@ -239,6 +242,7 @@ export default defineConfig({
           softDeleteEdgesOfDeactivatedOrgsTest,
           orgNetworkIntegrationTest,
           storedFlagsTest,
+          vendorContractRentStepsTest,
           practiceGroupRolesMigrationTest,
           practiceGroupRolesApiTest,
           practiceGroupFlipTest,
