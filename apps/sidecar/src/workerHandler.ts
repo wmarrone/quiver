@@ -4,6 +4,8 @@ import {
   parseArrowMatches,
   parseArrowViewer,
   parseExactEhrPatients,
+  parseLaunchLookup,
+  type ArrowLaunchLookup,
   type ArrowMatch,
   type ArrowPatient,
   type ArrowPatientLookup,
@@ -13,8 +15,10 @@ import {
   type ArrowViewer,
 } from './arrowContract.js'
 import { classifyOrigin } from './classify.js'
+import { isValidLaunchSlug } from './launchUrl.js'
 import { SUNO_APP_ORIGIN, SUNO_PATH_PREFIX } from './runtimeConfig.js'
 import { evaluateStaffIdentityMatch } from './staffIdentity.js'
+import { isValidSunoAppointmentId } from './sunoAppointment.js'
 
 export const WORKER_FETCH_TIMEOUT_MS = 15_000
 
@@ -65,6 +69,9 @@ export function isRefreshRequest(message: unknown): message is ArrowRefreshReque
     return false
   }
   if (typeof msg.clinicId !== 'string' || typeof msg.patientId !== 'string') return false
+  if (msg.appointmentId !== null && !isValidSunoAppointmentId(msg.appointmentId)) {
+    return false
+  }
   return msg.sunoStaffEmail === null || typeof msg.sunoStaffEmail === 'string'
 }
 
@@ -82,24 +89,44 @@ type FetchContext = {
   signal: AbortSignal
 }
 
-async function fetchSessionViewer(
+type ArrowJsonResult<T> =
+  | { kind: 'ok'; data: T }
+  | { kind: 'signed_out' }
+  | { kind: 'forbidden' }
+  | { kind: 'error' }
+
+async function getArrowJson<T>(
   ctx: FetchContext,
-): Promise<{ kind: 'signed_out' } | { kind: 'error' } | { kind: 'ok'; viewer: ArrowViewer }> {
+  url: string | URL,
+  parse: (raw: unknown) => T | null,
+  headers?: Record<string, string>,
+): Promise<ArrowJsonResult<T>> {
   let response: Response
   try {
-    response = await ctx.fetchImpl(`${ctx.apiOrigin}/auth/session`, {
+    response = await ctx.fetchImpl(url, {
       method: 'GET',
       credentials: 'include',
+      ...(headers !== undefined ? { headers } : {}),
       signal: ctx.signal,
     })
   } catch {
     return { kind: 'error' }
   }
   if (response.status === 401) return { kind: 'signed_out' }
+  if (response.status === 403) return { kind: 'forbidden' }
   if (!response.ok) return { kind: 'error' }
-  const viewer = parseArrowViewer(await readJson(response))
-  if (viewer === null) return { kind: 'error' }
-  return { kind: 'ok', viewer }
+  const data = parse(await readJson(response))
+  if (data === null) return { kind: 'error' }
+  return { kind: 'ok', data }
+}
+
+async function fetchSessionViewer(
+  ctx: FetchContext,
+): Promise<{ kind: 'signed_out' } | { kind: 'error' } | { kind: 'ok'; viewer: ArrowViewer }> {
+  const result = await getArrowJson(ctx, `${ctx.apiOrigin}/auth/session`, parseArrowViewer)
+  if (result.kind === 'signed_out') return result
+  if (result.kind !== 'ok') return { kind: 'error' }
+  return { kind: 'ok', viewer: result.data }
 }
 
 async function fetchClinicMatches(
@@ -112,25 +139,18 @@ async function fetchClinicMatches(
   | { kind: 'not_linked' }
   | { kind: 'linked'; matches: ArrowMatch[] }
 > {
-  let response: Response
+  let url: URL
   try {
-    const url = new URL('/api/suno/sidecar/clinic', ctx.apiOrigin)
+    url = new URL('/api/suno/sidecar/clinic', ctx.apiOrigin)
     url.searchParams.set('ehrClinicId', clinicId)
-    response = await ctx.fetchImpl(url, {
-      method: 'GET',
-      credentials: 'include',
-      signal: ctx.signal,
-    })
   } catch {
     return { kind: 'error' }
   }
-  if (response.status === 401) return { kind: 'signed_out' }
-  if (response.status === 403) return { kind: 'no_access' }
-  if (!response.ok) return { kind: 'error' }
-  const matches = parseArrowMatches(await readJson(response))
-  if (matches === null) return { kind: 'error' }
-  if (matches.length === 0) return { kind: 'not_linked' }
-  return { kind: 'linked', matches }
+  const result = await getArrowJson(ctx, url, parseArrowMatches)
+  if (result.kind === 'signed_out' || result.kind === 'error') return result
+  if (result.kind === 'forbidden') return { kind: 'no_access' }
+  if (result.data.length === 0) return { kind: 'not_linked' }
+  return { kind: 'linked', matches: result.data }
 }
 
 async function fetchPatientsInOrg(
@@ -145,32 +165,22 @@ async function fetchPatientsInOrg(
   | { kind: 'error' }
   | { kind: 'ok'; patients: ArrowPatient[] }
 > {
-  let response: Response
+  let url: URL
   try {
-    const url = new URL('/api/cdr/patients', ctx.apiOrigin)
+    url = new URL('/api/cdr/patients', ctx.apiOrigin)
     url.searchParams.set('ehrId', ehrPatientId)
     url.searchParams.set('client', 'sidecar')
-    response = await ctx.fetchImpl(url, {
-      method: 'GET',
-      credentials: 'include',
-      headers: { 'X-Org-Context': orgSlug },
-      signal: ctx.signal,
-    })
   } catch {
     return { kind: 'error' }
   }
-  if (response.status === 401) return { kind: 'signed_out' }
-  if (response.status === 403) return { kind: 'forbidden' }
-  if (!response.ok) return { kind: 'error' }
-  const parsed = parseExactEhrPatients(
-    await readJson(response),
-    ehrPatientId,
-    orgSlug,
-    orgName,
-    locationName,
+  const result = await getArrowJson(
+    ctx,
+    url,
+    (raw) => parseExactEhrPatients(raw, ehrPatientId, orgSlug, orgName, locationName),
+    { 'X-Org-Context': orgSlug },
   )
-  if (parsed === null) return { kind: 'error' }
-  return { kind: 'ok', patients: parsed }
+  if (result.kind !== 'ok') return result
+  return { kind: 'ok', patients: result.data }
 }
 
 async function lookupPatient(
@@ -209,8 +219,34 @@ async function lookupPatient(
   return { kind: 'ok', patient: { kind: 'not_found' } }
 }
 
+async function fetchLaunchLookup(
+  ctx: FetchContext,
+  patientSlug: string,
+  orgSlug: string,
+  appointmentId: string | null,
+): Promise<ArrowJsonResult<ArrowLaunchLookup>> {
+  // BH245P-3: validate both slugs before constructing the path segment or header.
+  if (!isValidLaunchSlug(patientSlug) || !isValidLaunchSlug(orgSlug)) {
+    return { kind: 'error' }
+  }
+  let url: URL
+  try {
+    url = new URL(
+      `/api/cdr/patients/${encodeURIComponent(patientSlug)}/launch-lookup`,
+      ctx.apiOrigin,
+    )
+    url.searchParams.set('client', 'sidecar')
+    if (appointmentId !== null) {
+      url.searchParams.set('appointmentId', appointmentId)
+    }
+  } catch {
+    return { kind: 'error' }
+  }
+  return getArrowJson(ctx, url, parseLaunchLookup, { 'X-Org-Context': orgSlug })
+}
+
 async function resolveArrowView(
-  req: Pick<ArrowRefreshRequest, 'clinicId' | 'patientId' | 'sunoStaffEmail'>,
+  req: Pick<ArrowRefreshRequest, 'clinicId' | 'patientId' | 'appointmentId' | 'sunoStaffEmail'>,
   ctx: FetchContext,
 ): Promise<ArrowView> {
   const session = await fetchSessionViewer(ctx)
@@ -234,6 +270,28 @@ async function resolveArrowView(
   }
   const patient = await lookupPatient(ctx, clinic.matches, req.patientId)
   if (patient.kind !== 'ok') return patient
+
+  if (patient.patient.kind === 'found' && patient.patient.patients.length === 1) {
+    const single = patient.patient.patients[0]!
+    const launch = await fetchLaunchLookup(ctx, single.slug, single.orgSlug, req.appointmentId)
+    if (launch.kind === 'signed_out') return { kind: 'signed_out' }
+    if (launch.kind === 'forbidden') {
+      return { kind: 'no_access', viewer: session.viewer, staffMatch }
+    }
+    if (launch.kind !== 'ok') return { kind: 'error' }
+    return {
+      kind: 'linked',
+      viewer: session.viewer,
+      staffMatch,
+      matches: clinic.matches,
+      patient: {
+        kind: 'found',
+        patients: patient.patient.patients,
+        launch: launch.data,
+      },
+    }
+  }
+
   return {
     kind: 'linked',
     viewer: session.viewer,

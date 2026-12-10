@@ -1,3 +1,4 @@
+import { hasUnsafeNextUrlChars } from '@quiver/types'
 import { getAuthRedirectAllowlistHosts } from '../../config/env'
 
 function allowlist(): Set<string> {
@@ -12,13 +13,29 @@ export function getSafeNextUrl(
   options: { spaBaseUrl: string; defaultPath: string },
 ): string {
   const allow = allowlist()
+  const appOrigin = new URL(options.spaBaseUrl).origin
   const fallback = new URL(options.defaultPath, options.spaBaseUrl).toString()
   if (next == null || next.trim().length === 0) {
     return fallback
   }
   const t = next.trim()
-  if (t.startsWith('/') && !t.startsWith('//')) {
-    return new URL(t, options.spaBaseUrl).toString()
+  if (hasUnsafeNextUrlChars(t)) {
+    return fallback
+  }
+  if (t.startsWith('/')) {
+    if (t.startsWith('//')) {
+      return fallback
+    }
+    let resolved: URL
+    try {
+      resolved = new URL(t, options.spaBaseUrl)
+    } catch {
+      return fallback
+    }
+    if (resolved.origin !== appOrigin) {
+      return fallback
+    }
+    return resolved.toString()
   }
   let u: URL
   try {
@@ -37,6 +54,9 @@ export function getSafeNextUrl(
 }
 
 export function isNextUrlAllowed(url: string): boolean {
+  if (hasUnsafeNextUrlChars(url)) {
+    return false
+  }
   let u: URL
   try {
     u = new URL(url)

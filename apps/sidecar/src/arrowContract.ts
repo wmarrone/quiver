@@ -1,15 +1,19 @@
 import type {
+  CdrLaunchLookupResponse,
+  CdrLaunchLookupVisitItem,
   CdrPatientListItem,
   CdrPatientListResponse,
   SessionResponse,
   SunoSidecarClinicMatch,
   SunoSidecarClinicResponse,
+  SunoSidecarLastSyncStatus,
 } from '@quiver/types'
-import { ARROW_API_ORIGIN, ARROW_SIGN_IN_URL } from './runtimeConfig.js'
+import { isValidLaunchSlug } from './launchUrl.js'
+import { ARROW_API_ORIGIN, ARROW_SIGN_IN_URL, ARROW_WEB_ORIGIN } from './runtimeConfig.js'
 import { normalizeEmail } from './staffIdentity.js'
 import type { StaffIdentityMatch } from './types.js'
 
-export { ARROW_API_ORIGIN, ARROW_SIGN_IN_URL }
+export { ARROW_API_ORIGIN, ARROW_SIGN_IN_URL, ARROW_WEB_ORIGIN }
 
 export const ARROW_REFRESH_TYPE = 'quiver-arrow-refresh'
 
@@ -19,6 +23,8 @@ export type ArrowViewer = {
   email: string | null
   isImpersonating: boolean
 }
+
+export type ArrowLastSyncStatus = SunoSidecarLastSyncStatus
 
 export type ArrowMatch = SunoSidecarClinicMatch
 
@@ -31,11 +37,14 @@ export type ArrowPatient = {
   locationName: string
 }
 
+export type ArrowLaunchVisitItem = CdrLaunchLookupVisitItem
+export type ArrowLaunchLookup = CdrLaunchLookupResponse
+
 export type ArrowPatientLookup =
   | { kind: 'absent' }
   | { kind: 'not_found' }
   | { kind: 'forbidden' }
-  | { kind: 'found'; patients: ArrowPatient[] }
+  | { kind: 'found'; patients: ArrowPatient[]; launch?: ArrowLaunchLookup }
 
 export type ActiveStaffMatch = Exclude<StaffIdentityMatch, 'mismatch'>
 
@@ -62,6 +71,7 @@ export type ArrowRefreshRequest = {
   requestId: number
   clinicId: string
   patientId: string
+  appointmentId: string | null
   sunoStaffEmail: string | null
 }
 
@@ -138,9 +148,117 @@ export function parseArrowMatches(body: unknown): ArrowMatch[] | null {
     ) {
       return null
     }
-    out.push({ orgSlug, orgName, locationSlug, locationName })
+    const rawLastSyncStatus = readProp<SunoSidecarClinicMatch, 'lastSyncStatus'>(
+      row,
+      'lastSyncStatus',
+    )
+    const rawLastSyncAt = readProp<SunoSidecarClinicMatch, 'lastSyncAt'>(row, 'lastSyncAt')
+    if (
+      rawLastSyncStatus !== undefined &&
+      rawLastSyncStatus !== null &&
+      typeof rawLastSyncStatus !== 'string'
+    ) {
+      return null
+    }
+    if (
+      rawLastSyncAt !== undefined &&
+      rawLastSyncAt !== null &&
+      typeof rawLastSyncAt !== 'string'
+    ) {
+      return null
+    }
+
+    let lastSyncStatus: ArrowLastSyncStatus
+    let lastSyncAt: string | null
+    if (rawLastSyncStatus === undefined || rawLastSyncStatus === null) {
+      lastSyncStatus = null
+      lastSyncAt = null
+    } else if (rawLastSyncStatus === 'succeeded') {
+      lastSyncStatus = 'succeeded'
+      lastSyncAt =
+        typeof rawLastSyncAt === 'string' && rawLastSyncAt.length > 0 ? rawLastSyncAt : null
+    } else if (rawLastSyncStatus === 'partial' || rawLastSyncStatus === 'failed') {
+      lastSyncStatus = rawLastSyncStatus
+      lastSyncAt = null
+    } else {
+      lastSyncStatus = 'failed'
+      lastSyncAt = null
+    }
+
+    out.push({ orgSlug, orgName, locationSlug, locationName, lastSyncAt, lastSyncStatus })
   }
   return out
+}
+
+function isValidTimeZone(timeZone: string): boolean {
+  if (timeZone.length === 0) return false
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone })
+    return true
+  } catch {
+    return false
+  }
+}
+
+function parseLaunchVisitItem(raw: unknown): ArrowLaunchVisitItem | null {
+  const row = asRecord(raw)
+  if (!row) return null
+  const slug = readProp<CdrLaunchLookupVisitItem, 'slug'>(row, 'slug')
+  if (!isValidLaunchSlug(slug)) return null
+
+  const scheduledAt = readProp<CdrLaunchLookupVisitItem, 'scheduledAt'>(row, 'scheduledAt')
+  if (scheduledAt !== null) {
+    if (typeof scheduledAt !== 'string' || scheduledAt.length === 0) return null
+    if (Number.isNaN(Date.parse(scheduledAt))) return null
+  }
+
+  const timeZone = readProp<CdrLaunchLookupVisitItem, 'timeZone'>(row, 'timeZone')
+  if (typeof timeZone !== 'string' || !isValidTimeZone(timeZone)) return null
+
+  const appointmentTypeName = readProp<CdrLaunchLookupVisitItem, 'appointmentTypeName'>(
+    row,
+    'appointmentTypeName',
+  )
+  if (appointmentTypeName !== null && typeof appointmentTypeName !== 'string') return null
+
+  const status = readProp<CdrLaunchLookupVisitItem, 'status'>(row, 'status')
+  if (status !== undefined && status !== null && typeof status !== 'string') return null
+
+  return {
+    slug,
+    scheduledAt,
+    timeZone,
+    appointmentTypeName,
+    status: status ?? null,
+  }
+}
+
+export function parseLaunchLookup(body: unknown): ArrowLaunchLookup | null {
+  const root = asRecord(body)
+  if (!root) return null
+  const workspaceAvailable = readProp<CdrLaunchLookupResponse, 'workspaceAvailable'>(
+    root,
+    'workspaceAvailable',
+  )
+  if (typeof workspaceAvailable !== 'boolean') return null
+
+  const rawVisit = readProp<CdrLaunchLookupResponse, 'visit'>(root, 'visit')
+  let visit: ArrowLaunchVisitItem | null = null
+  if (rawVisit !== null) {
+    visit = parseLaunchVisitItem(rawVisit)
+    if (visit === null) return null
+  }
+
+  const rawTodaysVisits = readProp<CdrLaunchLookupResponse, 'todaysVisits'>(root, 'todaysVisits')
+  if (!Array.isArray(rawTodaysVisits)) return null
+  const todaysVisits: ArrowLaunchVisitItem[] = []
+  for (const item of rawTodaysVisits) {
+    const parsed = parseLaunchVisitItem(item)
+    if (parsed === null) return null
+    todaysVisits.push(parsed)
+  }
+
+  return { workspaceAvailable, visit, todaysVisits }
 }
 
 export function parseExactEhrPatients(

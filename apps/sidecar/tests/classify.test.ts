@@ -139,6 +139,14 @@ describe('classifyRoute', () => {
       route: '/patients/:patientId/appointments/:appointmentId',
       params: { patientId: '9000001', appointmentId: '55' },
     })
+    expect(classifyRoute(`${APP_ORIGIN}/patients/9000001/`)).toEqual({
+      route: '/patients/:patientId',
+      params: { patientId: '9000001' },
+    })
+    expect(classifyRoute(`${APP_ORIGIN}/patients/9000001/appointments/777002`)).toEqual({
+      route: '/patients/:patientId/appointments/:appointmentId',
+      params: { patientId: '9000001', appointmentId: '777002' },
+    })
     expect(classifyRoute(`${APP_ORIGIN}/address/4`)).toEqual({
       route: '/address/:addressId',
       params: { addressId: '4' },

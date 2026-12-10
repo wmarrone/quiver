@@ -20,6 +20,8 @@ export type SidecarTargetConfig = {
   sunoOrigin: string
   sunoPathPrefix: string
   apiOrigin: string
+  /** Declared channel expectation pinned by tests; runtime derives ARROW_WEB_ORIGIN from signInUrl. */
+  webOrigin: string
   signInUrl: string
   updateUrl: string | null
   crxBaseUrl: string | null
@@ -57,6 +59,7 @@ export const SIDECAR_TARGETS: Readonly<Record<SidecarTarget, SidecarTargetConfig
     sunoOrigin: DEV_WEB_ORIGIN,
     sunoPathPrefix: TEST_FIXTURE_PATH_PREFIX,
     apiOrigin: DEV_API_ORIGIN,
+    webOrigin: DEV_WEB_ORIGIN,
     signInUrl: `${DEV_WEB_ORIGIN}/auth/initiate`,
     updateUrl: null,
     crxBaseUrl: null,
@@ -69,6 +72,7 @@ export const SIDECAR_TARGETS: Readonly<Record<SidecarTarget, SidecarTargetConfig
     sunoOrigin: TEST_WEB_ORIGIN,
     sunoPathPrefix: TEST_FIXTURE_PATH_PREFIX,
     apiOrigin: TEST_API_ORIGIN,
+    webOrigin: TEST_WEB_ORIGIN,
     signInUrl: `${TEST_WEB_ORIGIN}/auth/initiate`,
     updateUrl: `${TEST_WEB_ORIGIN}/bolt/updates.xml`,
     crxBaseUrl: `${TEST_WEB_ORIGIN}/bolt`,
@@ -85,6 +89,7 @@ export const SIDECAR_TARGETS: Readonly<Record<SidecarTarget, SidecarTargetConfig
     sunoOrigin: PROD_SUNO_ORIGIN,
     sunoPathPrefix: '',
     apiOrigin: PROD_API_ORIGIN,
+    webOrigin: PROD_WEB_ORIGIN,
     signInUrl: `${PROD_WEB_ORIGIN}/auth/initiate`,
     updateUrl: `${PROD_WEB_ORIGIN}/bolt/updates.xml`,
     crxBaseUrl: `${PROD_WEB_ORIGIN}/bolt`,

@@ -2,8 +2,8 @@ import {
   CARE_PRESENTER_CLOSE_GRACE_MS,
   CARE_PRESENTER_DEFAULT_TIME_ZONE,
   CARE_PRESENTER_STALE_AFTER_MS,
-  calendarDateInZone,
   isSameDayContinuation,
+  presenterCalendarDateInZone,
   type CarePresenterClientEndReason,
   type CarePresenterEndReason,
   type CarePresenterPatientLabel,
@@ -202,7 +202,7 @@ export function createCarePresenterService(
       slug: visit.slug,
       scheduledAt: iso,
       calendarDate:
-        iso == null ? null : calendarDateInZone(iso, visit.timeZone ?? DEFAULT_PRESENTER_TIME_ZONE),
+        iso == null ? null : presenterCalendarDateInZone(iso, visit.timeZone).calendarDate,
       appointmentTypeKey: visit.appointmentTypeKey,
     }
   }

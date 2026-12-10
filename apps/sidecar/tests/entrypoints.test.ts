@@ -68,6 +68,7 @@ describe('extension entrypoints (main.ts, worker.ts, content.ts)', () => {
           requestId: 1,
           clinicId: '',
           patientId: '',
+          appointmentId: null,
           sunoStaffEmail: null,
         },
         { id: 'other-ext', frameId: 0, url: `${SUNO_APP_ORIGIN}/scheduling`, tab: { id: 1 } },
@@ -90,7 +91,14 @@ describe('extension entrypoints (main.ts, worker.ts, content.ts)', () => {
 
     // Trusted sender + valid request -> returns true and calls sendResponse
     const asyncFlag = listener?.(
-      { type: ARROW_REFRESH_TYPE, requestId: 1, clinicId: '', patientId: '', sunoStaffEmail: null },
+      {
+        type: ARROW_REFRESH_TYPE,
+        requestId: 1,
+        clinicId: '',
+        patientId: '',
+        appointmentId: null,
+        sunoStaffEmail: null,
+      },
       {
         id: 'abcdefghijklmnopabcdefghijklmnop',
         frameId: 0,

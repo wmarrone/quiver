@@ -29,6 +29,13 @@ export type ClinicalPracticeContextValue = {
   /** Reachable practices for the portfolio hat (ops-scope). */
   practices: OpsScopePractice[]
   practicesLoading: boolean
+  practicesError: boolean
+  retryPractices: () => void
+  /**
+   * True when `?practice=` explicitly requests a practice outside the user's
+   * reachable ops-scope set; prevents silent fallback and PHI queries.
+   */
+  requestedPracticeUnavailable: boolean
   /**
    * Selected reachable practice slug when `needsPracticeGate`, else null.
    * Only this value is eligible for X-Org-Context on customer clinical routes.
@@ -65,26 +72,38 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
   // Always from the hat — never from clinical X-Org-Context (would collapse the portfolio list).
   const opsScope = useOpsScopePracticesQuery(principal != null, true)
 
-  const needsPracticeGate =
-    principal != null && !isPracticeOrgTypeCode(principal.orgType)
+  const needsPracticeGate = principal != null && !isPracticeOrgTypeCode(principal.orgType)
 
   const practices = opsScope.data?.practices ?? []
   const hatKnown = !homeSession.isLoading
   const practicesLoading = opsScope.isLoading || homeSession.isLoading
+  const practicesError = opsScope.isError
+  const refetchOpsScope = opsScope.refetch
+  const retryPractices = useCallback(() => {
+    void refetchOpsScope()
+  }, [refetchOpsScope])
 
   const urlPractice = searchParams.get('practice')
+  const rawUrlPractice =
+    urlPractice != null && urlPractice.trim().length > 0 ? urlPractice.trim() : null
   const storedPractice =
-    principal != null
-      ? readClinicalPracticeSlug(principal.slug, principal.orgSlug)
-      : null
+    principal != null ? readClinicalPracticeSlug(principal.slug, principal.orgSlug) : null
 
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null)
+
+  const requestedPracticeUnavailable =
+    needsPracticeGate &&
+    !practicesLoading &&
+    !practicesError &&
+    rawUrlPractice != null &&
+    resolveReachableSlug(rawUrlPractice, practices) == null &&
+    selectedSlug == null
 
   // Reconcile URL / storage against the current reachable set whenever scope loads.
   useEffect(() => {
     // Do not clear selection while session/ops-scope are refetching (e.g. after
     // resetAllQueries on practice change) — principal is briefly null then.
-    if (principal == null || practicesLoading) return
+    if (principal == null || practicesLoading || practicesError) return
     if (!needsPracticeGate) {
       setSelectedSlug(null)
       return
@@ -103,10 +122,12 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
       writeClinicalPracticeSlug(principal.slug, principal.orgSlug, selectedSlug!)
       return
     }
-    const fromUrl = resolveReachableSlug(urlPractice, practices)
+    const fromUrl = resolveReachableSlug(rawUrlPractice, practices)
     const only = practices.length === 1 ? practices[0]!.orgSlug : null
     const fromStore = resolveReachableSlug(storedPractice, practices)
-    const next = fromUrl ?? only ?? fromStore
+    // An explicit `?practice=` that is outside the reachable set never falls back
+    // to stored or sole practice — fail closed with Practice unavailable.
+    const next = rawUrlPractice != null ? fromUrl : (only ?? fromStore)
     const prev = selectedSlug
     setSelectedSlug(next)
     if (next != null) {
@@ -120,9 +141,10 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
   }, [
     principal,
     practicesLoading,
+    practicesError,
     needsPracticeGate,
     practices,
-    urlPractice,
+    rawUrlPractice,
     storedPractice,
     selectedSlug,
     qc,
@@ -130,10 +152,20 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
 
   // Keep ?practice= in sync on customer clinical routes (sidebar nav drops query otherwise).
   useEffect(() => {
-    if (!needsPracticeGate || !isCustomerClinicalPath(location.pathname)) return
+    if (
+      !needsPracticeGate ||
+      !isCustomerClinicalPath(location.pathname) ||
+      practicesLoading ||
+      practicesError ||
+      requestedPracticeUnavailable
+    ) {
+      return
+    }
     const current = searchParams.get('practice')
     if (selectedSlug == null) {
-      if (current != null) {
+      // Do not strip a reachable ?practice= on the render where ops-scope just settled
+      // before the reconciliation effect binds selectedSlug.
+      if (current != null && resolveReachableSlug(current, practices) == null) {
         const next = new URLSearchParams(searchParams)
         next.delete('practice')
         setSearchParams(next, { replace: true })
@@ -145,7 +177,17 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
       next.set('practice', selectedSlug)
       setSearchParams(next, { replace: true })
     }
-  }, [needsPracticeGate, location.pathname, selectedSlug, searchParams, setSearchParams])
+  }, [
+    needsPracticeGate,
+    location.pathname,
+    practicesLoading,
+    practicesError,
+    requestedPracticeUnavailable,
+    practices,
+    selectedSlug,
+    searchParams,
+    setSearchParams,
+  ])
 
   const setPracticeSlug = useCallback(
     (slug: string | null) => {
@@ -194,7 +236,7 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
   // principal arrives).
   const phiEnabled = !onCustomerClinical
     ? true
-    : principal == null || practicesLoading
+    : principal == null || practicesLoading || practicesError
       ? false
       : !needsPracticeGate
         ? true
@@ -206,6 +248,9 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
       needsPracticeGate,
       practices,
       practicesLoading,
+      practicesError,
+      retryPractices,
+      requestedPracticeUnavailable,
       practiceSlug: needsPracticeGate ? selectedSlug : null,
       setPracticeSlug,
       customerClinicalXOrg,
@@ -216,6 +261,9 @@ export function ClinicalPracticeProvider({ children }: { children: ReactNode }) 
       needsPracticeGate,
       practices,
       practicesLoading,
+      practicesError,
+      retryPractices,
+      requestedPracticeUnavailable,
       selectedSlug,
       setPracticeSlug,
       customerClinicalXOrg,

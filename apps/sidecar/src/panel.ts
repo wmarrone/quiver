@@ -12,6 +12,7 @@ import {
   SIDECAR_HOST_ID,
   SIDECAR_RESERVE_STYLE_ID,
 } from './dock.js'
+import { resetLaunchClickGuard } from './launchSlot.js'
 import { renderShellBody, resolveShellState } from './panelShell.js'
 import { PANEL_CSS } from './panelStyles.js'
 import type { PanelState } from './types.js'
@@ -63,6 +64,7 @@ export function clearSidecarPanel(doc: Document): void {
   currentPageState = { kind: 'loading' }
   currentArrowView = { kind: 'loading' }
   diagnosticsOpen = false
+  resetLaunchClickGuard()
   renderSlot(doc)
 }
 

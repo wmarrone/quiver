@@ -1,0 +1,15 @@
+{
+  "rejected": [
+    "/\\external.invalid",
+    "/\t/external.invalid",
+    "/\n/external.invalid",
+    "/\r/external.invalid",
+    "//external.invalid",
+    "https://external.invalid/clinical-review",
+    "javascript:alert(1)",
+    "data:text/html,hi",
+    "/clinical-review\\external.invalid",
+    "/clinical-review\u0000/test"
+  ],
+  "sameOriginPreserved": ["/%2f/external.invalid"]
+}

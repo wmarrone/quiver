@@ -1,6 +1,7 @@
 import { useClinicalPractice } from '@/hooks/clinicalPracticeContext'
 import { isCustomerClinicalPath } from '@/lib/clinicalRoutes'
 import { EmptyState } from '@/components/common/EmptyState'
+import { QueryError } from '@/components/common/QueryError'
 import { FieldSelectTrigger } from '@/components/forms/fieldControls'
 import {
   Select,
@@ -47,6 +48,29 @@ export function ClinicalPracticeGate({ children }: { children: ReactNode }) {
 
   if (!clinical.needsPracticeGate) {
     return <>{children}</>
+  }
+
+  if (clinical.practicesError) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
+        <QueryError
+          message="Couldn't load your practices. Try again."
+          onRetry={clinical.retryPractices}
+        />
+      </div>
+    )
+  }
+
+  if (clinical.requestedPracticeUnavailable) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
+        <EmptyState
+          icon={Building2}
+          title="Practice unavailable"
+          description="That practice isn't available to you. Ask your manager."
+        />
+      </div>
+    )
   }
 
   const control = <ClinicalPracticeControl />

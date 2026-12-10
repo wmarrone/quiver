@@ -5,6 +5,7 @@ import {
   messageForAuthError,
   stripAuthErrorFromSearch,
 } from '@/lib/authErrorMessages'
+import { buildSignInNextFromLocation } from '@/lib/authNextUrl'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { AuthShell } from '@quiver/core-ui/layouts'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -36,7 +37,9 @@ export function AuthInitiatePage() {
   const client = useApiClient()
   const location = useLocation()
   const navigate = useNavigate()
-  const from = (location.state as { from?: { pathname: string } } | null)?.from?.pathname ?? '/'
+  const from = buildSignInNextFromLocation(
+    (location.state as { from?: { pathname?: string; search?: string } } | null)?.from,
+  )
 
   useEffect(() => {
     const code = authErrorFromSearch(location.search)

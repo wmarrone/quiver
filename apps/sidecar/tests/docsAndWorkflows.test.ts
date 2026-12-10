@@ -187,6 +187,11 @@ describe('CI/CD workflow, S3 bolt/* protection, Terraform, and docs invariants (
     expect(readme).toContain('apps/sidecar/dist')
     expect(readme).toContain("Suno user isn't checked yet")
     expect(readme).toContain('Not you? Sign out of Quiver.')
+    expect(readme).toContain('/auth/session')
+    expect(readme).toContain('/api/suno/sidecar/clinic')
+    expect(readme).toContain('/api/cdr/patients')
+    expect(readme).toContain('/launch-lookup')
+    expect(readme).toContain('ARROW_WEB_ORIGIN')
 
     const opsDoc = readRepoFile('docs/sidecar-security-and-operations.md')
     expect(opsDoc).toContain("the Suno user isn't checked yet")
@@ -196,6 +201,11 @@ describe('CI/CD workflow, S3 bolt/* protection, Terraform, and docs invariants (
     expect(opsDoc).toContain('ExtensionInstallForcelist')
     expect(opsDoc).toContain('ExtensionInstallBlocklist')
     expect(opsDoc).toContain('Never describe `host_permissions` as a path limit')
+    expect(opsDoc).toContain('/auth/session')
+    expect(opsDoc).toContain('/api/suno/sidecar/clinic')
+    expect(opsDoc).toContain('/api/cdr/patients')
+    expect(opsDoc).toContain('/launch-lookup')
+    expect(opsDoc).toContain('ARROW_WEB_ORIGIN')
 
     // Repo-only doc MUST NOT be in operator-docs manifest
     const manifest = readRepoFile('apps/api/src/operatorDocs/manifest.ts')

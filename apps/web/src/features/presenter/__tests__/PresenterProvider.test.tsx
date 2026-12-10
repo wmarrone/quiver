@@ -865,3 +865,53 @@ describe('Care screen gate refusal handling (QVR-268 / Bob R2 #1)', () => {
     expect(presenter.session).toBeNull()
   })
 })
+
+describe('Second-tab launch presenter isolation (QVR-245 AC 12)', () => {
+  it('mounting a second PresenterProvider with empty sessionStorage makes zero presenter API calls and leaves the live display untouched', async () => {
+    const wall = blankWall()
+    mount(() => wall as unknown as Window)
+    await startAndPair(wall)
+    const tab1Presenter = presenter
+    expect(tab1Presenter.session?.slug).toBe(SESSION_SLUG)
+    expect(wall.closed).toBe(false)
+
+    // Clear API mocks and simulate a new browser tab's fresh empty sessionStorage.
+    vi.clearAllMocks()
+    window.sessionStorage.clear()
+
+    let tab2Presenter: PresenterContextValue | undefined
+    function Tab2Probe() {
+      tab2Presenter = usePresenter()
+      return null
+    }
+    const tab2 = render(
+      <MemoryRouter initialEntries={[`/clinical-review/${PATIENT_SLUG}/visits/${VISIT_SLUG}`]}>
+        <PresenterProvider
+          careOrigin={CARE_ORIGIN}
+          registry={TEST_SCREENS}
+          includeTestScreens
+          openWindow={() => null}
+          tickMs={60_000}
+          heartbeatMs={60_000}
+        >
+          <Tab2Probe />
+        </PresenterProvider>
+      </MemoryRouter>,
+    )
+    await flush()
+
+    expect(carePresenter.start).not.toHaveBeenCalled()
+    expect(carePresenter.resume).not.toHaveBeenCalled()
+    expect(carePresenter.suspend).not.toHaveBeenCalled()
+    expect(carePresenter.end).not.toHaveBeenCalled()
+    expect(carePresenter.getActive).not.toHaveBeenCalled()
+    expect(tab2Presenter?.session).toBeNull()
+    expect(tab1Presenter.session?.slug).toBe(SESSION_SLUG)
+    expect(wall.closed).toBe(false)
+
+    tab2.unmount()
+    await flush()
+    expect(carePresenter.end).not.toHaveBeenCalled()
+    expect(wall.closed).toBe(false)
+  })
+})

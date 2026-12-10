@@ -1,16 +1,6 @@
 import { resolveVisitCalendarDate } from '../cdr/visitAnchorDate'
+import { isExcludedVisitStatus, normalizeVisitStatus } from '../cdr/visitStatus'
 import { calendarDateInZone, resolveCivilTimeZone } from '../time/civilDate'
-
-/**
- * Visit statuses that never count as "has taken place" for locking
- * `referralRemovedReason: 'entered_in_error'` (FLO224P-7 / FLO224P-7a).
- */
-const EXCLUDED_VISIT_STATUSES: ReadonlySet<string> = new Set([
-  'canceled',
-  'no_show',
-  'rescheduled',
-  'draft',
-])
 
 /**
  * Visit statuses that prove a same-day or today visit has actually taken place (FLO224P-7a).
@@ -67,13 +57,16 @@ export function evaluateLaterVisitTakenPlace(
     return true
   }
 
+  // Intentionally uses resolveCivilTimeZone (US-only civil-date allowlist -> CIVIL_FALLBACK_TIME_ZONE)
+  // to stay aligned with visitAnchorDate and financial/KPI civil-date rules; presenter & launch
+  // lookup use @quiver/types resolvePresenterTimeZone instead (accepts any Intl-valid IANA zone).
   const timeZone = resolveCivilTimeZone(current.timeZone)
   const todayClinicDate = calendarDateInZone(now, timeZone)
 
   for (const candidate of candidates) {
     if (candidate.visitId === current.visitId) continue
-    const status = (candidate.status ?? '').trim().toLowerCase()
-    if (EXCLUDED_VISIT_STATUSES.has(status)) continue
+    if (isExcludedVisitStatus(candidate.status)) continue
+    const status = normalizeVisitStatus(candidate.status)
 
     const candidateDate = resolveVisitCalendarDate(
       candidate.visitDate,

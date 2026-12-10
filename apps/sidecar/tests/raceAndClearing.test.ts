@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ArrowMatch, ArrowPatient, ArrowView, ArrowViewer } from '../src/arrowContract.js'
+import { APP_ORIGIN } from '../src/classify.js'
 import { LOOKUP_TIMEOUT_MS, LookupCoordinator } from '../src/lookupCoordinator.js'
 import {
   applyArrowView,
@@ -8,43 +9,44 @@ import {
   resetSidecarDock,
   SIDECAR_HOST_ID,
 } from '../src/panel.js'
+import { syncSidecar } from '../src/sync.js'
 import type { PanelState } from '../src/types.js'
 
 const VIEWER_A: ArrowViewer = {
-  slug: 'usr-a',
+  slug: 'usra',
   displayName: 'Alice Clinician',
   email: 'alice@clinic.test',
   isImpersonating: false,
 }
 
 const VIEWER_B: ArrowViewer = {
-  slug: 'usr-b',
+  slug: 'usrb',
   displayName: 'Bob Clinician',
   email: 'bob@clinic.test',
   isImpersonating: false,
 }
 
 const MATCH: ArrowMatch = {
-  orgSlug: 'org-1',
+  orgSlug: 'org1',
   orgName: 'Arrow Audiology',
-  locationSlug: 'loc-1',
+  locationSlug: 'loc1',
   locationName: 'North Clinic',
 }
 
 const PATIENT_A: ArrowPatient = {
-  slug: 'pat-a',
+  slug: 'pata',
   displayName: 'Ada PatientA',
   dateOfBirth: '1952-03-04',
-  orgSlug: 'org-1',
+  orgSlug: 'org1',
   orgName: 'Arrow Audiology',
   locationName: 'North Clinic',
 }
 
 const PATIENT_B: ArrowPatient = {
-  slug: 'pat-b',
+  slug: 'patb',
   displayName: 'Ben PatientB',
   dateOfBirth: '1965-07-19',
-  orgSlug: 'org-1',
+  orgSlug: 'org1',
   orgName: 'Arrow Audiology',
   locationName: 'North Clinic',
 }
@@ -89,7 +91,13 @@ describe('out-of-order race safety (QVR-243-AC3c)', () => {
     })
 
     const reqA = coordinator.beginLookup(
-      { sunoSession: 'signed_in', clinicId: 'c-1', patientId: '100', sunoStaffEmail: null },
+      {
+        sunoSession: 'signed_in',
+        clinicId: 'c-1',
+        patientId: '100',
+        appointmentId: null,
+        sunoStaffEmail: null,
+      },
       true,
     )
     expect(reqA.action).toBe('fetch')
@@ -97,7 +105,13 @@ describe('out-of-order race safety (QVR-243-AC3c)', () => {
 
     // Navigate to Patient B before Patient A resolves
     const reqB = coordinator.beginLookup(
-      { sunoSession: 'signed_in', clinicId: 'c-1', patientId: '200', sunoStaffEmail: null },
+      {
+        sunoSession: 'signed_in',
+        clinicId: 'c-1',
+        patientId: '200',
+        appointmentId: null,
+        sunoStaffEmail: null,
+      },
       false,
     )
     expect(reqB.action).toBe('fetch')
@@ -126,6 +140,98 @@ describe('out-of-order race safety (QVR-243-AC3c)', () => {
     )
     expect(host.shadowRoot?.textContent).not.toContain('Ada PatientA')
   })
+
+  it('extracts appointmentId only on appointment route and clears/drops stale reply on appointment A -> B and appointment -> chart (QVR-245 AC 10)', () => {
+    document.documentElement.innerHTML =
+      '<head></head><body><nav><a href="/patients">Patients</a></nav></body>'
+    expect(syncSidecar(document, `${APP_ORIGIN}/patients/9000001/`).appointmentId).toBeNull()
+    expect(
+      syncSidecar(document, `${APP_ORIGIN}/patients/9000001/appointments/777002`).appointmentId,
+    ).toBe('777002')
+    expect(
+      syncSidecar(document, `${APP_ORIGIN}/patients/9000001/chart-notes/3`).appointmentId,
+    ).toBeNull()
+    expect(syncSidecar(document, `${APP_ORIGIN}/scheduling`).appointmentId).toBeNull()
+
+    const host = mountSidecarPanel(
+      document,
+      pageFor('signed_in', '/patients/:patientId/appointments/:appointmentId'),
+    )
+    const coordinator = new LookupCoordinator({
+      onViewChange: (view) => applyArrowView(document, view),
+    })
+
+    // Appointment A resolves
+    const reqA = coordinator.beginLookup(
+      {
+        sunoSession: 'signed_in',
+        clinicId: 'c-1',
+        patientId: '9000001',
+        appointmentId: '777002',
+        sunoStaffEmail: null,
+      },
+      true,
+    )
+    expect(reqA.action).toBe('fetch')
+    if (reqA.action !== 'fetch') return
+    expect(reqA.request.appointmentId).toBe('777002')
+    coordinator.acceptResponse({
+      requestId: reqA.request.requestId,
+      view: linkedView(VIEWER_A, PATIENT_A),
+    })
+    expect(host.shadowRoot?.querySelector('[data-quiver-launch-slot]')).not.toBeNull()
+
+    // Appointment A -> Appointment B (same patient) clears launch slot in same render & drops late A
+    const reqB = coordinator.beginLookup(
+      {
+        sunoSession: 'signed_in',
+        clinicId: 'c-1',
+        patientId: '9000001',
+        appointmentId: '777003',
+        sunoStaffEmail: null,
+      },
+      false,
+    )
+    expect(reqB.action).toBe('fetch')
+    if (reqB.action !== 'fetch') return
+    expect(reqB.request.appointmentId).toBe('777003')
+    expect(host.shadowRoot?.querySelector('[data-quiver-launch-slot]')).toBeNull()
+    expect(host.shadowRoot?.querySelector('[data-quiver-patient-name]')).toBeNull()
+    expect(
+      coordinator.acceptResponse({
+        requestId: reqA.request.requestId,
+        view: linkedView(VIEWER_A, PATIENT_A),
+      }),
+    ).toBe(false)
+
+    // Settle B, then navigate from Appointment B -> same patient chart (appointmentId: null)
+    coordinator.acceptResponse({
+      requestId: reqB.request.requestId,
+      view: linkedView(VIEWER_A, PATIENT_A),
+    })
+    expect(host.shadowRoot?.querySelector('[data-quiver-launch-slot]')).not.toBeNull()
+
+    const reqChart = coordinator.beginLookup(
+      {
+        sunoSession: 'signed_in',
+        clinicId: 'c-1',
+        patientId: '9000001',
+        appointmentId: null,
+        sunoStaffEmail: null,
+      },
+      false,
+    )
+    expect(reqChart.action).toBe('fetch')
+    if (reqChart.action !== 'fetch') return
+    expect(reqChart.request.appointmentId).toBeNull()
+    expect(host.shadowRoot?.querySelector('[data-quiver-launch-slot]')).toBeNull()
+    expect(
+      coordinator.acceptResponse({
+        requestId: reqB.request.requestId,
+        view: linkedView(VIEWER_A, PATIENT_A),
+      }),
+    ).toBe(false)
+  })
 })
 
 describe('immediate state clearing across all 8 lifecycle transitions (QVR-243-AC3d)', () => {
@@ -135,7 +241,13 @@ describe('immediate state clearing across all 8 lifecycle transitions (QVR-243-A
       onViewChange: (view) => applyArrowView(document, view),
     })
     const req = coordinator.beginLookup(
-      { sunoSession: 'signed_in', clinicId: 'c-1', patientId: '100', sunoStaffEmail: null },
+      {
+        sunoSession: 'signed_in',
+        clinicId: 'c-1',
+        patientId: '100',
+        appointmentId: null,
+        sunoStaffEmail: null,
+      },
       true,
     )
     if (req.action !== 'fetch') throw new Error('expected fetch')
@@ -154,7 +266,13 @@ describe('immediate state clearing across all 8 lifecycle transitions (QVR-243-A
     const s1 = mountRenderedPatientA()
     mountSidecarPanel(document, pageFor('signed_in', '/scheduling'))
     const navAction = s1.coordinator.beginLookup(
-      { sunoSession: 'signed_in', clinicId: 'c-1', patientId: '', sunoStaffEmail: null },
+      {
+        sunoSession: 'signed_in',
+        clinicId: 'c-1',
+        patientId: '',
+        appointmentId: null,
+        sunoStaffEmail: null,
+      },
       false,
     )
     expect(navAction.action).toBe('fetch')
@@ -163,7 +281,13 @@ describe('immediate state clearing across all 8 lifecycle transitions (QVR-243-A
     // 2. Patient A -> B switch clears A immediately while loading
     const s2 = mountRenderedPatientA()
     const switchAction = s2.coordinator.beginLookup(
-      { sunoSession: 'signed_in', clinicId: 'c-1', patientId: '200', sunoStaffEmail: null },
+      {
+        sunoSession: 'signed_in',
+        clinicId: 'c-1',
+        patientId: '200',
+        appointmentId: null,
+        sunoStaffEmail: null,
+      },
       false,
     )
     expect(switchAction.action).toBe('fetch')
@@ -174,7 +298,13 @@ describe('immediate state clearing across all 8 lifecycle transitions (QVR-243-A
     const s3 = mountRenderedPatientA()
     mountSidecarPanel(document, pageFor('signed_out', '/login'))
     const signOutAction = s3.coordinator.beginLookup(
-      { sunoSession: 'signed_out', clinicId: '', patientId: '', sunoStaffEmail: null },
+      {
+        sunoSession: 'signed_out',
+        clinicId: '',
+        patientId: '',
+        appointmentId: null,
+        sunoStaffEmail: null,
+      },
       true,
     )
     expect(signOutAction.action).toBe('clear_signed_out')
@@ -186,7 +316,13 @@ describe('immediate state clearing across all 8 lifecycle transitions (QVR-243-A
     // 4. Quiver sign-out (401)
     const s4 = mountRenderedPatientA()
     const r4 = s4.coordinator.beginLookup(
-      { sunoSession: 'signed_in', clinicId: 'c-1', patientId: '100', sunoStaffEmail: null },
+      {
+        sunoSession: 'signed_in',
+        clinicId: 'c-1',
+        patientId: '100',
+        appointmentId: null,
+        sunoStaffEmail: null,
+      },
       true,
     )
     if (r4.action !== 'fetch') throw new Error('expected fetch')
@@ -197,7 +333,13 @@ describe('immediate state clearing across all 8 lifecycle transitions (QVR-243-A
     // 5. Quiver viewer change (user-a -> user-b)
     const s5 = mountRenderedPatientA()
     const r5 = s5.coordinator.beginLookup(
-      { sunoSession: 'signed_in', clinicId: 'c-1', patientId: '100', sunoStaffEmail: null },
+      {
+        sunoSession: 'signed_in',
+        clinicId: 'c-1',
+        patientId: '100',
+        appointmentId: null,
+        sunoStaffEmail: null,
+      },
       true,
     )
     if (r5.action !== 'fetch') throw new Error('expected fetch')
@@ -218,6 +360,7 @@ describe('immediate state clearing across all 8 lifecycle transitions (QVR-243-A
         sunoSession: 'signed_in',
         clinicId: 'c-1',
         patientId: '100',
+        appointmentId: null,
         sunoStaffEmail: 'other@clinic.test',
       },
       false,
@@ -232,7 +375,13 @@ describe('immediate state clearing across all 8 lifecycle transitions (QVR-243-A
     // 7. Entering impersonating
     const s7 = mountRenderedPatientA()
     const r7 = s7.coordinator.beginLookup(
-      { sunoSession: 'signed_in', clinicId: 'c-1', patientId: '100', sunoStaffEmail: null },
+      {
+        sunoSession: 'signed_in',
+        clinicId: 'c-1',
+        patientId: '100',
+        appointmentId: null,
+        sunoStaffEmail: null,
+      },
       true,
     )
     if (r7.action !== 'fetch') throw new Error('expected fetch')
@@ -262,7 +411,13 @@ describe('15-second loading timeout (QVR-243-AC3e, FLO243P-4)', () => {
     })
 
     const req = coordinator.beginLookup(
-      { sunoSession: 'signed_in', clinicId: 'c-1', patientId: '100', sunoStaffEmail: null },
+      {
+        sunoSession: 'signed_in',
+        clinicId: 'c-1',
+        patientId: '100',
+        appointmentId: null,
+        sunoStaffEmail: null,
+      },
       true,
     )
     if (req.action !== 'fetch') throw new Error('expected fetch')
@@ -295,7 +450,13 @@ describe('15-second loading timeout (QVR-243-AC3e, FLO243P-4)', () => {
 
     // Settling before 15,000 ms cancels timeout cleanly
     const req2 = coordinator.beginLookup(
-      { sunoSession: 'signed_in', clinicId: 'c-1', patientId: '100', sunoStaffEmail: null },
+      {
+        sunoSession: 'signed_in',
+        clinicId: 'c-1',
+        patientId: '100',
+        appointmentId: null,
+        sunoStaffEmail: null,
+      },
       true,
     )
     if (req2.action !== 'fetch') throw new Error('expected fetch')
@@ -313,7 +474,13 @@ describe('15-second loading timeout (QVR-243-AC3e, FLO243P-4)', () => {
 
     // Transport failure and runtime unavailable paths
     const req3 = coordinator.beginLookup(
-      { sunoSession: 'signed_in', clinicId: 'c-1', patientId: '100', sunoStaffEmail: null },
+      {
+        sunoSession: 'signed_in',
+        clinicId: 'c-1',
+        patientId: '100',
+        appointmentId: null,
+        sunoStaffEmail: null,
+      },
       true,
     )
     if (req3.action !== 'fetch') throw new Error('expected fetch')
@@ -327,14 +494,26 @@ describe('15-second loading timeout (QVR-243-AC3e, FLO243P-4)', () => {
 
     // No-op when context unchanged & force is false; retained header works across missing_clinic/not_linked/no_access
     const req4 = coordinator.beginLookup(
-      { sunoSession: 'signed_in', clinicId: '', patientId: '', sunoStaffEmail: null },
+      {
+        sunoSession: 'signed_in',
+        clinicId: '',
+        patientId: '',
+        appointmentId: null,
+        sunoStaffEmail: null,
+      },
       false,
     )
     expect(req4.action).toBe('fetch')
     if (req4.action !== 'fetch') return
     expect(
       coordinator.beginLookup(
-        { sunoSession: 'signed_in', clinicId: '', patientId: '', sunoStaffEmail: null },
+        {
+          sunoSession: 'signed_in',
+          clinicId: '',
+          patientId: '',
+          appointmentId: null,
+          sunoStaffEmail: null,
+        },
         false,
       ),
     ).toEqual({ action: 'noop' })
@@ -345,7 +524,13 @@ describe('15-second loading timeout (QVR-243-AC3e, FLO243P-4)', () => {
       view: { kind: 'missing_clinic', viewer: VIEWER_A, staffMatch: 'not_observed' },
     })
     const req5 = coordinator.beginLookup(
-      { sunoSession: 'signed_in', clinicId: '', patientId: '100', sunoStaffEmail: null },
+      {
+        sunoSession: 'signed_in',
+        clinicId: '',
+        patientId: '100',
+        appointmentId: null,
+        sunoStaffEmail: null,
+      },
       false,
     )
     expect(req5.action).toBe('fetch')
@@ -356,7 +541,13 @@ describe('15-second loading timeout (QVR-243-AC3e, FLO243P-4)', () => {
     })
     // Signed-out rejects any late response
     coordinator.beginLookup(
-      { sunoSession: 'signed_out', clinicId: '', patientId: '', sunoStaffEmail: null },
+      {
+        sunoSession: 'signed_out',
+        clinicId: '',
+        patientId: '',
+        appointmentId: null,
+        sunoStaffEmail: null,
+      },
       false,
     )
     expect(

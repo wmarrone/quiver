@@ -289,5 +289,69 @@ describe('verify-bundle.mjs security & channel-isolation gate (QVR-243-AC1c)', (
         },
       }),
     ).rejects.toThrow(/missing required route/)
+
+    // BH245P-1 / Bob #1 / BH245C-3b: enforce strict 4th-route negative checks across dev, test, and prod
+    const devDir = makeTempDir()
+    await buildSidecar({ env: { SIDECAR_TARGET: 'dev' }, outdir: devDir, logLevel: 'silent' })
+    const cleanDev = readBundleFiles(devDir)
+
+    for (const [target, clean] of [
+      ['dev', cleanDev],
+      ['test', cleanTest],
+      ['prod', cleanProd],
+    ] as const) {
+      await expect(
+        verifyBundleFiles({
+          target,
+          fileContents: {
+            ...clean,
+            'worker.js': `${clean['worker.js']}\nconst bad = \`/api/cdr/patients/\${slug}/workspace\`;`,
+          },
+        }),
+      ).rejects.toThrow(/unexpected API route/)
+
+      await expect(
+        verifyBundleFiles({
+          target,
+          fileContents: {
+            ...clean,
+            'worker.js': `${clean['worker.js']}\nconst bad = \`/api/cdr/patients/\${slug}/visits\`;`,
+          },
+        }),
+      ).rejects.toThrow(/unexpected API route/)
+
+      // Two launch-lookup occurrences fail closed
+      await expect(
+        verifyBundleFiles({
+          target,
+          fileContents: {
+            ...clean,
+            'worker.js': `${clean['worker.js']}\nconst dup = \`/api/cdr/patients/\${slug}/launch-lookup\`;`,
+          },
+        }),
+      ).rejects.toThrow(/exactly 1 interpolated/)
+
+      // Missing /launch-lookup fails closed
+      await expect(
+        verifyBundleFiles({
+          target,
+          fileContents: {
+            ...clean,
+            'worker.js': clean['worker.js'].replaceAll('/launch-lookup', '/other-lookup'),
+          },
+        }),
+      ).rejects.toThrow(/exactly 1 interpolated/)
+
+      // Plain literal /api/cdr/patients/other fails closed
+      await expect(
+        verifyBundleFiles({
+          target,
+          fileContents: {
+            ...clean,
+            'worker.js': `${clean['worker.js']}\nconst bad = "/api/cdr/patients/other";`,
+          },
+        }),
+      ).rejects.toThrow(/unexpected API route/)
+    }
   })
 })

@@ -2,6 +2,7 @@ import { mapIdentitySignals, mapSessionSignals } from './adapter.js'
 import { classifyOrigin, classifyRoute, classifySession, extractIdentity } from './classify.js'
 import { mountSidecarPanel, SIDECAR_HOST_ID, SIDECAR_RESERVE_STYLE_ID } from './panel.js'
 import { selectedClinicStorage } from './selectedClinic.js'
+import { isValidSunoAppointmentId, SUNO_APPOINTMENT_ROUTE } from './sunoAppointment.js'
 import type { IdentitySignals, SessionClass } from './types.js'
 
 export type SidecarPageContext = {
@@ -9,6 +10,7 @@ export type SidecarPageContext = {
   session: SessionClass
   clinicId: string
   patientId: string
+  appointmentId: string | null
   sunoStaffEmail: string | null
 }
 
@@ -17,6 +19,7 @@ const UNMOUNTED: SidecarPageContext = {
   session: 'unknown',
   clinicId: '',
   patientId: '',
+  appointmentId: null,
   sunoStaffEmail: null,
 }
 
@@ -40,11 +43,15 @@ export function syncSidecar(
     identity,
   })
   const staffEmail = signals.staffEmail?.trim() || null
+  const rawAppointmentId =
+    classified.route === SUNO_APPOINTMENT_ROUTE ? (classified.params.appointmentId ?? '') : ''
+  const appointmentId = isValidSunoAppointmentId(rawAppointmentId) ? rawAppointmentId : null
   return {
     mounted: true,
     session,
     clinicId: identity.kind === 'not_observed' ? '' : (identity.clinicId ?? ''),
     patientId: classified.params.patientId ?? '',
+    appointmentId,
     sunoStaffEmail: staffEmail,
   }
 }

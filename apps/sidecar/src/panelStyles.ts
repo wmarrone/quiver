@@ -72,7 +72,28 @@ export const PANEL_CSS = `
   }
   .quiver-patient-name { margin: 0; font-size: 15px; font-weight: 700; color: #1c273d; }
   .quiver-patient-dob { margin: 4px 0 0; font-size: 13px; color: #46546f; }
-  .quiver-launch-slot { margin-top: 10px; }
+  .quiver-launch-slot { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .quiver-launch-primary {
+    display: inline-block; align-self: flex-start; padding: 6px 12px; border-radius: 5px;
+    background: #ffbd27; color: #2a364e; font-size: 13px; font-weight: 700;
+    text-decoration: none; cursor: pointer;
+  }
+  .quiver-launch-secondary {
+    display: inline-block; align-self: flex-start; padding: 5px 10px; border: 1px solid #c7cfde;
+    border-radius: 5px; background: #fff; color: #2a364e; font-size: 12px; font-weight: 600;
+    text-decoration: none; cursor: pointer;
+  }
+  .quiver-visit-list {
+    margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px;
+  }
+  .quiver-visit-link {
+    display: block; padding: 6px 10px; border: 1px solid #d5dbe6; border-radius: 6px;
+    background: #f8f9fc; color: #1f2a40; font-size: 12px; font-weight: 600;
+    text-decoration: none; cursor: pointer;
+  }
+  .quiver-launch-note { margin: 0; font-size: 12px; color: #46546f; }
+  .quiver-last-sync { margin: 6px 0 0; font-size: 11px; color: #5a667d; }
+  .quiver-opens-as { margin: 2px 0 0; font-size: 11px; color: #5a667d; }
   .quiver-diag-footer { margin-top: auto; border-top: 1px solid #e4e7ee; padding-top: 8px; }
   .quiver-diag-toggle {
     padding: 2px 0; border: 0; background: transparent; color: #5a667d;

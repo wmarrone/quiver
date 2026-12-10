@@ -48,6 +48,14 @@ describe('observe-only static invariants (QVR-243-AC5a)', () => {
     expect(source).not.toContain('send' + 'Beacon')
     expect(source).not.toContain('history.pushState')
     expect(source).not.toContain('history.replaceState')
+    expect(source).not.toContain('chrome.' + 'tabs')
+    expect(source).not.toContain('chrome.' + 'windows')
+    expect(source).not.toContain('chrome.' + 'scripting')
+    expect(source).not.toContain('location.' + 'assign')
+    expect(source).not.toContain('location.' + 'replace')
+    expect(source).not.toContain('location.' + 'reload')
+    expect(source).not.toContain('window.' + 'location =')
+    expect(source).not.toContain('location.' + 'href =')
 
     const nonWorker = files.filter((file) => !file.endsWith(`${path.sep}workerHandler.ts`))
     expect(joinedSource(nonWorker)).not.toContain('fet' + 'ch(')
@@ -75,7 +83,7 @@ describe('observe-only runtime 3-write allowlist (QVR-243-AC5a)', () => {
     applyArrowView(document, {
       kind: 'linked',
       viewer: {
-        slug: 'u-1',
+        slug: 'u1',
         displayName: 'Jane Doe',
         email: 'jane@clinic.test',
         isImpersonating: false,
@@ -83,9 +91,9 @@ describe('observe-only runtime 3-write allowlist (QVR-243-AC5a)', () => {
       staffMatch: 'not_observed',
       matches: [
         {
-          orgSlug: 'org-1',
+          orgSlug: 'org1',
           orgName: 'Arrow Clinic',
-          locationSlug: 'loc-1',
+          locationSlug: 'loc1',
           locationName: 'Main St',
         },
       ],
@@ -93,10 +101,10 @@ describe('observe-only runtime 3-write allowlist (QVR-243-AC5a)', () => {
         kind: 'found',
         patients: [
           {
-            slug: 'pat-1',
+            slug: 'pat1',
             displayName: 'Ada Testpatient',
             dateOfBirth: '1952-03-04',
-            orgSlug: 'org-1',
+            orgSlug: 'org1',
             orgName: 'Arrow Clinic',
             locationName: 'Main St',
           },

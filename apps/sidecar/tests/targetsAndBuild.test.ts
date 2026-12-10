@@ -160,6 +160,11 @@ describe('targets, manifest, and multi-channel build (QVR-243-AC1a, QVR-243-AC1b
       new Set(['https://app.arwaud.com', 'https://api.arwaud.com']),
     )
 
+    for (const target of ['dev', 'test', 'prod'] as const) {
+      const cfg = getSidecarTargetConfig(target)
+      expect(new URL(cfg.signInUrl).origin).toBe(cfg.webOrigin)
+    }
+
     // Direct buildManifest coverage for all 3 targets
     const builtDev = buildManifest(getSidecarTargetConfig('dev'), resolveSidecarVersion('dev', {}))
     expect(builtDev.update_url).toBeUndefined()

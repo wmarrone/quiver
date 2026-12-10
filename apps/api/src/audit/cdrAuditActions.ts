@@ -74,6 +74,7 @@ export const CDR_AUDIT_ACTIONS = {
     update: 'cdr_visit.update',
     deactivate: 'cdr_visit.deactivate',
     list: 'cdr_visit.list',
+    lookup: 'cdr_visit.lookup',
   },
   invoice: {
     create: 'cdr_invoice.create',

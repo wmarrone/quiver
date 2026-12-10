@@ -179,6 +179,57 @@ export function calendarDateInZone(iso: string, timeZone: string): string | null
 }
 
 /**
+ * Resolve an IANA time zone for presenter/launch same-day logic. Accepts any valid IANA zone
+ * supported by Intl; falls back to `CARE_PRESENTER_DEFAULT_TIME_ZONE` on null, blank, or invalid.
+ */
+export function resolvePresenterTimeZone(timeZone: string | null | undefined): string {
+  const trimmed = timeZone?.trim()
+  if (trimmed != null && trimmed.length > 0) {
+    if (calendarDateInZone('2026-01-01T00:00:00.000Z', trimmed) != null) {
+      return trimmed
+    }
+  }
+  return CARE_PRESENTER_DEFAULT_TIME_ZONE
+}
+
+/**
+ * Single owner for converting an instant + raw location time zone into the presenter/launch
+ * calendar date (`YYYY-MM-DD`) and resolved IANA time zone. Both `carePresenterService` and
+ * `cdrLaunchLookupService` (via `isSameCalendarDayInZone`) use this helper so valid, null, and
+ * invalid zones always agree.
+ */
+export function presenterCalendarDateInZone(
+  iso: string,
+  timeZone: string | null | undefined,
+): { calendarDate: string | null; timeZone: string } {
+  const resolvedZone = resolvePresenterTimeZone(timeZone)
+  return {
+    calendarDate: calendarDateInZone(iso, resolvedZone),
+    timeZone: resolvedZone,
+  }
+}
+
+/**
+ * Check whether `visitIso` falls on the same local calendar day as `nowIso` in the resolved
+ * presenter zone. Returns both the boolean decision and the exact resolved zone used.
+ */
+export function isSameCalendarDayInZone(
+  visitIso: string,
+  nowIso: string,
+  timeZone: string | null | undefined,
+): { sameDay: boolean; timeZone: string } {
+  const visit = presenterCalendarDateInZone(visitIso, timeZone)
+  const today = presenterCalendarDateInZone(nowIso, visit.timeZone)
+  return {
+    sameDay:
+      visit.calendarDate != null &&
+      today.calendarDate != null &&
+      visit.calendarDate === today.calendarDate,
+    timeZone: visit.timeZone,
+  }
+}
+
+/**
  * AC-44: a visit continues the session only when it is the same patient on the same calendar day
  * as the visit the session started on. A missing date never continues (fail closed).
  */

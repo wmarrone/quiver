@@ -19,6 +19,7 @@ import { createCdrNoahReviewController } from '../controllers/cdrNoahReviewContr
 import { createCdrNoahDeletedController } from '../controllers/cdrNoahDeletedController'
 import { createCarePresenterSessionController } from '../controllers/carePresenterSessionController'
 import { createCareVisitWorkspaceController } from '../controllers/careVisitWorkspaceController'
+import { createCdrLaunchLookupController } from '../controllers/cdrLaunchLookupController'
 import { createUnaidedResultsController } from '../controllers/unaidedResultsController'
 import { createCdrIntakeController } from '../controllers/cdrIntakeController'
 import type { PatientIntakeViewGate } from '../services/cdr/intake/patientIntakeViewGate'
@@ -36,6 +37,11 @@ import {
   type CareVisitWorkspaceService,
 } from '../services/careVisitWorkspace/careVisitWorkspaceService'
 import { createTypeormCareVisitWorkspaceStore } from '../services/careVisitWorkspace/typeormCareVisitWorkspaceStore'
+import {
+  createCdrLaunchLookupService,
+  type CdrLaunchLookupService,
+} from '../services/cdr/launchLookup/cdrLaunchLookupService'
+import { createTypeormCdrLaunchLookupStore } from '../services/cdr/launchLookup/typeormCdrLaunchLookupStore'
 import { createTypeormUnaidedResultsStore } from '../services/unaidedResults/typeormUnaidedResultsStore'
 import {
   createUnaidedResultsService,
@@ -59,6 +65,8 @@ export type MountCdrRoutesDeps = {
   careVisitWorkspaceService?: CareVisitWorkspaceService
   /** Test seam. Production builds the TypeORM-backed unaided results service (QVR-224). */
   unaidedResultsService?: UnaidedResultsService
+  /** Test seam. Production builds the TypeORM-backed launch lookup service (QVR-245). */
+  cdrLaunchLookupService?: CdrLaunchLookupService
   /** Test seam. Production reads DB-only `platform.care_visit_workspace` (BH268P-1). */
   isCareVisitWorkspaceEnabled?: CareVisitWorkspaceGate
   /** Test seam. Production reads DB-only `platform.patient_intake_view_enabled` (QVR-45 / QVR-221). */
@@ -103,6 +111,11 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
       createCareVisitWorkspaceService(createTypeormCareVisitWorkspaceStore(d.dataSource)),
     workspaceGate,
   )
+  const launchLookup = createCdrLaunchLookupController(
+    d.cdrLaunchLookupService ??
+      createCdrLaunchLookupService(createTypeormCdrLaunchLookupStore(d.dataSource)),
+    workspaceGate,
+  )
   const unaided = createUnaidedResultsController(
     d.unaidedResultsService ??
       createUnaidedResultsService(createTypeormUnaidedResultsStore(d.dataSource)),
@@ -131,6 +144,7 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   r.get('/patients', read, phi, c.list)
   r.get('/visits', read, phi, visits.list)
   // Arrow Care visit workspace (QVR-268). Clinical review read + PHI access; never bullseye-only.
+  r.get('/patients/:patientSlug/launch-lookup', noahRead, phi, launchLookup.lookup)
   r.get('/patients/:patientSlug/visits/:visitSlug/workspace', noahRead, phi, workspace.get)
   r.patch('/patients/:patientSlug/visits/:visitSlug/workspace', noahRead, phi, workspace.patch)
   // Arrow Care unaided audiogram counseling results (QVR-224). Read-only; clinical review read + PHI access.

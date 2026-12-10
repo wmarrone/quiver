@@ -1,9 +1,17 @@
 import {
   ARROW_SIGN_IN_URL,
   formatLinkedClinicLabel,
+  type ArrowLaunchLookup,
   type ArrowPatient,
   type ArrowView,
 } from './arrowContract.js'
+import { createLastSyncElement, formatLastSyncLine } from './lastSyncFormat.js'
+import {
+  patientNotFoundActionRenderer,
+  renderLaunchSlot,
+  type LaunchSlotModel,
+} from './launchSlot.js'
+import { SUNO_APPOINTMENT_ROUTE } from './sunoAppointment.js'
 import type { PanelState } from './types.js'
 
 export type ShellStateKind =
@@ -49,7 +57,9 @@ export type ResolvedShellState = {
   showRefreshButton: boolean
   refreshDisabled: boolean
   patientBadge: PatientBadge | null
+  lastSyncLine: string | null
   showLaunchSlot: boolean
+  launchSlot: LaunchSlotModel | null
   diagnosticRoute: string
   diagnosticClinicLinkState: DiagnosticClinicLinkState
 }
@@ -103,7 +113,9 @@ function baseState(
     showRefreshButton: true,
     refreshDisabled: false,
     patientBadge: null,
+    lastSyncLine: null,
     showLaunchSlot: false,
+    launchSlot: null,
     diagnosticRoute,
     ...overrides,
   }
@@ -111,6 +123,8 @@ function baseState(
 
 function resolveMatchedPatient(
   patient: ArrowPatient,
+  launch: ArrowLaunchLookup | undefined,
+  lastSyncLine: string,
   viewerName: string,
   showNotYouPrompt: boolean,
   clinicLabel: string,
@@ -127,6 +141,13 @@ function resolveMatchedPatient(
       dobLine: formattedDob ? `DOB ${formattedDob}` : MISSING_DOB_COPY,
     },
     showLaunchSlot: true,
+    launchSlot: {
+      patient,
+      launch,
+      isAppointmentRoute: route === SUNO_APPOINTMENT_ROUTE,
+      viewerName,
+      lastSyncLine,
+    },
     diagnosticClinicLinkState: 'linked',
   })
 }
@@ -166,6 +187,7 @@ function resolveLinkedState(
       showNotYouPrompt,
       clinicLabel,
       message: "This patient isn't in Quiver yet. New bookings usually appear after the next sync.",
+      lastSyncLine: formatLastSyncLine(arrow.matches),
       diagnosticClinicLinkState: 'linked',
     })
   }
@@ -180,7 +202,15 @@ function resolveLinkedState(
     })
   }
   const single = arrow.patient.patients[0]
-  return resolveMatchedPatient(single, viewerName, showNotYouPrompt, clinicLabel, route)
+  return resolveMatchedPatient(
+    single,
+    arrow.patient.launch,
+    formatLastSyncLine(arrow.matches),
+    viewerName,
+    showNotYouPrompt,
+    clinicLabel,
+    route,
+  )
 }
 
 function resolveSignedInArrow(
@@ -362,6 +392,13 @@ function renderMainCard(doc: Document, state: ResolvedShellState): HTMLDivElemen
     msgEl.dataset.quiverMessage = ''
     msgEl.textContent = state.message
     card.append(msgEl)
+    if (state.lastSyncLine !== null) {
+      card.append(createLastSyncElement(doc, state.lastSyncLine))
+    }
+    if (state.kind === 'patient_not_in_quiver') {
+      const extra = patientNotFoundActionRenderer?.(doc)
+      if (extra) card.append(extra)
+    }
   }
 
   if (state.showSignInButton) {
@@ -378,11 +415,8 @@ function renderMainCard(doc: Document, state: ResolvedShellState): HTMLDivElemen
     card.append(signIn)
   }
 
-  if (state.showLaunchSlot) {
-    const launchSlot = doc.createElement('div')
-    launchSlot.className = 'quiver-launch-slot'
-    launchSlot.dataset.quiverLaunchSlot = ''
-    card.append(launchSlot)
+  if (state.showLaunchSlot && state.launchSlot) {
+    card.append(renderLaunchSlot(doc, state.launchSlot))
   }
   return card
 }

@@ -5,9 +5,14 @@ import {
   parseArrowMatches,
   parseArrowViewer,
   parseExactEhrPatients,
+  parseLaunchLookup,
 } from '../src/arrowContract.js'
 import { PROD_SUNO_ORIGIN, TEST_FIXTURE_PATH_PREFIX, TEST_WEB_ORIGIN } from '../src/targets.js'
-import { handleArrowRefresh, isTrustedRefreshSender } from '../src/workerHandler.js'
+import {
+  handleArrowRefresh,
+  isRefreshRequest,
+  isTrustedRefreshSender,
+} from '../src/workerHandler.js'
 
 const OWN_ID = 'abcdefghijklmnopabcdefghijklmnop'
 const BASE_REQ = {
@@ -15,6 +20,7 @@ const BASE_REQ = {
   requestId: 1,
   clinicId: 'clinic-1',
   patientId: '9000001',
+  appointmentId: null as string | null,
   sunoStaffEmail: null,
 }
 
@@ -118,7 +124,7 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
     ).toBe(true)
   })
 
-  it('issues strictly GET calls with credentials: include and ?client=sidecar on /api/cdr/patients (BH243R-7)', async () => {
+  it('issues strictly GET calls with credentials: include, ?client=sidecar, and 4th GET launch-lookup on single-patient match (BH243R-7, QVR-245 AC 2)', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = []
     const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
       const url = String(input)
@@ -126,7 +132,7 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
       if (url.endsWith('/auth/session')) {
         return jsonRes(200, {
           principal: {
-            slug: 'usr-1',
+            slug: 'usr1',
             firstName: 'Jane',
             lastName: 'Doe',
             email: 'jane@clinic.test',
@@ -138,20 +144,46 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
         return jsonRes(200, {
           kind: 'linked',
           matches: [
-            { orgSlug: 'org-1', orgName: 'Arrow', locationSlug: 'loc-1', locationName: 'Main' },
+            {
+              orgSlug: 'org1',
+              orgName: 'Arrow',
+              locationSlug: 'loc1',
+              locationName: 'Main',
+              lastSyncAt: '2026-12-09T18:00:00.000Z',
+              lastSyncStatus: 'succeeded',
+            },
+          ],
+        })
+      }
+      if (url.includes('/launch-lookup')) {
+        return jsonRes(200, {
+          workspaceAvailable: true,
+          visit: {
+            slug: 'vis1',
+            scheduledAt: '2026-12-09T15:00:00.000Z',
+            timeZone: 'America/Chicago',
+            appointmentTypeName: 'Hearing Eval',
+          },
+          todaysVisits: [
+            {
+              slug: 'vis1',
+              scheduledAt: '2026-12-09T15:00:00.000Z',
+              timeZone: 'America/Chicago',
+              appointmentTypeName: 'Hearing Eval',
+            },
           ],
         })
       }
       return jsonRes(200, {
         items: [
           {
-            slug: 'pat-1',
+            slug: 'pat1',
             ehrId: '9000001',
             displayFullName: 'Ada Testpatient',
             dateOfBirth: '1952-03-04',
           },
           {
-            slug: 'pat-other',
+            slug: 'patother',
             ehrId: '9000001999',
             displayFullName: 'Non-Exact Match',
             dateOfBirth: '1960-01-01',
@@ -163,10 +195,10 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
     const sender = {
       id: OWN_ID,
       frameId: 0,
-      url: `${PROD_SUNO_ORIGIN}/patients/9000001`,
-      tab: { id: 3, url: `${PROD_SUNO_ORIGIN}/patients/9000001` },
+      url: `${PROD_SUNO_ORIGIN}/patients/9000001/appointments/777002`,
+      tab: { id: 3, url: `${PROD_SUNO_ORIGIN}/patients/9000001/appointments/777002` },
     }
-    const res = await handleArrowRefresh(BASE_REQ, sender, {
+    const res = await handleArrowRefresh({ ...BASE_REQ, appointmentId: '777002' }, sender, {
       ownExtensionId: OWN_ID,
       sunoOrigin: PROD_SUNO_ORIGIN,
       sunoPathPrefix: '',
@@ -175,7 +207,7 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
     })
 
     expect(isArrowRefreshResponse(res)).toBe(true)
-    expect(calls).toHaveLength(3)
+    expect(calls).toHaveLength(4)
     for (const call of calls) {
       expect(call.init?.method).toBe('GET')
       expect(call.init?.credentials).toBe('include')
@@ -187,7 +219,11 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
     expect(calls[2]?.url).toBe(
       'https://api.arrowaud.io/api/cdr/patients?ehrId=9000001&client=sidecar',
     )
-    expect((calls[2]?.init?.headers as Record<string, string>)['X-Org-Context']).toBe('org-1')
+    expect((calls[2]?.init?.headers as Record<string, string>)['X-Org-Context']).toBe('org1')
+    expect(calls[3]?.url).toBe(
+      'https://api.arrowaud.io/api/cdr/patients/pat1/launch-lookup?client=sidecar&appointmentId=777002',
+    )
+    expect((calls[3]?.init?.headers as Record<string, string>)['X-Org-Context']).toBe('org1')
 
     expect(res?.view).toMatchObject({
       kind: 'linked',
@@ -195,14 +231,22 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
         kind: 'found',
         patients: [
           {
-            slug: 'pat-1',
+            slug: 'pat1',
             displayName: 'Ada Testpatient',
             dateOfBirth: '1952-03-04',
-            orgSlug: 'org-1',
+            orgSlug: 'org1',
             orgName: 'Arrow',
             locationName: 'Main',
           },
         ],
+        launch: {
+          workspaceAvailable: true,
+          visit: {
+            slug: 'vis1',
+            timeZone: 'America/Chicago',
+            appointmentTypeName: 'Hearing Eval',
+          },
+        },
       },
     })
   })
@@ -215,7 +259,7 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
       tab: { id: 3 },
     }
     const okSession = jsonRes(200, {
-      principal: { slug: 'u-1', firstName: 'Jane', lastName: 'Doe', email: 'jane@clinic.test' },
+      principal: { slug: 'u1', firstName: 'Jane', lastName: 'Doe', email: 'jane@clinic.test' },
       impersonation: null,
     })
 
@@ -243,7 +287,7 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
     // Linked + patient absent
     const linkedMatchRes = jsonRes(200, {
       kind: 'linked',
-      matches: [{ orgSlug: 'o-1', orgName: 'Org', locationSlug: 'l-1', locationName: 'Loc' }],
+      matches: [{ orgSlug: 'o1', orgName: 'Org', locationSlug: 'l1', locationName: 'Loc' }],
     })
     const absent = await handleArrowRefresh({ ...BASE_REQ, patientId: '' }, sender, {
       ownExtensionId: OWN_ID,
@@ -299,9 +343,9 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
     expect(parseArrowViewer(null)).toBeNull()
     expect(parseArrowViewer({})).toBeNull()
     expect(parseArrowViewer({ principal: { slug: '' } })).toBeNull()
-    expect(parseArrowViewer({ principal: { slug: 'u-slug-only' } })).toEqual({
-      slug: 'u-slug-only',
-      displayName: 'u-slug-only',
+    expect(parseArrowViewer({ principal: { slug: 'uslugonly' } })).toEqual({
+      slug: 'uslugonly',
+      displayName: 'uslugonly',
       email: null,
       isImpersonating: false,
     })
@@ -310,14 +354,55 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
     expect(parseArrowMatches({ kind: 'linked', matches: 'not-array' })).toBeNull()
     expect(parseArrowMatches({ kind: 'linked', matches: [null] })).toBeNull()
     expect(parseArrowMatches({ kind: 'linked', matches: [{ orgSlug: 123 }] })).toBeNull()
+    // Older API omitting lastSyncAt/lastSyncStatus defaults cleanly to null
+    expect(
+      parseArrowMatches({
+        kind: 'linked',
+        matches: [{ orgSlug: 'o1', orgName: 'Org', locationSlug: 'l1', locationName: 'Loc' }],
+      }),
+    ).toEqual([
+      {
+        orgSlug: 'o1',
+        orgName: 'Org',
+        locationSlug: 'l1',
+        locationName: 'Loc',
+        lastSyncAt: null,
+        lastSyncStatus: null,
+      },
+    ])
+    // Unexpected non-null status string maps defensively to failed + null timestamp
+    expect(
+      parseArrowMatches({
+        kind: 'linked',
+        matches: [
+          {
+            orgSlug: 'o1',
+            orgName: 'Org',
+            locationSlug: 'l1',
+            locationName: 'Loc',
+            lastSyncAt: '2026-12-09T18:00:00.000Z',
+            lastSyncStatus: 'weird_status',
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        orgSlug: 'o1',
+        orgName: 'Org',
+        locationSlug: 'l1',
+        locationName: 'Loc',
+        lastSyncAt: null,
+        lastSyncStatus: 'failed',
+      },
+    ])
     expect(parseExactEhrPatients(null, '1')).toBeNull()
     expect(parseExactEhrPatients({ items: 'bad' }, '1')).toBeNull()
     expect(parseExactEhrPatients({ items: [null] }, '1')).toBeNull()
     expect(parseExactEhrPatients({ items: [{ slug: '', ehrId: '1' }] }, '1')).toBeNull()
-    expect(parseExactEhrPatients({ items: [{ slug: 'p-fallback', ehrId: '1' }] }, '1')).toEqual([
+    expect(parseExactEhrPatients({ items: [{ slug: 'pfallback', ehrId: '1' }] }, '1')).toEqual([
       {
-        slug: 'p-fallback',
-        displayName: 'p-fallback',
+        slug: 'pfallback',
+        displayName: 'pfallback',
         dateOfBirth: null,
         orgSlug: '',
         orgName: '',
@@ -326,12 +411,12 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
     ])
     expect(
       parseExactEhrPatients(
-        { items: [{ slug: 'p-1', ehrId: '1', givenName: 'Ada', familyName: 'Lovelace' }] },
+        { items: [{ slug: 'p1', ehrId: '1', givenName: 'Ada', familyName: 'Lovelace' }] },
         '1',
       ),
     ).toEqual([
       {
-        slug: 'p-1',
+        slug: 'p1',
         displayName: 'Ada Lovelace',
         dateOfBirth: null,
         orgSlug: '',
@@ -343,6 +428,228 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
     expect(isArrowRefreshResponse({ requestId: 0, view: { kind: 'loading' } })).toBe(false)
     expect(isArrowRefreshResponse({ requestId: 1, view: null })).toBe(false)
     expect(isArrowRefreshResponse({ requestId: 1, view: { kind: 'bogus' } })).toBe(false)
+  })
+
+  it('enforces 4th GET guards: BH245P-3 slug check, BH245P-4 org pinning, multi-match skip, error/status mappings, timeZone validation, and appointmentId validation', async () => {
+    const sender = {
+      id: OWN_ID,
+      frameId: 0,
+      url: `${PROD_SUNO_ORIGIN}/patients/9000001`,
+      tab: { id: 5 },
+    }
+    const okSession = jsonRes(200, {
+      principal: { slug: 'u1', firstName: 'Jane', lastName: 'Doe', email: 'jane@clinic.test' },
+      impersonation: null,
+    })
+
+    // isRefreshRequest validates appointmentId (null or 1..20 ASCII digits)
+    expect(isRefreshRequest({ ...BASE_REQ, appointmentId: null })).toBe(true)
+    expect(isRefreshRequest({ ...BASE_REQ, appointmentId: '777002' })).toBe(true)
+    expect(isRefreshRequest({ ...BASE_REQ, appointmentId: '1'.repeat(20) })).toBe(true)
+    expect(isRefreshRequest({ ...BASE_REQ, appointmentId: '' })).toBe(false)
+    expect(isRefreshRequest({ ...BASE_REQ, appointmentId: 'abc' })).toBe(false)
+    expect(isRefreshRequest({ ...BASE_REQ, appointmentId: '777-002' })).toBe(false)
+    expect(isRefreshRequest({ ...BASE_REQ, appointmentId: '1'.repeat(21) })).toBe(false)
+    expect(isRefreshRequest({ ...BASE_REQ, appointmentId: 777002 })).toBe(false)
+
+    // parseLaunchLookup rejects unformattable timeZone without throwing (Bob 5cf64440 #15)
+    expect(
+      parseLaunchLookup({
+        workspaceAvailable: true,
+        visit: {
+          slug: 'vis1',
+          scheduledAt: '2026-12-09T15:00:00.000Z',
+          timeZone: 'Mars/Olympus_Mons',
+          appointmentTypeName: null,
+        },
+        todaysVisits: [],
+      }),
+    ).toBeNull()
+    expect(
+      parseLaunchLookup({
+        workspaceAvailable: true,
+        visit: null,
+        todaysVisits: [
+          {
+            slug: 'vis1',
+            scheduledAt: '2026-12-09T15:00:00.000Z',
+            timeZone: 'Invalid/Zone',
+            appointmentTypeName: null,
+          },
+        ],
+      }),
+    ).toBeNull()
+
+    // BH245P-3: hostile patient slug (`..` or hyphenated) skips 4th GET with zero request issued
+    for (const badSlug of ['..', '../admin', 'pat-1']) {
+      const called: string[] = []
+      const res = await handleArrowRefresh(BASE_REQ, sender, {
+        ownExtensionId: OWN_ID,
+        sunoOrigin: PROD_SUNO_ORIGIN,
+        sunoPathPrefix: '',
+        fetchImpl: (async (u: string | URL) => {
+          const s = String(u)
+          called.push(s)
+          if (s.endsWith('/auth/session')) return okSession
+          if (s.includes('/clinic')) {
+            return jsonRes(200, {
+              kind: 'linked',
+              matches: [
+                { orgSlug: 'org1', orgName: 'Org', locationSlug: 'loc1', locationName: 'Loc' },
+              ],
+            })
+          }
+          return jsonRes(200, {
+            items: [{ slug: badSlug, ehrId: '9000001', displayFullName: 'Ada', dateOfBirth: null }],
+          })
+        }) as unknown as typeof fetch,
+      })
+      expect(res?.view).toEqual({ kind: 'error' })
+      expect(called.some((u) => u.includes('/launch-lookup'))).toBe(false)
+    }
+
+    // BH245P-4 / Bob #12: two org matches, patient exists only in org2 -> 4th GET pins X-Org-Context: org2
+    const pinCalls: Array<{ url: string; orgHeader: string | null }> = []
+    const pinnedRes = await handleArrowRefresh(BASE_REQ, sender, {
+      ownExtensionId: OWN_ID,
+      sunoOrigin: PROD_SUNO_ORIGIN,
+      sunoPathPrefix: '',
+      fetchImpl: (async (u: string | URL, init?: RequestInit) => {
+        const s = String(u)
+        const orgHeader =
+          (init?.headers as Record<string, string> | undefined)?.['X-Org-Context'] ?? null
+        pinCalls.push({ url: s, orgHeader })
+        if (s.endsWith('/auth/session')) return okSession
+        if (s.includes('/clinic')) {
+          return jsonRes(200, {
+            kind: 'linked',
+            matches: [
+              { orgSlug: 'org1', orgName: 'Org 1', locationSlug: 'loc1', locationName: 'Loc 1' },
+              { orgSlug: 'org2', orgName: 'Org 2', locationSlug: 'loc2', locationName: 'Loc 2' },
+            ],
+          })
+        }
+        if (s.includes('/launch-lookup')) {
+          return jsonRes(200, { workspaceAvailable: true, visit: null, todaysVisits: [] })
+        }
+        if (orgHeader === 'org1') return jsonRes(200, { items: [] })
+        return jsonRes(200, {
+          items: [{ slug: 'pat2', ehrId: '9000001', displayFullName: 'Ada', dateOfBirth: null }],
+        })
+      }) as unknown as typeof fetch,
+    })
+    const lookupCall = pinCalls.find((c) => c.url.includes('/launch-lookup'))
+    expect(lookupCall?.orgHeader).toBe('org2')
+    expect(pinnedRes?.view).toMatchObject({
+      kind: 'linked',
+      patient: { kind: 'found', patients: [{ slug: 'pat2', orgSlug: 'org2' }] },
+    })
+
+    // Multi-patient match skips 4th GET completely
+    const multiUrls: string[] = []
+    const multiRes = await handleArrowRefresh(BASE_REQ, sender, {
+      ownExtensionId: OWN_ID,
+      sunoOrigin: PROD_SUNO_ORIGIN,
+      sunoPathPrefix: '',
+      fetchImpl: (async (u: string | URL) => {
+        const s = String(u)
+        multiUrls.push(s)
+        if (s.endsWith('/auth/session')) return okSession
+        if (s.includes('/clinic')) {
+          return jsonRes(200, {
+            kind: 'linked',
+            matches: [
+              { orgSlug: 'org1', orgName: 'Org', locationSlug: 'loc1', locationName: 'Loc' },
+            ],
+          })
+        }
+        return jsonRes(200, {
+          items: [
+            { slug: 'pat1', ehrId: '9000001', displayFullName: 'Ada 1', dateOfBirth: null },
+            { slug: 'pat2', ehrId: '9000001', displayFullName: 'Ada 2', dateOfBirth: null },
+          ],
+        })
+      }) as unknown as typeof fetch,
+    })
+    expect(multiUrls.some((u) => u.includes('/launch-lookup'))).toBe(false)
+    expect(multiRes?.view).toMatchObject({
+      kind: 'linked',
+      patient: { kind: 'found', patients: [{ slug: 'pat1' }, { slug: 'pat2' }] },
+    })
+
+    // 4th GET status mappings: 401 -> signed_out, 403 -> no_access, 404/500/bad-timeZone/abort -> error (zero retained patient data)
+    for (const [lookupRes, expected] of [
+      [jsonRes(401, {}), { kind: 'signed_out' }],
+      [jsonRes(403, {}), { kind: 'no_access' }],
+      [jsonRes(404, {}), { kind: 'error' }],
+      [jsonRes(500, {}), { kind: 'error' }],
+      [
+        jsonRes(200, {
+          workspaceAvailable: true,
+          visit: {
+            slug: 'vis1',
+            scheduledAt: null,
+            timeZone: 'Bad/Zone',
+            appointmentTypeName: null,
+          },
+          todaysVisits: [],
+        }),
+        { kind: 'error' },
+      ],
+    ] as const) {
+      const res = await handleArrowRefresh(BASE_REQ, sender, {
+        ownExtensionId: OWN_ID,
+        sunoOrigin: PROD_SUNO_ORIGIN,
+        sunoPathPrefix: '',
+        fetchImpl: (async (u: string | URL) => {
+          const s = String(u)
+          if (s.endsWith('/auth/session')) return okSession
+          if (s.includes('/clinic')) {
+            return jsonRes(200, {
+              kind: 'linked',
+              matches: [
+                { orgSlug: 'org1', orgName: 'Org', locationSlug: 'loc1', locationName: 'Loc' },
+              ],
+            })
+          }
+          if (s.includes('/launch-lookup')) return lookupRes
+          return jsonRes(200, {
+            items: [{ slug: 'pat1', ehrId: '9000001', displayFullName: 'Ada', dateOfBirth: null }],
+          })
+        }) as unknown as typeof fetch,
+      })
+      expect(res?.view).toMatchObject(expected)
+      expect(JSON.stringify(res?.view)).not.toContain('Ada')
+    }
+
+    // Shared timeout aborts in-flight 4th GET cleanly -> error
+    const aborted = await handleArrowRefresh(BASE_REQ, sender, {
+      ownExtensionId: OWN_ID,
+      sunoOrigin: PROD_SUNO_ORIGIN,
+      sunoPathPrefix: '',
+      timeoutMs: 25,
+      fetchImpl: (async (u: string | URL, init?: RequestInit) => {
+        const s = String(u)
+        if (s.endsWith('/auth/session')) return okSession
+        if (s.includes('/clinic')) {
+          return jsonRes(200, {
+            kind: 'linked',
+            matches: [
+              { orgSlug: 'org1', orgName: 'Org', locationSlug: 'loc1', locationName: 'Loc' },
+            ],
+          })
+        }
+        if (s.includes('/launch-lookup')) {
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+          })
+        }
+        return jsonRes(200, {
+          items: [{ slug: 'pat1', ehrId: '9000001', displayFullName: 'Ada', dateOfBirth: null }],
+        })
+      }) as unknown as typeof fetch,
+    })
+    expect(aborted?.view).toEqual({ kind: 'error' })
   })
 
   it('handles HTTP 401/403/500/bad-JSON/network errors across session, clinic, and patient fetches plus bad messages', async () => {
@@ -409,14 +716,14 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
     ).toBeNull()
 
     const okSession = jsonRes(200, {
-      principal: { slug: 'u-1', firstName: 'Jane', lastName: 'Doe', email: 'jane@clinic.test' },
+      principal: { slug: 'u1', firstName: 'Jane', lastName: 'Doe', email: 'jane@clinic.test' },
       impersonation: null,
     })
     const linkedTwoLocationsSameOrg = jsonRes(200, {
       kind: 'linked',
       matches: [
-        { orgSlug: 'o-1', orgName: 'Org', locationSlug: 'l-1', locationName: 'Loc 1' },
-        { orgSlug: 'o-1', orgName: 'Org', locationSlug: 'l-2', locationName: 'Loc 2' },
+        { orgSlug: 'o1', orgName: 'Org', locationSlug: 'l1', locationName: 'Loc 1' },
+        { orgSlug: 'o1', orgName: 'Org', locationSlug: 'l2', locationName: 'Loc 2' },
       ],
     })
     const badJsonRes = {
@@ -427,7 +734,7 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
       },
     } as unknown as Response
 
-    // Session 401, 500, bad JSON
+    // Session 401, 403, 500, bad JSON
     const s401 = await handleArrowRefresh(BASE_REQ, sender, {
       ownExtensionId: OWN_ID,
       sunoOrigin: PROD_SUNO_ORIGIN,
@@ -435,6 +742,14 @@ describe('worker sender validation & BH243P2-1 fixture path-prefix denial (QVR-2
       fetchImpl: (async () => jsonRes(401, {})) as unknown as typeof fetch,
     })
     expect(s401?.view).toEqual({ kind: 'signed_out' })
+
+    const s403 = await handleArrowRefresh(BASE_REQ, sender, {
+      ownExtensionId: OWN_ID,
+      sunoOrigin: PROD_SUNO_ORIGIN,
+      sunoPathPrefix: '',
+      fetchImpl: (async () => jsonRes(403, {})) as unknown as typeof fetch,
+    })
+    expect(s403?.view).toEqual({ kind: 'error' })
 
     const s500 = await handleArrowRefresh(BASE_REQ, sender, {
       ownExtensionId: OWN_ID,

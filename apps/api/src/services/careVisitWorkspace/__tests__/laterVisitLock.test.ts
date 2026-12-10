@@ -1,6 +1,38 @@
 import { describe, expect, it, vi } from 'vitest'
+import { isExcludedVisitStatus } from '../../cdr/visitStatus'
 import { evaluateLaterVisitTakenPlace } from '../laterVisitLock'
 import { validateResultsOutcomeTransition } from '../resultsOutcomeTransition'
+
+describe('isExcludedVisitStatus (QVR-245)', () => {
+  it('excludes canceled, no_show, rescheduled, and draft (trimmed, case-insensitive) and never excludes null', () => {
+    for (const status of [
+      'canceled',
+      'no_show',
+      'rescheduled',
+      'draft',
+      ' CANCELED ',
+      'No_Show',
+      'Rescheduled',
+      'DRAFT',
+    ]) {
+      expect(isExcludedVisitStatus(status), `expected excluded: ${status}`).toBe(true)
+    }
+
+    for (const status of [
+      null,
+      undefined,
+      '',
+      '   ',
+      'confirmed',
+      'unconfirmed',
+      'arrived',
+      'ready',
+      'completed',
+    ]) {
+      expect(isExcludedVisitStatus(status), `expected included: ${String(status)}`).toBe(false)
+    }
+  })
+})
 
 describe('evaluateLaterVisitTakenPlace (QVR-224-AC6c, FLO224P-7, FLO224P-7a)', () => {
   const currentVisit = {
