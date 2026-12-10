@@ -240,6 +240,21 @@ describe('runIwmsWrite', () => {
         detail: 'ownerPracticeSlug must refer to a practice organization: member-practice',
       }),
     )
+    const rentStep = harness(
+      respond(400, {
+        type: '/problems/bad-request',
+        title: 'Invalid request',
+        status: 400,
+        detail: "Remove the rent steps before changing this contract's type",
+      }),
+    )
+    expect(await runIwmsWrite(rentStep.ctx, update)).toMatchObject({
+      body: {
+        problem: {
+          detail: "Remove the rent steps before changing this contract's type",
+        },
+      },
+    })
     expect(await runIwmsWrite(carried.ctx, create)).toEqual({
       kind: 'result',
       body: {

@@ -102,17 +102,28 @@ const OWNER_PRACTICE_DETAILS = new Set<string>([
   'ownerPracticeSlug is required when operating as a Network that is not a practice group',
 ])
 
+/** Fixed rent-step sentences. They name no amount, date, or slug. */
+const RENT_STEP_DETAILS = new Set<string>([
+  "Remove the rent steps before changing this contract's type",
+  "Remove the rent steps before changing this contract's billing frequency or amount",
+  'Set the billing frequency to Monthly, Quarterly or Annual and enter a base rent greater than 0 before adding rent steps.',
+  'Two active rent steps cannot share an effective date.',
+  'slug is not allowed when creating a rent step',
+  'That rent step does not belong to this contract.',
+])
+
 function problemFields(body: unknown, status: number) {
   if (!isRecord(body)) return { status }
-  const ownerPractice =
-    typeof body.detail === 'string' && OWNER_PRACTICE_DETAILS.has(body.detail)
+  const visibleDetail =
+    typeof body.detail === 'string' &&
+    (OWNER_PRACTICE_DETAILS.has(body.detail) || RENT_STEP_DETAILS.has(body.detail))
       ? body.detail
       : undefined
   return {
     ...(typeof body.type === 'string' ? { type: body.type } : {}),
     ...(typeof body.title === 'string' ? { title: body.title } : {}),
     status: typeof body.status === 'number' ? body.status : status,
-    ...(ownerPractice != null ? { detail: ownerPractice } : {}),
+    ...(visibleDetail != null ? { detail: visibleDetail } : {}),
   }
 }
 
