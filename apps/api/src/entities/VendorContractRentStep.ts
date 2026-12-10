@@ -29,7 +29,7 @@ export class VendorContractRentStep {
   @Column({ type: 'int', name: 'vendor_contract_id' })
   vendorContractId!: number
 
-  @Column({ type: 'date', name: 'effective_date' })
+  @Column({ type: 'date', name: 'effective_date', utc: true })
   effectiveDate!: string
 
   @Column({ type: 'bigint', name: 'amount_cents' })

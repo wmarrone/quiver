@@ -1,3 +1,6 @@
+import { spawnSync } from 'node:child_process'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { DataSource } from 'typeorm'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -102,7 +105,7 @@ describe('vendor contract reads', () => {
           vendorContractId: 9,
           orgId: 4,
           slug: 'step1',
-          effectiveDate: new Date(2027, 0, 1),
+          effectiveDate: new Date(Date.UTC(2027, 0, 1)),
           amountCents: '120000',
           note: null,
         },
@@ -124,6 +127,63 @@ describe('vendor contract reads', () => {
       { slug: 'step2', effectiveDate: '2026-06-01', amountCents: '110000', note: 'June' },
       { slug: 'step1', effectiveDate: '2027-01-01', amountCents: '120000', note: null },
     ])
+  })
+
+  it('keeps a UTC-midnight DATE on that day in America/Chicago', () => {
+    const reads = fileURLToPath(new URL('../vendorContracts.ts', import.meta.url))
+    const result = spawnSync(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        '--input-type=module',
+        '-e',
+        `
+          import reads from ${JSON.stringify(reads)}
+          const instant = new Date(Date.UTC(2027, 0, 1))
+          const local = [
+            instant.getFullYear(),
+            String(instant.getMonth() + 1).padStart(2, '0'),
+            String(instant.getDate()).padStart(2, '0'),
+          ].join('-')
+          if (local === '2027-01-01') {
+            console.error('America/Chicago did not move the local calendar day')
+            process.exit(2)
+          }
+          const qb = {
+            select() { return this },
+            addSelect() { return this },
+            where() { return this },
+            andWhere() { return this },
+            async getRawMany() {
+              return [{
+                vendorContractId: 9,
+                orgId: 4,
+                slug: 'step1',
+                effectiveDate: instant,
+                amountCents: '120000',
+                note: null,
+              }]
+            },
+          }
+          const loaded = await reads.loadRentStepsByContractIds(
+            { getRepository: () => ({ createQueryBuilder: () => qb }) },
+            [9],
+          )
+          const day = loaded.get(9)?.[0]?.step.effectiveDate
+          if (day !== '2027-01-01') {
+            console.error(String(day))
+            process.exit(1)
+          }
+        `,
+      ],
+      {
+        cwd: path.resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..'),
+        env: { ...process.env, TZ: 'America/Chicago' },
+        encoding: 'utf8',
+      },
+    )
+    expect(result.status, `${result.stdout ?? ''}\n${result.stderr ?? ''}`).toBe(0)
   })
 
   it('denies a caller without a non-clinical grant and marks the scope denial', async () => {

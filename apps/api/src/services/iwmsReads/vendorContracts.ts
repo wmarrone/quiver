@@ -36,6 +36,7 @@ import {
 } from '../authz/resolveNonclinicalScope'
 import { loadOrgOwnerLabels } from '../operational/opsScopeWriteTarget'
 import { resolveReadableOpsScopeOrgIds } from '../operational/readableOpsScope'
+import { toIsoDateOnly } from '../time/civilDate'
 import {
   loadContactLabels,
   loadVendorLabels,
@@ -198,15 +199,13 @@ type RentStepRow = {
 type LoadedRentStep = { orgId: number; step: VendorContractResponse['steps'][number] }
 
 /**
- * A raw DATE is a local Date from mysql2, or an ISO string after entity hydration.
- * The calendar day is the local year, month, and day. Slicing String(date) yields
- * the weekday, which is not a date.
+ * The connection timezone is Z, so a raw DATE is a UTC-midnight Date.
+ * toIsoDateOnly reads that instant in UTC. Local getters would move the day
+ * when the process zone is west of UTC. Entity hydration may already be YYYY-MM-DD.
  */
 function isoDateColumn(value: unknown): string {
-  if (value instanceof Date && !Number.isNaN(value.getTime())) {
-    const month = String(value.getMonth() + 1).padStart(2, '0')
-    const day = String(value.getDate()).padStart(2, '0')
-    return `${value.getFullYear()}-${month}-${day}`
+  if (value instanceof Date || typeof value === 'string') {
+    return toIsoDateOnly(value) ?? ''
   }
   return String(value).slice(0, 10)
 }

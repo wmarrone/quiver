@@ -5,6 +5,10 @@ import { PracticeSummaryCard } from '@/components/operational/PracticeSummaryCar
 import { VendorContractDetailSheet } from '@/components/operational/VendorContractDetailSheet'
 import { VendorContractForm } from '@/components/operational/VendorContractForm'
 import { VendorContractList } from '@/components/operational/VendorContractList'
+import {
+  draftsFromContract,
+  rentStepsForSubmit,
+} from '@/components/operational/vendorContractRentStepDrafts'
 import { buildOpsSignals } from '@/components/operational/opsSignals'
 import { renderWithProviders, testApiBase } from '@/__tests__/test-utils'
 import type { LocationResponse, VendorContractResponse } from '@quiver/types'
@@ -320,6 +324,17 @@ describe('VendorContract rent facts', () => {
     expect(screen.getByText(/\$1,200\.00/)).toBeInTheDocument()
     expect(screen.getByText(/since 2027-01-01/)).toBeInTheDocument()
     expect(screen.queryByText('$2,200.00')).toBeNull()
+  })
+
+  it('QVR-200 form save sends the effective date it loaded', () => {
+    const loaded = draftsFromContract(rentContract())
+    expect(rentStepsForSubmit(loaded.steps, loaded.loaded)).toEqual({
+      ok: true,
+      steps: [
+        expect.objectContaining({ slug: 'jan27', effectiveDate: '2027-01-01' }),
+        expect.objectContaining({ slug: 'jan28', effectiveDate: '2028-01-01' }),
+      ],
+    })
   })
 
   it('QVR-200-AC21 keeps the editor and the steps when the type or frequency changes', async () => {

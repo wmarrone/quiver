@@ -11,6 +11,9 @@ import type { AuditLog } from '../../entities/AuditLog'
 import type { StaffLicense } from '../../entities/StaffLicense'
 import { PROBLEM_TYPES, problemResult, type ProblemResult } from '../../middleware/problemJson'
 import type { AuditLogEvent } from '../audit/AuditLogWriter'
+import { toIsoDateOnly } from '../time/civilDate'
+
+export { toIsoDateOnly }
 
 export type StaffAuditRowBuilder = (event: AuditLogEvent) => QueryDeepPartialEntity<AuditLog>
 
@@ -34,12 +37,6 @@ export function licenseStatusKeyFromCode(code: number): LicenseStatusKey {
   const def = LICENSE_STATUS_BY_CODE.get(code)
   if (def == null) return 'active'
   return def.key as LicenseStatusKey
-}
-
-export function toIsoDateOnly(val: string | Date | null): string | null {
-  if (val == null) return null
-  if (typeof val === 'string') return val.slice(0, 10)
-  return val.toISOString().slice(0, 10)
 }
 
 export function staffLicenseToResponse(
