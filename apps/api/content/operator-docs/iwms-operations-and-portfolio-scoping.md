@@ -1,6 +1,6 @@
 # IWMS operations & portfolio scoping
 
-> Last reviewed against code: 2026-11-23
+> Last reviewed against code: 2026-12-10
 >
 > Audience: product, customer-success, and engineers working on facilities, equipment, contracts, and licenses.
 >
@@ -192,7 +192,11 @@ When the active org is a **Network** with portfolio (and/or holding) practices u
 
 ### Aggregated lists
 
-Contracts, licenses, equipment, and locations list across the effective org **and** reachable practices (`WHERE org_id IN scopeOrgIds`). Each row carries `ownerOrgSlug` / `ownerName` so the UI can show an **Owner** / **Practice** column (practice name, or network name for network-scoped / network-owned rows).
+Contracts, licenses, equipment, and locations list across the effective org **and** reachable practices (`WHERE org_id IN scopeOrgIds`). Each row carries `ownerOrgSlug` / `ownerName` so the UI can show an **Owner** / **Practice** column (practice name, or `Network-wide` for network-scoped rows).
+
+Contracts, licenses, and equipment tables include an **Owner** filter derived strictly from the currently loaded rows with no extra API call. It offers **All owners**, **Network-wide** first when network-scoped rows are present, and then distinct practices sorted A–Z (disambiguating exact name collisions by appending the practice slug in parentheses). The filter is hidden on practice, location, and operating-unit pages and whenever zero or one distinct owner is loaded. Changing it combines with all other filters across the full loaded dataset and resets pagination to page 1. Operational Locations keeps its existing **Practice** filter.
+
+Host-scoped document lists (`GET /api/documents?hostType=...&hostSlug=...`) for non-staff hosts (`vendor_contract`, `ops_license`, `equipment`, `location`, and `org`) resolve the host through the caller's readable IWMS scope and filter document rows by the resolved host's owning organization (`host.orgId`). Parents (Networks, practice groups, and Support Service partners) therefore see stored and pending documents on covered child records from their own session without sending `X-Org-Context`, matching the document counts shown in the list and the assistant MCP `list_iwms_records` tool. Uncovered, deactivated-edge, stakeholder-only, unassigned, deactivated-host, and out-of-unit requests return `404`. Empty host document panels display `No documents yet.` alongside the upload drop area. The `staff` host branch keeps its separate multi-org staff scope and blocks assistant tokens with `403` before host lookup.
 
 ### Portfolio Practices and Locations (Operational)
 

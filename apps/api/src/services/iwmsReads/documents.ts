@@ -572,7 +572,7 @@ export async function listDocuments(
       if (staffScopeOrgIds.length === 0) return readOk([])
       qb.andWhere('d.orgId IN (:...staffScopeOrgIds)', { staffScopeOrgIds })
     } else {
-      qb.andWhere('d.orgId = :orgId', { orgId: listOrgId })
+      qb.andWhere('d.orgId = :orgId', { orgId: host.orgId })
     }
     qb.andWhere('d.hostType = :ht', { ht: hostDef.code })
     qb.andWhere('d.hostId = :hid', { hid: host.hostId })

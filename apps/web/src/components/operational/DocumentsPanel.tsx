@@ -206,7 +206,9 @@ function DocumentsListBody({
         </button>
       </DocumentDropSurface>
 
-      {rows.length === 0 ? null : (
+      {rows.length === 0 ? (
+        <p className="text-muted-foreground text-sm">No documents yet.</p>
+      ) : (
         <Table>
           <TableHeader>
             <TableRow>

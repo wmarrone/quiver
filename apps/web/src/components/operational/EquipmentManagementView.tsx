@@ -11,6 +11,9 @@ import {
   type OpsListContext,
 } from '@/components/operational/opsListContext'
 import { OPS_LENS_ALL, OpsOuTagFilters } from '@/components/operational/OpsOuTagFilters'
+import { OpsOwnerFilter } from '@/components/operational/OpsOwnerFilter'
+import { matchesOpsOwnerFilter, opsOwnerLabel } from '@/components/operational/opsOwnerFilter'
+import { useOpsOwnerFilter } from '@/components/operational/useOpsOwnerFilter'
 import { sortBlanksLast } from '@/components/operational/sortBlanksLast'
 import { useActiveOrgName } from '@/hooks/useActiveOrgName'
 import { useEquipmentList } from '@/hooks/useEquipment'
@@ -80,10 +83,6 @@ export function EquipmentManagementView({
   const lockedCategory = category != null
   const hideChrome = embedded === true || context != null
   const showCalibrationDue = category === 'audiology' && !hideChrome
-  const hideOwner =
-    context?.practiceSlug != null ||
-    context?.locationSlug != null ||
-    context?.operatingUnitSlug != null
   const hideOperatingUnit =
     context?.operatingUnitSlug != null && context.operatingUnitSlug.length > 0
   const hideTag = context?.tagSlug != null && context.tagSlug.length > 0
@@ -121,13 +120,16 @@ export function EquipmentManagementView({
     ...(effectiveCategory != null ? { category: effectiveCategory } : {}),
   })
   const locationsQuery = useLocationsList({ includeDeactivated: true })
+  const owner = useOpsOwnerFilter(listQuery.data, context)
 
   const rows = useMemo(() => {
     const locations = locationsQuery.data ?? []
-    return (listQuery.data ?? []).filter((e) =>
-      equipmentMatchesOpsContext(e, effectiveContext, locations),
+    return (listQuery.data ?? []).filter(
+      (e) =>
+        equipmentMatchesOpsContext(e, effectiveContext, locations) &&
+        matchesOpsOwnerFilter(e, owner.value),
     )
-  }, [listQuery.data, locationsQuery.data, effectiveContext])
+  }, [listQuery.data, locationsQuery.data, effectiveContext, owner.value])
 
   const columns = useMemo((): ColumnDef<EquipmentResponse>[] => {
     const cols: ColumnDef<EquipmentResponse>[] = [
@@ -190,12 +192,12 @@ export function EquipmentManagementView({
       })
     }
 
-    if (!hideOwner) {
+    if (!owner.hideOwner) {
       cols.push({
         id: 'owner',
-        accessorKey: 'ownerName',
+        accessorFn: opsOwnerLabel,
         header: ({ column }) => <DataTableColumnHeader column={column} title="Owner" />,
-        cell: ({ row }) => row.original.ownerName,
+        cell: ({ row }) => opsOwnerLabel(row.original),
         meta: { label: 'Owner' },
       })
     }
@@ -280,7 +282,7 @@ export function EquipmentManagementView({
     )
 
     return cols
-  }, [lockedCategory, showCalibrationDue, hideOwner])
+  }, [lockedCategory, showCalibrationDue, owner.hideOwner])
 
   const pageTitle = lockedCategory
     ? category === 'audiology'
@@ -309,8 +311,11 @@ export function EquipmentManagementView({
     )
   }
 
+  const listIsFiltered = showDeactivated || categoryFilter !== ALL || owner.isActive
+
   const toolbar = (
     <>
+      <OpsOwnerFilter id="equipment-owner-filter" filter={owner} />
       {!lockedCategory ? (
         <div className="space-y-2">
           <Label>Category</Label>
@@ -392,18 +397,16 @@ export function EquipmentManagementView({
           initialSorting={[{ id: 'item', desc: false }]}
           emptyState={
             <EmptyState
-              title={
-                showDeactivated || categoryFilter !== ALL
-                  ? 'No equipment match'
-                  : 'No equipment yet'
-              }
+              title={listIsFiltered ? 'No equipment match' : 'No equipment yet'}
               description={
-                showDeactivated || categoryFilter !== ALL
-                  ? 'Try changing filters or add equipment.'
-                  : emptyDescription
+                owner.isActive
+                  ? 'No equipment for that owner. Choose All owners to see them.'
+                  : showDeactivated || categoryFilter !== ALL
+                    ? 'Try changing filters or add equipment.'
+                    : emptyDescription
               }
               icon={Wrench}
-              noFilterMatches={showDeactivated || categoryFilter !== ALL}
+              noFilterMatches={listIsFiltered}
             />
           }
         />

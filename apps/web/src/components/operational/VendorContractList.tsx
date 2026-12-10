@@ -9,6 +9,9 @@ import {
   type OpsListContext,
 } from '@/components/operational/opsListContext'
 import { OPS_LENS_ALL, OpsOuTagFilters } from '@/components/operational/OpsOuTagFilters'
+import { OpsOwnerFilter } from '@/components/operational/OpsOwnerFilter'
+import { matchesOpsOwnerFilter, opsOwnerLabel } from '@/components/operational/opsOwnerFilter'
+import { useOpsOwnerFilter } from '@/components/operational/useOpsOwnerFilter'
 import { VendorContractDetailSheet } from '@/components/operational/VendorContractDetailSheet'
 import { contractTypeName } from '@/components/operational/catalogTypeName'
 import { VendorContractForm } from '@/components/operational/VendorContractForm'
@@ -52,12 +55,11 @@ function isContractTypeFilter(value: string): value is ContractTypeKey | typeof 
   return value === OPS_LENS_ALL || CONTRACT_TYPES.some((type) => type.key === value)
 }
 
+const contractHostLabel = (c: VendorContractResponse) =>
+  c.description?.trim().slice(0, 80) || c.slug
+
 type VendorContractListProps = {
   context?: OpsListContext
-}
-
-function ownerLabel(c: VendorContractResponse): string {
-  return c.scope === 'network' ? 'Network-wide' : c.ownerName
 }
 
 export function VendorContractList({ context }: VendorContractListProps = {}) {
@@ -75,10 +77,6 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
   const [deactivateItem, setDeactivateItem] = useState<VendorContractResponse | null>(null)
   const [docsHost, setDocsHost] = useState<VendorContractResponse | null>(null)
   const [credsHost, setCredsHost] = useState<VendorContractResponse | null>(null)
-  const hideOwner =
-    context?.practiceSlug != null ||
-    context?.locationSlug != null ||
-    context?.operatingUnitSlug != null
   const hideOperatingUnit =
     context?.operatingUnitSlug != null && context.operatingUnitSlug.length > 0
   const hideTag = context?.tagSlug != null && context.tagSlug.length > 0
@@ -97,6 +95,7 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
 
   const listQuery = useVendorContractsList({ includeDeactivated: showDeactivated })
   const locationsQuery = useLocationsList({ includeDeactivated: true })
+  const owner = useOpsOwnerFilter(listQuery.data, context)
 
   const contextRows = useMemo(() => {
     const locations = locationsQuery.data ?? []
@@ -109,12 +108,13 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
 
   const rows = useMemo(() => {
     return contextRows.filter((c) => {
+      if (!matchesOpsOwnerFilter(c, owner.value)) return false
       if (documentFilter === 'has' && c.documentCount <= 0) return false
       if (documentFilter === 'none' && c.documentCount !== 0) return false
       if (contractTypeFilter !== OPS_LENS_ALL && c.contractType !== contractTypeFilter) return false
       return true
     })
-  }, [contextRows, documentFilter, contractTypeFilter])
+  }, [contextRows, owner.value, documentFilter, contractTypeFilter])
 
   const columns = useMemo((): ColumnDef<VendorContractResponse>[] => {
     const cols: ColumnDef<VendorContractResponse>[] = [
@@ -182,12 +182,12 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
       },
     ]
 
-    if (!hideOwner) {
+    if (!owner.hideOwner) {
       cols.push({
         id: 'owner',
-        accessorFn: (c) => ownerLabel(c),
+        accessorFn: opsOwnerLabel,
         header: ({ column }) => <DataTableColumnHeader column={column} title="Owner" />,
-        cell: ({ row }) => ownerLabel(row.original),
+        cell: ({ row }) => opsOwnerLabel(row.original),
         meta: { label: 'Owner' },
       })
     }
@@ -300,7 +300,7 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
     )
 
     return cols
-  }, [hideOwner])
+  }, [owner.hideOwner])
 
   if (listQuery.isError) {
     return (
@@ -310,10 +310,12 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
 
   const listIsFiltered =
     showDeactivated ||
+    owner.isActive ||
     documentFilter !== 'all' ||
     contractTypeFilter !== OPS_LENS_ALL ||
     autoRenewFilter === 'yes'
   const narrowedBy = [
+    owner.isActive,
     documentFilter !== 'all',
     contractTypeFilter !== OPS_LENS_ALL,
     autoRenewFilter === 'yes',
@@ -321,6 +323,7 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
 
   const toolbar = (
     <>
+      <OpsOwnerFilter id="contract-owner-filter" filter={owner} />
       <OpsOuTagFilters
         operatingUnitFilter={operatingUnitFilter}
         onOperatingUnitChange={setOperatingUnitFilter}
@@ -440,7 +443,7 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
         isLoading={listQuery.isLoading}
         searchPlaceholder="Search contracts…"
         initialSorting={
-          hideOwner
+          owner.hideOwner
             ? [{ id: 'type', desc: false }]
             : [
                 { id: 'owner', desc: false },
@@ -453,18 +456,22 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
             title={listIsFiltered ? 'No contracts match' : 'No contracts yet'}
             description={
               narrowedBy > 1
-                ? 'No contracts match these filters. Choose All to see them.'
-                : documentFilter === 'none'
-                  ? 'Every contract in this list has a stored file. Choose All to see them.'
-                  : documentFilter === 'has'
-                    ? 'No contract in this list has a stored file yet. Choose All to see them.'
-                    : contractTypeFilter !== OPS_LENS_ALL
-                      ? 'No contracts of that type. Choose All types to see them.'
-                      : autoRenewFilter === 'yes'
-                        ? 'No contracts are set to auto-renew. Choose All to see them.'
-                        : showDeactivated
-                          ? 'Try turning off “Load deactivated” or add a contract.'
-                          : 'Add vendor contracts for leases, insurance, utilities, and facility services.'
+                ? owner.isActive
+                  ? 'No contracts match these filters. Choose All owners to see them.'
+                  : 'No contracts match these filters. Choose All to see them.'
+                : owner.isActive
+                  ? 'No contracts for that owner. Choose All owners to see them.'
+                  : documentFilter === 'none'
+                    ? 'Every contract in this list has a stored file. Choose All to see them.'
+                    : documentFilter === 'has'
+                      ? 'No contract in this list has a stored file yet. Choose All to see them.'
+                      : contractTypeFilter !== OPS_LENS_ALL
+                        ? 'No contracts of that type. Choose All types to see them.'
+                        : autoRenewFilter === 'yes'
+                          ? 'No contracts are set to auto-renew. Choose All to see them.'
+                          : showDeactivated
+                            ? 'Try turning off “Load deactivated” or add a contract.'
+                            : 'Add vendor contracts for leases, insurance, utilities, and facility services.'
             }
             noFilterMatches={listIsFiltered}
           />
@@ -509,11 +516,7 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
         <DocumentsPanel
           hostType="vendor_contract"
           hostSlug={docsHost.slug}
-          hostLabel={
-            docsHost.description != null && docsHost.description.trim().length > 0
-              ? docsHost.description.trim().slice(0, 80)
-              : docsHost.slug
-          }
+          hostLabel={contractHostLabel(docsHost)}
           open={docsHost != null}
           onOpenChange={(open) => {
             if (!open) setDocsHost(null)
@@ -525,11 +528,7 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
         <ExternalCredentialsPanel
           hostType="vendor_contract"
           hostSlug={credsHost.slug}
-          hostLabel={
-            credsHost.description != null && credsHost.description.trim().length > 0
-              ? credsHost.description.trim().slice(0, 80)
-              : credsHost.slug
-          }
+          hostLabel={contractHostLabel(credsHost)}
           open={credsHost != null}
           onOpenChange={(open) => {
             if (!open) setCredsHost(null)
