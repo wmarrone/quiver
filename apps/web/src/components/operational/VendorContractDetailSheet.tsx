@@ -3,7 +3,8 @@ import { contactLabel, vendorLabel } from '@/components/operational/masterDataLa
 import { useDocumentsForHost } from '@/hooks/useDocuments'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
-import { formatUsdFromCents } from '@/lib/format'
+import { VendorContractRentFacts } from '@/components/operational/VendorContractRentFacts'
+import { VendorContractRentSchedule } from '@/components/operational/VendorContractRentSchedule'
 import type { VendorContractResponse } from '@quiver/types'
 import {
   BILLING_FREQUENCY_BY_KEY,
@@ -121,7 +122,8 @@ export function VendorContractDetailSheet({
                 </span>
               </Fact>
             </div>
-            <Fact label="Amount">{formatUsdFromCents(contract.amountCents)}</Fact>
+            <VendorContractRentFacts contract={contract} />
+            <VendorContractRentSchedule contract={contract} />
             <Fact label="Billing frequency">
               {catalogName(contract.billingFrequency, BILLING_FREQUENCY_BY_KEY)}
             </Fact>

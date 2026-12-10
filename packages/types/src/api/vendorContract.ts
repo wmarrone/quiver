@@ -3,6 +3,10 @@ import type { ContractStatusKey } from '../contractStatuses.js'
 import type { ContractTypeKey } from '../contractTypes.js'
 import type { InsuranceTypeKey } from '../insuranceTypes.js'
 import type { OpsScopeKey } from '../opsScopes.js'
+import type { RentStepView } from '../rentSteps.js'
+
+/** One active rent step nested on a vendor contract. No id and no org id. */
+export type VendorContractRentStep = RentStepView
 
 /** HTTP API DTOs for `/api/vendor-contracts`. */
 export type VendorContractResponse = {
@@ -64,6 +68,8 @@ export type VendorContractResponse = {
   deactivatedAt: string | null
   createdAt: string
   updatedAt: string
+  /** Active rent steps, date then slug. Required. An old API omits the key; only `stepsOf` tolerates that. */
+  steps: VendorContractRentStep[]
 }
 
 export type CreateVendorContractRequest = {
@@ -92,7 +98,16 @@ export type CreateVendorContractRequest = {
   notes?: string | null
   appliesToLocationSlugs?: string[]
   appliesToPracticeSlugs?: string[]
+  /** Omitted means no rows. A client slug on a step is refused. */
+  steps?: VendorContractRentStepWrite[]
   orgId?: never
+}
+
+export type VendorContractRentStepWrite = {
+  effectiveDate: string
+  amountCents: string
+  note?: string | null
+  slug?: string
 }
 
 export type PatchVendorContractRequest = {
@@ -117,5 +132,7 @@ export type PatchVendorContractRequest = {
   notes?: string | null
   appliesToLocationSlugs?: string[]
   appliesToPracticeSlugs?: string[]
+  /** Omitted means the stored steps stay. Present means the full active set. */
+  steps?: VendorContractRentStepWrite[]
   orgId?: never
 }

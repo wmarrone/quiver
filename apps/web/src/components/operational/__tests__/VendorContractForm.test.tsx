@@ -167,6 +167,7 @@ function contract(partial: Partial<VendorContractResponse> = {}): VendorContract
     deactivatedAt: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
+    steps: [],
     ...partial,
   }
 }

@@ -914,8 +914,21 @@ export type {
 export type {
   CreateVendorContractRequest,
   PatchVendorContractRequest,
+  VendorContractRentStep,
+  VendorContractRentStepWrite,
   VendorContractResponse,
 } from './api/vendorContract.js'
+export {
+  annualizedAmountCents,
+  currentRent,
+  nextRentStepDate,
+  projectedAnnualSpendCents,
+  stepsOf,
+  utcTodayIso,
+  type CurrentRent,
+  type RentContractView,
+  type RentStepView,
+} from './rentSteps.js'
 export type {
   CreateOpsLicenseRequest,
   OpsLicenseResponse,

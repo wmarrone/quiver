@@ -7,6 +7,12 @@ import {
   OwnerPracticePicker,
 } from '@/components/operational/OwnerPracticePicker'
 import { VendorSelect } from '@/components/operational/VendorSelect'
+import { VendorContractRentStepsEditor } from '@/components/operational/VendorContractRentStepsEditor'
+import {
+  draftsFromContract,
+  writesFromDrafts,
+  type RentStepDraft,
+} from '@/components/operational/vendorContractRentStepDrafts'
 import {
   isOutsideOwnerList,
   recordOwnerChanged,
@@ -22,6 +28,7 @@ import {
   useCreateVendorContractMutation,
   useUpdateVendorContractMutation,
 } from '@/hooks/useVendorContracts'
+import { ApiError } from '@quiver/api-client'
 import type {
   BillingFrequencyKey,
   ContractStatusKey,
@@ -169,6 +176,7 @@ function parseOptionalInt(raw: string | undefined): number | null {
 function toCreateBody(
   values: FormValues,
   amountCents: string | null,
+  steps: CreateVendorContractRequest['steps'] | undefined,
 ): CreateVendorContractRequest | null {
   if (!isOpsScopeKey(values.scope) || !isContractTypeKey(values.contractType)) return null
   if (values.vendorSlug.trim().length === 0) return null
@@ -194,6 +202,7 @@ function toCreateBody(
     portalUrl: parseOptionalString(values.portalUrl),
     status: isContractStatusKey(values.status ?? '') ? (values.status as ContractStatusKey) : null,
     notes: parseOptionalString(values.notes),
+    ...(steps != null ? { steps } : {}),
   }
 
   if (values.scope === 'location') {
@@ -226,8 +235,9 @@ function toCreateBody(
 function toPatchBody(
   values: FormValues,
   amountCents: string | null,
+  steps: PatchVendorContractRequest['steps'] | undefined,
 ): PatchVendorContractRequest | null {
-  const create = toCreateBody(values, amountCents)
+  const create = toCreateBody(values, amountCents, steps)
   if (create == null) return null
   return { ...create }
 }
@@ -246,6 +256,8 @@ export function VendorContractForm({
   const scopePracticesQuery = useOpsScopePracticesQuery()
   const [staged, setStaged] = useState<StagedDocument[]>([])
   const [uploadingDocs, setUploadingDocs] = useState(false)
+  const [stepDrafts, setStepDrafts] = useState<RentStepDraft[]>([])
+  const [stepsLoaded, setStepsLoaded] = useState(false)
 
   const form = useForm<FormValues>({
     resolver: zodResolver(vendorContractFormSchema),
@@ -258,6 +270,7 @@ export function VendorContractForm({
   const scope = useWatch({ control: form.control, name: 'scope' })
   const ownerPracticeSlug = useWatch({ control: form.control, name: 'ownerPracticeSlug' }) ?? ''
   const contractType = useWatch({ control: form.control, name: 'contractType' })
+  const billingFrequency = useWatch({ control: form.control, name: 'billingFrequency' })
   const appliesTo = useWatch({ control: form.control, name: 'appliesToLocationSlugs' }) ?? []
   const appliesToPractices =
     useWatch({ control: form.control, name: 'appliesToPracticeSlugs' }) ?? []
@@ -306,6 +319,9 @@ export function VendorContractForm({
           }),
     )
     setStaged([])
+    const drafts = draftsFromContract(contract)
+    setStepDrafts(drafts.steps)
+    setStepsLoaded(drafts.loaded)
   }, [open, contract, form, initialOwnerPracticeSlug, initialLocationSlug])
 
   async function onSubmit(values: FormValues) {
@@ -315,6 +331,13 @@ export function VendorContractForm({
       return
     }
     if (vendorOutsideOwner || contactOutsideOwner) return
+
+    const stepWrites = writesFromDrafts(stepDrafts)
+    if (!stepWrites.ok) {
+      toast.error(stepWrites.message)
+      return
+    }
+    const sendSteps = stepsLoaded || stepWrites.steps.length > 0 ? stepWrites.steps : undefined
 
     try {
       if (contract == null) {
@@ -327,7 +350,7 @@ export function VendorContractForm({
           toast.error('Select a practice owner, or choose Network-wide.')
           return
         }
-        const body = toCreateBody(values, amount.cents)
+        const body = toCreateBody(values, amount.cents, sendSteps)
         if (body == null) {
           toast.error('Scope, vendor, and contract type are required.')
           return
@@ -351,7 +374,7 @@ export function VendorContractForm({
           toast.success('Contract created.')
         }
       } else {
-        const body = toPatchBody(values, amount.cents)
+        const body = toPatchBody(values, amount.cents, sendSteps)
         if (body == null) {
           toast.error('Scope, vendor, and contract type are required.')
           return
@@ -360,8 +383,15 @@ export function VendorContractForm({
         toast.success('Contract updated.')
       }
       onOpenChange(false)
-    } catch {
-      toast.error(contract == null ? 'Could not create contract.' : 'Could not update contract.')
+    } catch (err) {
+      const detail = err instanceof ApiError ? err.detail : null
+      toast.error(
+        detail != null && detail.length > 0
+          ? detail
+          : contract == null
+            ? 'Could not create contract.'
+            : 'Could not update contract.',
+      )
     }
   }
 
@@ -652,6 +682,25 @@ export function VendorContractForm({
                 />
               </Field>
             </div>
+
+            {contractType === 'rent' || stepDrafts.length > 0 ? (
+              <VendorContractRentStepsEditor
+                steps={stepDrafts}
+                onChange={setStepDrafts}
+                typeNote={
+                  contractType !== 'rent' && stepDrafts.length > 0
+                    ? "Remove the rent steps before changing this contract's type"
+                    : null
+                }
+                frequencyNote={
+                  contract != null &&
+                  (billingFrequency ?? '') !== (contract.billingFrequency ?? '') &&
+                  stepDrafts.length > 0
+                    ? "Remove the rent steps before changing this contract's billing frequency or amount"
+                    : null
+                }
+              />
+            ) : null}
 
             <div className="grid gap-4 sm:grid-cols-3">
               <Field>

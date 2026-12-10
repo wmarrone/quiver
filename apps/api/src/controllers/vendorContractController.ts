@@ -33,12 +33,19 @@ import {
 } from '../services/operational/opsScopeWriteTarget'
 import { resolveReadableOpsScopeOrgIds } from '../services/operational/readableOpsScope'
 import {
+  applyVendorContractRentSteps,
+  isActiveRentStepDateCollision,
+  RentStepRefusal,
+  type RentStepWriteResult,
+} from '../services/operational/vendorContractRentSteps'
+import {
   assertNonclinicalAccess,
   rowVisibleByLocationAndCoverage,
   sendOutOfUnitScopeNotFound,
 } from '../services/authz/resolveNonclinicalScope'
 import { loadAppliesToLocationIds } from '../services/authz/nonclinicalHostScope'
 import {
+  billingFrequencyKey,
   contractTypeKey,
   getVendorContract,
   listVendorContracts,
@@ -336,8 +343,13 @@ export function createVendorContractController(dataSource: DataSource): {
         v.status != null ? (CONTRACT_STATUS_BY_KEY.get(v.status)?.code ?? null) : null
 
       let saved: VendorContract
+      let stepWrite: RentStepWriteResult = {
+        steps: [],
+        changed: false,
+        stepSlugs: { added: [], updated: [], deactivated: [] },
+      }
       try {
-        saved = await dataSource.transaction(async (em) => {
+        const outcome = await dataSource.transaction(async (em) => {
           const repo = em.getRepository(VendorContract)
           const row = repo.create({
             orgId: target.ownerOrgId,
@@ -362,11 +374,41 @@ export function createVendorContractController(dataSource: DataSource): {
             deactivatedAt: null,
           })
           const created = await repo.save(row)
+          const steps = await applyVendorContractRentSteps(em, {
+            contractId: created.id,
+            orgId: created.orgId,
+            previousOrgId: created.orgId,
+            nextType: v.contractType,
+            storedType: null,
+            nextFrequency: v.billingFrequency ?? null,
+            storedFrequency: null,
+            frequencyInBody: 'billingFrequency' in v,
+            nextAmount: v.amountCents ?? null,
+            amountInBody: 'amountCents' in v,
+            steps: 'steps' in v ? v.steps : undefined,
+            isCreate: true,
+          })
           await replaceAppliesTo(em, created.id, appliesIds)
           await replaceAppliesToPractices(em, created.id, practiceAppliesIds)
-          return created
+          return { created, steps }
         })
+        saved = outcome.created
+        stepWrite = outcome.steps
       } catch (err) {
+        if (err instanceof RentStepRefusal) {
+          sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', err.detail)
+          return
+        }
+        if (isActiveRentStepDateCollision(err)) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Invalid request',
+            'Two active rent steps cannot share an effective date.',
+          )
+          return
+        }
         if (isMysqlDuplicateKeyError(err)) {
           sendProblem(
             res,
@@ -396,6 +438,9 @@ export function createVendorContractController(dataSource: DataSource): {
               vendorSlug: vendorResolved.toSlug,
               ownerOrgSlug: target.ownerOrgSlug,
               targetPracticeSlug: v.ownerPracticeSlug ?? null,
+              ...(stepWrite.stepSlugs.added.length > 0
+                ? { stepSlugs: { added: stepWrite.stepSlugs.added } }
+                : {}),
             },
           },
           p,
@@ -427,6 +472,7 @@ export function createVendorContractController(dataSource: DataSource): {
             target.ownerName,
             practiceAppliesMap.get(saved.id) ?? [],
             vendorContractDocumentRollup(documentRollups, saved.id),
+            stepWrite.steps,
           ),
         )
     },
@@ -575,6 +621,9 @@ export function createVendorContractController(dataSource: DataSource): {
       }
 
       const changed: string[] = []
+      const storedTypeKey = contractTypeKey(existing.contractType)
+      const storedFrequencyKey = billingFrequencyKey(existing.billingFrequency)
+      const previousOrgId = existing.orgId
       const assignmentAudit: AssignmentAudit = {}
       const flagChanges: { autoRenew?: { from: boolean; to: boolean } } = {}
       const typeChanges: {
@@ -799,16 +848,56 @@ export function createVendorContractController(dataSource: DataSource): {
         changed.push('notes')
       }
 
-      const saved = await dataSource.transaction(async (em) => {
-        const updated = await em.getRepository(VendorContract).save(existing)
-        if (appliesIds != null) {
-          await replaceAppliesTo(em, updated.id, appliesIds)
+      let stepWrite: RentStepWriteResult = {
+        steps: [],
+        changed: false,
+        stepSlugs: { added: [], updated: [], deactivated: [] },
+      }
+      let saved: VendorContract
+      try {
+        saved = await dataSource.transaction(async (em) => {
+          const steps = await applyVendorContractRentSteps(em, {
+            contractId: existing.id,
+            orgId: existing.orgId,
+            previousOrgId,
+            nextType: contractTypeKey(existing.contractType),
+            storedType: storedTypeKey,
+            nextFrequency: billingFrequencyKey(existing.billingFrequency),
+            storedFrequency: storedFrequencyKey,
+            frequencyInBody: 'billingFrequency' in v,
+            nextAmount: existing.amountCents,
+            amountInBody: 'amountCents' in v,
+            steps: 'steps' in v ? v.steps : undefined,
+            isCreate: false,
+          })
+          stepWrite = steps
+          if (steps.changed && !changed.includes('steps')) changed.push('steps')
+          const updated = await em.getRepository(VendorContract).save(existing)
+          if (appliesIds != null) {
+            await replaceAppliesTo(em, updated.id, appliesIds)
+          }
+          if (practiceAppliesIds != null) {
+            await replaceAppliesToPractices(em, updated.id, practiceAppliesIds)
+          }
+          return updated
+        })
+      } catch (err) {
+        if (err instanceof RentStepRefusal) {
+          sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', err.detail)
+          return
         }
-        if (practiceAppliesIds != null) {
-          await replaceAppliesToPractices(em, updated.id, practiceAppliesIds)
+        if (isActiveRentStepDateCollision(err)) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Invalid request',
+            'Two active rent steps cannot share an effective date.',
+          )
+          return
         }
-        return updated
-      })
+        throw err
+      }
 
       const audit = (
         req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
@@ -827,6 +916,7 @@ export function createVendorContractController(dataSource: DataSource): {
               targetPracticeSlug: v.ownerPracticeSlug ?? null,
               ...typeChanges,
               ...assignmentAudit,
+              ...(stepWrite.changed ? { stepSlugs: stepWrite.stepSlugs } : {}),
             },
           },
           p,
@@ -856,6 +946,7 @@ export function createVendorContractController(dataSource: DataSource): {
           target.ownerName,
           practiceAppliesMap.get(saved.id) ?? [],
           vendorContractDocumentRollup(documentRollups, saved.id),
+          stepWrite.steps,
         ),
       )
     },
