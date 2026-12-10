@@ -14,7 +14,7 @@ function makeContract(overrides: Partial<VendorContractResponse> = {}): VendorCo
     slug: 'cslug12345678901234567',
     orgId: 10,
     ownerOrgSlug: 'acmeorg',
-    ownerOrgName: 'Acme Hearing',
+    ownerName: 'Acme Hearing',
     scope: 'practice',
     locationSlug: null,
     appliesToLocationSlugs: [],
@@ -24,6 +24,9 @@ function makeContract(overrides: Partial<VendorContractResponse> = {}): VendorCo
     vendorDeactivated: false,
     contactSlug: null,
     contactName: null,
+    contactTitle: null,
+    contactDeactivated: false,
+    portalUrl: null,
     contractType: 'utilities',
     contractTypeUnknown: null,
     insuranceType: null,
@@ -43,7 +46,7 @@ function makeContract(overrides: Partial<VendorContractResponse> = {}): VendorCo
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     documentCount: 0,
-    latestDocumentUploadedAt: null,
+    hasPendingDocument: false,
     ...overrides,
   }
 }
