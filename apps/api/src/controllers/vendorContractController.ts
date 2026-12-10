@@ -34,7 +34,7 @@ import {
 import { resolveReadableOpsScopeOrgIds } from '../services/operational/readableOpsScope'
 import {
   applyVendorContractRentSteps,
-  isActiveRentStepDateCollision,
+  emptyRentStepWrite,
   RentStepRefusal,
   type RentStepWriteResult,
 } from '../services/operational/vendorContractRentSteps'
@@ -343,11 +343,7 @@ export function createVendorContractController(dataSource: DataSource): {
         v.status != null ? (CONTRACT_STATUS_BY_KEY.get(v.status)?.code ?? null) : null
 
       let saved: VendorContract
-      let stepWrite: RentStepWriteResult = {
-        steps: [],
-        changed: false,
-        stepSlugs: { added: [], updated: [], deactivated: [] },
-      }
+      let stepWrite: RentStepWriteResult = emptyRentStepWrite()
       try {
         const outcome = await dataSource.transaction(async (em) => {
           const repo = em.getRepository(VendorContract)
@@ -397,16 +393,6 @@ export function createVendorContractController(dataSource: DataSource): {
       } catch (err) {
         if (err instanceof RentStepRefusal) {
           sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', err.detail)
-          return
-        }
-        if (isActiveRentStepDateCollision(err)) {
-          sendProblem(
-            res,
-            400,
-            PROBLEM_TYPES.badRequest,
-            'Invalid request',
-            'Two active rent steps cannot share an effective date.',
-          )
           return
         }
         if (isMysqlDuplicateKeyError(err)) {
@@ -848,11 +834,7 @@ export function createVendorContractController(dataSource: DataSource): {
         changed.push('notes')
       }
 
-      let stepWrite: RentStepWriteResult = {
-        steps: [],
-        changed: false,
-        stepSlugs: { added: [], updated: [], deactivated: [] },
-      }
+      let stepWrite: RentStepWriteResult = emptyRentStepWrite()
       let saved: VendorContract
       try {
         saved = await dataSource.transaction(async (em) => {
@@ -884,16 +866,6 @@ export function createVendorContractController(dataSource: DataSource): {
       } catch (err) {
         if (err instanceof RentStepRefusal) {
           sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', err.detail)
-          return
-        }
-        if (isActiveRentStepDateCollision(err)) {
-          sendProblem(
-            res,
-            400,
-            PROBLEM_TYPES.badRequest,
-            'Invalid request',
-            'Two active rent steps cannot share an effective date.',
-          )
           return
         }
         throw err

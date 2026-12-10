@@ -7,10 +7,12 @@ import {
   OwnerPracticePicker,
 } from '@/components/operational/OwnerPracticePicker'
 import { VendorSelect } from '@/components/operational/VendorSelect'
+import { VendorContractFormRentHint } from '@/components/operational/VendorContractRentFacts'
 import { VendorContractRentStepsEditor } from '@/components/operational/VendorContractRentStepsEditor'
 import {
+  contractSaveError,
   draftsFromContract,
-  writesFromDrafts,
+  rentStepsForSubmit,
   type RentStepDraft,
 } from '@/components/operational/vendorContractRentStepDrafts'
 import {
@@ -28,7 +30,6 @@ import {
   useCreateVendorContractMutation,
   useUpdateVendorContractMutation,
 } from '@/hooks/useVendorContracts'
-import { ApiError } from '@quiver/api-client'
 import type {
   BillingFrequencyKey,
   ContractStatusKey,
@@ -41,6 +42,8 @@ import type {
 } from '@quiver/types'
 import {
   BILLING_FREQUENCIES,
+  RENT_STEP_FREQUENCY_REFUSAL,
+  RENT_STEP_TYPE_REFUSAL,
   CONTRACT_STATUSES,
   CONTRACT_TYPES,
   INSURANCE_TYPES,
@@ -101,6 +104,8 @@ type VendorContractFormProps = {
   initialOwnerPracticeSlug?: string
   /** Prefill location scope when creating from a location detail page. */
   initialLocationSlug?: string
+  /** Pinned clock for current rent. Production omits it. */
+  now?: Date
 }
 
 function emptyDefaults(prefill?: {
@@ -248,6 +253,7 @@ export function VendorContractForm({
   contract,
   initialOwnerPracticeSlug,
   initialLocationSlug,
+  now,
 }: VendorContractFormProps) {
   const createMut = useCreateVendorContractMutation()
   const updateMut = useUpdateVendorContractMutation()
@@ -271,6 +277,7 @@ export function VendorContractForm({
   const ownerPracticeSlug = useWatch({ control: form.control, name: 'ownerPracticeSlug' }) ?? ''
   const contractType = useWatch({ control: form.control, name: 'contractType' })
   const billingFrequency = useWatch({ control: form.control, name: 'billingFrequency' })
+  const amountValue = useWatch({ control: form.control, name: 'amount' })
   const appliesTo = useWatch({ control: form.control, name: 'appliesToLocationSlugs' }) ?? []
   const appliesToPractices =
     useWatch({ control: form.control, name: 'appliesToPracticeSlugs' }) ?? []
@@ -331,14 +338,9 @@ export function VendorContractForm({
       return
     }
     if (vendorOutsideOwner || contactOutsideOwner) return
-
-    const stepWrites = writesFromDrafts(stepDrafts)
-    if (!stepWrites.ok) {
-      toast.error(stepWrites.message)
-      return
-    }
-    const sendSteps = stepsLoaded || stepWrites.steps.length > 0 ? stepWrites.steps : undefined
-
+    const prepared = rentStepsForSubmit(stepDrafts, stepsLoaded)
+    if (!prepared.ok) return void toast.error(prepared.message)
+    const sendSteps = prepared.steps
     try {
       if (contract == null) {
         if (
@@ -384,14 +386,7 @@ export function VendorContractForm({
       }
       onOpenChange(false)
     } catch (err) {
-      const detail = err instanceof ApiError ? err.detail : null
-      toast.error(
-        detail != null && detail.length > 0
-          ? detail
-          : contract == null
-            ? 'Could not create contract.'
-            : 'Could not update contract.',
-      )
+      toast.error(contractSaveError(err, contract == null))
     }
   }
 
@@ -652,8 +647,18 @@ export function VendorContractForm({
 
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
-                <FieldLabel>Amount</FieldLabel>
+                <FieldLabel>
+                  {contractType === 'rent' && stepDrafts.length > 0 ? 'Base rent' : 'Amount'}
+                </FieldLabel>
                 <FieldInput type="number" step="0.01" {...form.register('amount')} />
+                {contractType === 'rent' && stepDrafts.length > 0 ? (
+                  <VendorContractFormRentHint
+                    amountDollars={amountValue}
+                    billingFrequency={billingFrequency ?? null}
+                    steps={stepDrafts}
+                    now={now}
+                  />
+                ) : null}
                 <FieldError errors={[form.formState.errors.amount]} />
               </Field>
               <Field>
@@ -688,15 +693,13 @@ export function VendorContractForm({
                 steps={stepDrafts}
                 onChange={setStepDrafts}
                 typeNote={
-                  contractType !== 'rent' && stepDrafts.length > 0
-                    ? "Remove the rent steps before changing this contract's type"
-                    : null
+                  contractType !== 'rent' && stepDrafts.length > 0 ? RENT_STEP_TYPE_REFUSAL : null
                 }
                 frequencyNote={
                   contract != null &&
                   (billingFrequency ?? '') !== (contract.billingFrequency ?? '') &&
                   stepDrafts.length > 0
-                    ? "Remove the rent steps before changing this contract's billing frequency or amount"
+                    ? RENT_STEP_FREQUENCY_REFUSAL
                     : null
                 }
               />

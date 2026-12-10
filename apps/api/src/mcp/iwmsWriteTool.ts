@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { RENT_STEP_REFUSALS } from '@quiver/types'
 import type { ComposedConfirmedMeta } from './composeRequest'
 import { composedWrite } from './composedWrite'
 import { isActiveOrgUnavailable, isCrossOrgDenied, type ComposedGetResult } from './composedGet'
@@ -103,14 +104,7 @@ const OWNER_PRACTICE_DETAILS = new Set<string>([
 ])
 
 /** Fixed rent-step sentences. They name no amount, date, or slug. */
-const RENT_STEP_DETAILS = new Set<string>([
-  "Remove the rent steps before changing this contract's type",
-  "Remove the rent steps before changing this contract's billing frequency or amount",
-  'Set the billing frequency to Monthly, Quarterly or Annual and enter a base rent greater than 0 before adding rent steps.',
-  'Two active rent steps cannot share an effective date.',
-  'slug is not allowed when creating a rent step',
-  'That rent step does not belong to this contract.',
-])
+const RENT_STEP_DETAILS = new Set<string>(RENT_STEP_REFUSALS)
 
 function problemFields(body: unknown, status: number) {
   if (!isRecord(body)) return { status }

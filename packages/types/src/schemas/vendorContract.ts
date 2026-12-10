@@ -1,4 +1,8 @@
 import { z } from 'zod'
+import {
+  RENT_STEP_CREATE_SLUG_REFUSAL,
+  RENT_STEP_DUPLICATE_DATE_REFUSAL,
+} from '../rentStepRefusals.js'
 import { isBillingFrequencyKey } from '../billingFrequencies.js'
 import { isContractStatusKey } from '../contractStatuses.js'
 import { isContractTypeKey } from '../contractTypes.js'
@@ -73,7 +77,7 @@ function refuseDuplicateStepDates(
     if (seen.has(step.effectiveDate)) {
       ctx.addIssue({
         code: 'custom',
-        message: 'Two active rent steps cannot share an effective date.',
+        message: RENT_STEP_DUPLICATE_DATE_REFUSAL,
         path: [],
       })
       return
@@ -217,7 +221,7 @@ export const createVendorContractRequestSchema = z
       if (step.slug != null) {
         ctx.addIssue({
           code: 'custom',
-          message: 'slug is not allowed when creating a rent step',
+          message: RENT_STEP_CREATE_SLUG_REFUSAL,
           path: ['steps', index, 'slug'],
         })
       }

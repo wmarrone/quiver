@@ -3,7 +3,9 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { CONTRACT_TYPES, INSURANCE_TYPES, LICENSE_TYPES } from '@quiver/types'
 import { CREATE_IWMS_RECORD_DESCRIPTION } from '../createIwmsRecordTool'
+import { GET_IWMS_RECORD_DESCRIPTION } from '../getIwmsRecordTool'
 import { catalogKeyList, TYPE_KEY_LISTS } from '../iwmsWriteCopy'
+import { LIST_IWMS_RECORDS_DESCRIPTION } from '../listIwmsRecordsTool'
 import { UPDATE_IWMS_RECORD_DESCRIPTION } from '../updateIwmsRecordTool'
 
 describe('agent field docs publish catalog keys', () => {
@@ -36,5 +38,19 @@ describe('agent field docs publish catalog keys', () => {
     expect(contractKeys.endsWith('other.')).toBe(true)
     expect(insuranceKeys).toContain('directors_officers')
     expect(licenseKeys).toContain('alarm_permit')
+  })
+
+  it('QVR-200-AC19 names base rent on every contract tool and steps on the writes', () => {
+    for (const text of [
+      CREATE_IWMS_RECORD_DESCRIPTION,
+      UPDATE_IWMS_RECORD_DESCRIPTION,
+      GET_IWMS_RECORD_DESCRIPTION,
+      LIST_IWMS_RECORDS_DESCRIPTION,
+    ]) {
+      expect(text).toContain('amountCents is the base rent')
+    }
+    for (const text of [CREATE_IWMS_RECORD_DESCRIPTION, UPDATE_IWMS_RECORD_DESCRIPTION]) {
+      expect(text).toContain('steps')
+    }
   })
 })

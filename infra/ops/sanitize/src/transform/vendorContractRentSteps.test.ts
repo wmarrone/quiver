@@ -2,6 +2,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { loadMap } from '../map/loadMap.js'
+import { safeTablePhiFindings } from '../schema-coverage/safeTablePhi.js'
+import type { LiveColumn, LiveSchema } from '../schema-coverage/liveSchema.js'
 import { scrubBatch } from './scrubFake.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -51,5 +53,63 @@ describe('vendor contract rent step sanitization (QVR-200)', () => {
     }).get('1')
     expect(out).toMatch(/^\[redacted [0-9a-f]{8}\]$/)
     expect(out).not.toContain('build-out')
+  })
+
+  it('QVR-200-AC11 scrubs the note and a stripped map returns a finding', () => {
+    const columns = [
+      'id',
+      'slug',
+      'org_id',
+      'vendor_contract_id',
+      'effective_date',
+      'amount_cents',
+      'note',
+      'active_effective_date',
+      'created_at',
+      'updated_at',
+      'deactivated_at',
+    ]
+    const live: LiveSchema = {
+      columns: columns.map(
+        (column): LiveColumn => ({
+          table: 'vendor_contract_rent_steps',
+          column,
+          dataType: 'varchar',
+          columnType: 'varchar(32)',
+          characterMaximumLength: 32,
+          extra: '',
+          nullable: true,
+          columnKey: '',
+        }),
+      ),
+      indexes: [],
+      foreignKeys: [],
+      triggers: [],
+    }
+    const { map } = loadMap(mapPath)
+    expect(safeTablePhiFindings(live, map.entries)).toEqual([])
+    const scrubbed = scrubBatch({
+      pepper: 'qvr-200-test-pepper',
+      table: 'vendor_contract_rent_steps',
+      column: 'note',
+      format: 'free_text',
+      maxLength: 10000,
+      unique: false,
+      rows: [{ id: '1', value: 'tenant note should not survive' }],
+    }).get('1')
+    expect(scrubbed).toMatch(/^\[redacted [0-9a-f]{8}\]$/)
+    expect(scrubbed).not.toContain('tenant note should not survive')
+    const withoutOrg = map.entries.filter(
+      (entry) => !(entry.table === 'vendor_contract_rent_steps' && entry.column === 'org_id'),
+    )
+    expect(safeTablePhiFindings(live, withoutOrg)).toContain(
+      'safe key column vendor_contract_rent_steps.org_id is not in key_remap',
+    )
+    const withoutNote = map.entries.filter(
+      (entry) => !(entry.table === 'vendor_contract_rent_steps' && entry.column === 'note'),
+    )
+    expect(safeTablePhiFindings(live, withoutNote)).toContain(
+      'possible PHI column vendor_contract_rent_steps.note in safe table; fix the design or reclassify',
+    )
   })
 })

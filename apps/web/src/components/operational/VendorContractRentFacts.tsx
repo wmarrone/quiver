@@ -1,4 +1,8 @@
 import { formatUsdFromCents } from '@/lib/format'
+import {
+  formCurrentRent,
+  type RentStepDraft,
+} from '@/components/operational/vendorContractRentStepDrafts'
 import type { ReactNode } from 'react'
 import type { VendorContractResponse } from '@quiver/types'
 import { currentRent, stepsOf } from '@quiver/types'
@@ -38,4 +42,24 @@ export function VendorContractRentFacts({
     )
   }
   return <Fact label="Amount">{formatUsdFromCents(contract.amountCents)}</Fact>
+}
+
+export function VendorContractFormRentHint({
+  amountDollars,
+  billingFrequency,
+  steps,
+  now = new Date(),
+}: {
+  amountDollars: string | undefined
+  billingFrequency: string | null
+  steps: RentStepDraft[]
+  now?: Date
+}) {
+  const rent = formCurrentRent(amountDollars, billingFrequency, steps, now)
+  const since = rent.source === 'step' && rent.since != null ? `since ${rent.since}` : 'base rent'
+  return (
+    <p className="text-muted-foreground text-xs">
+      Current rent {formatUsdFromCents(rent.amountCents)} ({since})
+    </p>
+  )
 }

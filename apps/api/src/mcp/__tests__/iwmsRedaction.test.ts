@@ -220,6 +220,14 @@ const fixtures: Record<IwmsListResource, unknown> = {
     contactDeactivated: false,
     documentCount: 2,
     hasPendingDocument: true,
+    steps: [
+      {
+        slug: 'step1',
+        effectiveDate: '2027-01-01',
+        amountCents: '120000',
+        note: 'January increase',
+      },
+    ],
   },
   ops_license: {
     id: ROW_ID,
@@ -325,6 +333,7 @@ const FIELD_SHAPES: Record<IwmsListResource, unknown> = {
     contactDeactivated: 'boolean',
     documentCount: 'number',
     hasPendingDocument: 'boolean',
+    steps: [{ slug: 'string', effectiveDate: 'string', amountCents: 'string', note: 'string' }],
   },
   ops_license: {
     slug: 'string',

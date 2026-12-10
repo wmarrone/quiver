@@ -29,6 +29,7 @@ type VendorContractDetailSheetProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   onEdit: (contract: VendorContractResponse) => void
+  now?: Date
 }
 
 function dash(value: string | null | undefined): string {
@@ -58,6 +59,7 @@ export function VendorContractDetailSheet({
   open,
   onOpenChange,
   onEdit,
+  now,
 }: VendorContractDetailSheetProps) {
   const locationsQuery = useLocationsList({ includeDeactivated: true })
   const practicesQuery = useOpsScopePracticesQuery()
@@ -122,7 +124,7 @@ export function VendorContractDetailSheet({
                 </span>
               </Fact>
             </div>
-            <VendorContractRentFacts contract={contract} />
+            <VendorContractRentFacts contract={contract} now={now} />
             <VendorContractRentSchedule contract={contract} />
             <Fact label="Billing frequency">
               {catalogName(contract.billingFrequency, BILLING_FREQUENCY_BY_KEY)}
