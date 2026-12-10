@@ -284,7 +284,7 @@ describe('launchSlot rendering, BH245P-5 cue, AC 11 click guard, and AC 14 J3 se
   })
 
   it('prevents navigation when a page script rewrites anchor.href away from the expected clinical-review origin/path (BH245C-1)', () => {
-    let now = 30_000
+    const now = 30_000
     const slot = renderLaunchSlot(
       document,
       {
