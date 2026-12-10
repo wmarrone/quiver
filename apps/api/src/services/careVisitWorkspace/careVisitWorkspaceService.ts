@@ -234,9 +234,7 @@ export function createCareVisitWorkspaceService(
     options.patchSchemas ??
     (options.sectionSchemas != null ? options.sectionSchemas : CARE_VISIT_WORKSPACE_PATCH_SCHEMAS)
   const statusExtractors = options.statusExtractors ?? CARE_VISIT_WORKSPACE_STATUS_EXTRACTORS
-  const transitionValidators: Partial<
-    Record<CareVisitWorkspaceSectionKey, SectionTransitionValidator>
-  > =
+  const transitionValidators: SectionTransitionValidatorMap =
     options.transitionValidators ??
     (options.sectionSchemas != null
       ? Object.fromEntries(
