@@ -2,6 +2,7 @@ import {
   useClinicalPhiQueryEnabled,
   useClinicalPracticeKey,
 } from '@/hooks/useClinicalPhiQueryEnabled'
+import { useLatestMutation } from '@/hooks/useLatestMutation'
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { bullseyeQueryKeys } from '@/lib/bullseye/queryKeys'
 import { useApiClient } from '@/providers/ApiClientProvider'
@@ -46,7 +47,7 @@ export function useBullseyeComputeMutation() {
 export function useBullseyeSimulateMutation() {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
-  return useMutation({
-    mutationFn: (body: BullseyeSimulateRequest) => client.bullseye.simulate(body, xOrgContext),
-  })
+  return useLatestMutation((body: BullseyeSimulateRequest) =>
+    client.bullseye.simulate(body, xOrgContext),
+  )
 }

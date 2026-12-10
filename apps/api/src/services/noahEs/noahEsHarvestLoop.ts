@@ -100,6 +100,7 @@ export async function runNoahEsBackfill(opts: {
     patientId: string,
     sessionId: string,
     actionId: string,
+    dataTypeCode?: number,
   ) => Promise<{ kind: 'ok'; body: unknown } | { kind: 'forbidden' } | { kind: 'failed' }>
   onPatient: (chart: unknown) => Promise<NoahEsPatientHandling>
   onAction: (
@@ -228,7 +229,7 @@ export async function runNoahEsBackfill(opts: {
                     counts.actionsSkippedDenied++
                     continue
                   }
-                  const loaded = await opts.getAction(patient.id, sessionId, actionId)
+                  const loaded = await opts.getAction(patient.id, sessionId, actionId, dataType)
                   if (loaded.kind === 'forbidden') {
                     counts.actionsForbidden++
                     continue

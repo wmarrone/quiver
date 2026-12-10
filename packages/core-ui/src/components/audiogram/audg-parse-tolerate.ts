@@ -1,4 +1,4 @@
-import { canonicalizeTonePointStatus } from '@quiver/types'
+import { canonicalizeTonePointStatus, isToneThreshold } from '@quiver/types'
 
 const KNOWN_STIMULUS = new Set(['AC', 'BC', 'SF', 'OTHER'])
 const KNOWN_EAR = new Set(['left', 'right', 'binaural', 'unknown'])
@@ -26,6 +26,19 @@ function dropNonFinite(record: Record<string, unknown>, key: string): void {
   delete record[key]
 }
 
+function tolerateToneAdditionalPoint(raw: unknown): unknown {
+  if (!isPlainRecord(raw)) return undefined
+  const next: Record<string, unknown> = {
+    ...raw,
+    status: canonicalizeTonePointStatus(raw.status),
+  }
+  dropNonFinite(next, 'levelDb')
+  dropNonFinite(next, 'maskingLevelDb')
+  const finiteLevel = typeof next.levelDb === 'number' && Number.isFinite(next.levelDb)
+  if (isToneThreshold(next.status) && !finiteLevel) return undefined
+  return next
+}
+
 function tolerateTonePoint(point: unknown): unknown {
   if (!isPlainRecord(point)) return point
   const next: Record<string, unknown> = {
@@ -39,8 +52,13 @@ function tolerateTonePoint(point: unknown): unknown {
   }
   dropNonFinite(next, 'levelDb')
   dropNonFinite(next, 'maskingLevelDb')
+  if ('additionalMaskingPoint' in next) {
+    const tolerated = tolerateToneAdditionalPoint(next.additionalMaskingPoint)
+    if (tolerated == null) delete next.additionalMaskingPoint
+    else next.additionalMaskingPoint = tolerated
+  }
   const finiteLevel = typeof next.levelDb === 'number' && Number.isFinite(next.levelDb)
-  if ((next.status === 'Normal' || next.status === 'NoResponse') && !finiteLevel) return null
+  if (isToneThreshold(next.status) && !finiteLevel) return null
   return next
 }
 
@@ -73,6 +91,16 @@ function tolerateSpeechPoint(point: unknown): unknown {
   dropNonFinite(next, 'stimulusLevelDb')
   dropNonFinite(next, 'scorePercent')
   dropNonFinite(next, 'maskingLevelDb')
+  if ('additionalMaskingPoint' in next) {
+    if (isPlainRecord(next.additionalMaskingPoint)) {
+      const amp: Record<string, unknown> = { ...next.additionalMaskingPoint }
+      dropNonFinite(amp, 'stimulusLevelDb')
+      dropNonFinite(amp, 'maskingLevelDb')
+      next.additionalMaskingPoint = amp
+    } else {
+      delete next.additionalMaskingPoint
+    }
+  }
   return next
 }
 
