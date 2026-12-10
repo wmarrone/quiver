@@ -105,7 +105,6 @@ describeDb('integration: assistant rent steps (QVR-200)', () => {
     const vendorSlug = vendor.slug
     const created = await mcp(admin, 'create_iwms_record', {
       resource: 'vendor_contract',
-      idempotencyKey: `contract-${generateSlug()}`,
       data: {
         scope: 'practice',
         vendorSlug,
@@ -115,7 +114,9 @@ describeDb('integration: assistant rent steps (QVR-200)', () => {
         steps: [{ effectiveDate: '2027-01-01', amountCents: '130000' }],
       },
     })
-    expect(created.body.result.isError).toBe(false)
+    expect(created.body.result.isError, JSON.stringify(created.body.result.structuredContent)).toBe(
+      false,
+    )
     const body = created.body.result.structuredContent.body
     const slug = body.slug as string
     const stepSlug = body.steps[0].slug as string
