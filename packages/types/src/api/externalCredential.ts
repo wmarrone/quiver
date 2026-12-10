@@ -18,6 +18,10 @@ export type ExternalCredentialResponse = {
   deactivatedAt: string | null
   createdAt: string
   updatedAt: string
+  /** Whether the server allows this caller to reveal this credential's password. */
+  canReveal: boolean
+  /** Whether the server allows this caller to edit, rotate, or deactivate this credential row. */
+  canWrite: boolean
 }
 
 export type ExternalCredentialRotationResponse = {
@@ -27,6 +31,8 @@ export type ExternalCredentialRotationResponse = {
   /** Preview after this rotation — not the secret. */
   passwordPreview: string
   note: string | null
+  /** Whether the server allows this caller to reveal the parent credential (same value on every row). */
+  canReveal: boolean
 }
 
 export type CreateExternalCredentialRequest = {

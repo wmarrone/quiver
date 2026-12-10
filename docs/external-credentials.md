@@ -50,13 +50,13 @@ Polymorphic `host_type` / `host_id` (same idea as operational documents), plus *
 
 ## Directory registry
 
-Operational → **Directory** → **External credentials** (`/operational/facilities/external-credentials`) lists every credential in the caller’s visible org scope (ops ∪ master-data), with sortable columns (label, username, host, last rotation), and the same manage actions as host panels.
+Operational → **Directory** → **External credentials** (`/operational/facilities/external-credentials`) lists every credential in the caller’s visible org scope — ops ∪ master-data for `vendor` rows, and the readable operations scope only for non-vendor rows (`org`, `location`, `equipment`, `vendor_contract`, `ops_license`) — with sortable columns (label, username, host, last rotation), and the same manage actions as host panels.
 
 **Create** still happens on a host panel (vendor, location, equipment, contract, license, or practice profile) — same pattern as the Documents registry under Agreements.
 
 ## API
 
-Feature gate: `operational.facilities.manage` **or** `operational.equipment.manage` (equipment hosts require the equipment feature for host-scoped writes; others facilities). Operators bypass.
+Feature gate: `operational.facilities.manage` **or** `operational.equipment.manage` (equipment hosts require the equipment feature for host-scoped writes; others facilities). Operators pass the same `FeatureAccessResolver` check through Platform-org `OrgFeatureGrant` rows rather than an `isOperator` bypass (`resolveEffectiveFeatures` does not consult `isOperator`).
 
 | Method   | Path                                            | Notes                                                                              |
 | -------- | ----------------------------------------------- | ---------------------------------------------------------------------------------- |
@@ -69,21 +69,28 @@ Feature gate: `operational.facilities.manage` **or** `operational.equipment.mana
 | `POST`   | `/api/external-credentials/:slug/reveal`        | Returns password once; `Cache-Control: no-store`                                   |
 | `DELETE` | `/api/external-credentials/:slug`               | Soft-deactivate + erase password ciphertext                                        |
 
-`hostSlug` without `hostType` is a 400. Vendor master-data: practices may **read** credentials on practice-group (Network) vendors; only the **owning** org may create, rotate, or deactivate them. Revealing a vendor password uses the same write check, so a read-level caller who switched into the owning organization can list it and cannot reveal it.
+`hostSlug` without `hostType` is a 400.
+
+**Vendor master-data access (down yes, up no):**
+
+- **Writes (create, update, rotate, deactivate):** strictly owning-org only (`effectiveOrgId === owningOrgId`). A parent Network or support-service org cannot create, update, rotate, or deactivate a descendant practice's vendor credential, and a member practice cannot write to a parent's vendor credential.
+- **Reveal:** goes down, never up. A caller may reveal a vendor credential when their effective org is the owning org (`self`), or when the owning org is in the caller's readable operations scope (`down` — descendant practices and support-service coverage networks at any non-stakeholder access level; sub-networks and stakeholder-only paths are excluded). A member practice looking upward at a parent Network's shared vendor credential can see its metadata (label, username, portal URL, rotation dates), receives a fully masked preview (`••••`) in list and rotation responses, and is refused with `403` before decrypt if it calls `/reveal`.
+- **Switched-org and operator context:** reveal always runs the switched-org write check first, so a read-level caller who switched into the owning organization can list the credential and cannot reveal it (`403`). An operator acting in the owning org (or an org above it in the readable operations scope) may reveal; an operator switched into a child practice takes that practice's effective scope and cannot reveal the parent's vendor credential (`403`). An operator impersonating a member practice user cannot reveal the parent's vendor credential (`403`).
 
 Org, location, equipment, contract, and license hosts use the readable operations scope for reads. Creating, updating, revealing, rotating, or removing a credential on one of those hosts uses the same operational write check as other IWMS writes, including when the caller has switched into the organization that owns the credential. A read-level portfolio path can list a credential in that scope and cannot reveal or change it. A stakeholder path is left out of the readable scope, so the credential is not listed. A caller acting in their home organization skips that switched-org check.
 
 ## Audit
 
-| Action                            | When           |
-| --------------------------------- | -------------- |
-| `EXTERNAL_CREDENTIAL_CREATED`     | Create         |
-| `EXTERNAL_CREDENTIAL_UPDATED`     | Metadata patch |
-| `EXTERNAL_CREDENTIAL_ROTATED`     | Secret rotate  |
-| `EXTERNAL_CREDENTIAL_REVEALED`    | Reveal         |
-| `EXTERNAL_CREDENTIAL_DEACTIVATED` | Soft-delete    |
+| Action                              | When                                                                        |
+| ----------------------------------- | --------------------------------------------------------------------------- |
+| `EXTERNAL_CREDENTIAL_CREATED`       | Create                                                                      |
+| `EXTERNAL_CREDENTIAL_UPDATED`       | Metadata patch                                                              |
+| `EXTERNAL_CREDENTIAL_ROTATED`       | Secret rotate                                                               |
+| `EXTERNAL_CREDENTIAL_REVEALED`      | Allowed reveal (fail-closed — aborts with `500` if audit cannot be written) |
+| `EXTERNAL_CREDENTIAL_REVEAL_DENIED` | Vendor reveal-gate `403` refusal (fail-closed, written before decrypt)      |
+| `EXTERNAL_CREDENTIAL_DEACTIVATED`   | Soft-delete                                                                 |
 
-Never put raw passwords in audit `details`. Prefer `preview` for masked values (keys containing `password` are redacted by `AuditLogWriter`).
+Both reveal audit actions fail closed (`requireAuditLog`): if the audit writer is unavailable or throws, the request returns `500` and never returns a password. Indexed `audit_log` columns (`effective_org_id`, `actor_org_id`, `actor_user_id`, `acting_as_user_id`) record the caller identity, and reveal `details` carry only IDs, slugs, keys, and enums (`slug`, `hostType`, `hostId`, `hostSlug` on allowed reveal, `owningOrgId`, and `direction: 'self' | 'down'` or `reason: 'owning_org'`). Never put raw passwords, previews, usernames, notes, or free-text labels in reveal audit `details` (keys containing `password` are also redacted by `AuditLogWriter`).
 
 ## IAM
 
