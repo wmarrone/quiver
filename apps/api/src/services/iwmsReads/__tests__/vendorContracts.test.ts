@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process'
+import path from 'node:path'
 import type { DataSource } from 'typeorm'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -7,7 +9,11 @@ import {
   OPS_SCOPE_BY_KEY,
 } from '@quiver/types'
 import { testPrincipal } from '../../../__tests__/testPrincipal'
-import { getVendorContract, listVendorContracts } from '../vendorContracts'
+import {
+  getVendorContract,
+  listVendorContracts,
+  loadRentStepsByContractIds,
+} from '../vendorContracts'
 
 vi.mock('../../operational/readableOpsScope', () => ({
   resolveReadableOpsScopeOrgIds: vi.fn(async () => [4]),
@@ -87,6 +93,98 @@ const otherUnit = testPrincipal({
 })
 
 describe('vendor contract reads', () => {
+  it('reads a rent-step DATE column as a calendar day', async () => {
+    const qb = {
+      select: () => qb,
+      addSelect: () => qb,
+      where: () => qb,
+      andWhere: () => qb,
+      getRawMany: async () => [
+        {
+          vendorContractId: 9,
+          orgId: 4,
+          slug: 'step1',
+          effectiveDate: new Date(Date.UTC(2027, 0, 1)),
+          amountCents: '120000',
+          note: null,
+        },
+        {
+          vendorContractId: 9,
+          orgId: 4,
+          slug: 'step2',
+          effectiveDate: '2026-06-01',
+          amountCents: '110000',
+          note: 'June',
+        },
+      ],
+    }
+    const source = {
+      getRepository: () => ({ createQueryBuilder: () => qb }),
+    } as unknown as DataSource
+    const loaded = await loadRentStepsByContractIds(source, [9])
+    expect(loaded.get(9)?.map((row) => row.step)).toEqual([
+      { slug: 'step2', effectiveDate: '2026-06-01', amountCents: '110000', note: 'June' },
+      { slug: 'step1', effectiveDate: '2027-01-01', amountCents: '120000', note: null },
+    ])
+  })
+
+  it('keeps a UTC-midnight DATE on that day in America/Chicago', () => {
+    const reads = path.join(__dirname, '../vendorContracts.ts')
+    const result = spawnSync(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        '--input-type=module',
+        '-e',
+        `
+          import reads from ${JSON.stringify(reads)}
+          const instant = new Date(Date.UTC(2027, 0, 1))
+          const local = [
+            instant.getFullYear(),
+            String(instant.getMonth() + 1).padStart(2, '0'),
+            String(instant.getDate()).padStart(2, '0'),
+          ].join('-')
+          if (local === '2027-01-01') {
+            console.error('America/Chicago did not move the local calendar day')
+            process.exit(2)
+          }
+          const qb = {
+            select() { return this },
+            addSelect() { return this },
+            where() { return this },
+            andWhere() { return this },
+            async getRawMany() {
+              return [{
+                vendorContractId: 9,
+                orgId: 4,
+                slug: 'step1',
+                effectiveDate: instant,
+                amountCents: '120000',
+                note: null,
+              }]
+            },
+          }
+          const loaded = await reads.loadRentStepsByContractIds(
+            { getRepository: () => ({ createQueryBuilder: () => qb }) },
+            [9],
+          )
+          const day = loaded.get(9)?.[0]?.step.effectiveDate
+          if (day !== '2027-01-01') {
+            console.error(String(day))
+            process.exit(1)
+          }
+        `,
+      ],
+      {
+        cwd: path.resolve(__dirname, '../../..'),
+        env: { ...process.env, TZ: 'America/Chicago' },
+        encoding: 'utf8',
+      },
+    )
+    expect(result.status, `${result.stdout ?? ''}\n${result.stderr ?? ''}`).toBe(0)
+  })
+
   it('denies a caller without a non-clinical grant and marks the scope denial', async () => {
     const list = await listVendorContracts(dataSource(null), noScope, { includeDeactivated: false })
     const get = await getVendorContract(dataSource(null), noScope, {

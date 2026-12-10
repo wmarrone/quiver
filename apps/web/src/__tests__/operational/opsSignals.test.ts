@@ -106,6 +106,7 @@ function contract(
     deactivatedAt: null,
     createdAt: '2025-01-01T00:00:00.000Z',
     updatedAt: '2025-01-01T00:00:00.000Z',
+    steps: [],
     ...partial,
   }
 }
@@ -205,6 +206,35 @@ describe('opsSignals helpers', () => {
 })
 
 describe('buildOpsSignals', () => {
+  it('QVR-200-AC12 does not add a rent-step attention item', () => {
+    const plain = contract({
+      slug: 'plain-rent',
+      contractType: 'rent',
+      amountCents: '100000',
+      billingFrequency: 'monthly',
+      endDate: '2026-07-01',
+    })
+    const stepped = contract({
+      ...plain,
+      steps: [{ slug: 'step-1', effectiveDate: '2026-12-15', amountCents: '120000', note: null }],
+    })
+    const without = buildOpsSignals(
+      { locations: [], contracts: [plain], licenses: [], equipment: [] },
+      {},
+      NOW,
+    )
+    const withSteps = buildOpsSignals(
+      { locations: [], contracts: [stepped], licenses: [], equipment: [] },
+      {},
+      NOW,
+    )
+    expect(withSteps.attention).toEqual(without.attention)
+    expect(JSON.stringify(withSteps.attention)).not.toContain('rent step')
+    expect(JSON.stringify(withSteps.attention)).not.toContain('increase')
+    expect(withSteps.annualSpendCents).toBe(1319671)
+    expect(without.annualSpendCents).toBe(1_200_000)
+  })
+
   it('sums annual spend and excludes one-time from run-rate', () => {
     const signals = buildOpsSignals(
       {

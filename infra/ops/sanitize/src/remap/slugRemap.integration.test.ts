@@ -136,6 +136,7 @@ describe('slug remap on MySQL', () => {
       'vcp_plan_unit.slug',
       'vendor.slug',
       'vendor_contract.slug',
+      'vendor_contract_rent_steps.slug',
       'workflow_assignment.slug',
       'workflow_definition.slug',
     ]

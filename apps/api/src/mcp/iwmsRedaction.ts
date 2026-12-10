@@ -307,6 +307,14 @@ const VENDOR_CONTRACT_FIELDS = {
   deactivatedAt: 'keep',
   createdAt: 'keep',
   updatedAt: 'keep',
+  steps: {
+    nested: {
+      slug: 'keep',
+      effectiveDate: 'keep',
+      amountCents: 'keep',
+      note: 'keep',
+    },
+  },
 } as const satisfies FieldClassification<VendorContractResponse>
 
 const OPS_LICENSE_FIELDS = {

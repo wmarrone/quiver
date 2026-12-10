@@ -1,4 +1,8 @@
 import { z } from 'zod'
+import {
+  RENT_STEP_CREATE_SLUG_REFUSAL,
+  RENT_STEP_DUPLICATE_DATE_REFUSAL,
+} from '../rentStepRefusals.js'
 import { isBillingFrequencyKey } from '../billingFrequencies.js'
 import { isContractStatusKey } from '../contractStatuses.js'
 import { isContractTypeKey } from '../contractTypes.js'
@@ -6,6 +10,7 @@ import { isInsuranceTypeKey } from '../insuranceTypes.js'
 import { isOpsScopeKey } from '../opsScopes.js'
 import {
   isoDateField,
+  moneyCentsField,
   optionalDollarFormField,
   optionalNullableMoneyCents,
   slugField,
@@ -46,6 +51,40 @@ const optionalNullableStatus = z.union([contractStatusField, z.null()]).optional
 const optionalNullableNoticeDays = z.union([z.number().int().min(0).max(3650), z.null()]).optional()
 const appliesToLocationSlugsField = z.array(slugField).max(100)
 const appliesToPracticeSlugsField = z.array(slugField).max(100)
+
+const rentStepAmountCents = moneyCentsField.refine((cents) => BigInt(cents) > 0n, {
+  message: 'amountCents must be greater than 0',
+})
+
+const rentStepWriteSchema = z
+  .object({
+    effectiveDate: isoDateField,
+    amountCents: rentStepAmountCents,
+    note: z.union([z.string().max(10000), z.null()]).optional(),
+    slug: slugField.optional(),
+  })
+  .strict()
+
+const rentStepsField = z.array(rentStepWriteSchema).max(20)
+
+function refuseDuplicateStepDates(
+  steps: ReadonlyArray<{ effectiveDate: string }> | undefined,
+  ctx: z.RefinementCtx,
+): void {
+  if (steps == null) return
+  const seen = new Set<string>()
+  for (const step of steps) {
+    if (seen.has(step.effectiveDate)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: RENT_STEP_DUPLICATE_DATE_REFUSAL,
+        path: [],
+      })
+      return
+    }
+    seen.add(step.effectiveDate)
+  }
+}
 
 function refineScopeAndInsurance<
   T extends {
@@ -166,6 +205,7 @@ const createVendorContractShape = {
   notes: optionalNullableNotes.default(null),
   appliesToLocationSlugs: appliesToLocationSlugsField.default([]),
   appliesToPracticeSlugs: appliesToPracticeSlugsField.default([]),
+  steps: rentStepsField.optional(),
 }
 
 /**
@@ -176,6 +216,16 @@ export const createVendorContractRequestSchema = z
   .strict()
   .superRefine((v, ctx) => {
     refineScopeAndInsurance(v, ctx, v.scope, v.contractType, true)
+    refuseDuplicateStepDates(v.steps, ctx)
+    for (const [index, step] of (v.steps ?? []).entries()) {
+      if (step.slug != null) {
+        ctx.addIssue({
+          code: 'custom',
+          message: RENT_STEP_CREATE_SLUG_REFUSAL,
+          path: ['steps', index, 'slug'],
+        })
+      }
+    }
   })
 
 const patchVendorContractShape = {
@@ -200,6 +250,7 @@ const patchVendorContractShape = {
   notes: optionalNullableNotes,
   appliesToLocationSlugs: appliesToLocationSlugsField.optional(),
   appliesToPracticeSlugs: appliesToPracticeSlugsField.optional(),
+  steps: rentStepsField.optional(),
 }
 
 /**
@@ -215,6 +266,7 @@ export const patchVendorContractRequestSchema = z
     if (v.scope != null || v.contractType != null) {
       refineScopeAndInsurance(v, ctx, v.scope, v.contractType, false)
     }
+    refuseDuplicateStepDates(v.steps, ctx)
   })
 
 export const vendorContractFormSchema = z

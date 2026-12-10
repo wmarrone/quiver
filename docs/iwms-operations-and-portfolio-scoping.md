@@ -201,7 +201,7 @@ The portfolio shell exposes facilities-manager dashboards (client-derived signal
 - **Operational → Practices** (`/operational/practices`) — portfolio KPI strip (practices, annual run-rate, equipment value, needs-attention) plus a card grid; each card summarizes locations, spend, asset value, and attention items. Drill-in at `/operational/practices/:slug` is a single-scroll dashboard (metric strip, needs-attention panel, and collapsible-header sections for Locations / Contracts / Licenses / Equipment / Documents / Practice profile — the header toggles the section; the body is the management table or form).
 - **Operational → Locations** (`/operational/locations`) — same strip + card grid for locations; drill-in at `/operational/locations/:slug` mirrors the practice dashboard with a Facilities card and location-scoped collapsible-header sections. Operating-unit detail (`/operational/operating-units/:slug`) uses the same pattern; its Locations / Members section stays always expanded. The list view includes a **Zip** column. **Download CSV** on this page (and on the practice Locations section) exports the loaded listing: address including postal code, plus the location’s phone, extension, phone type, email, fax, and website. Table search is not applied to the file.
 
-Attention signals include license/contract expiry, cancellation notice windows (`endDate − cancellationNoticeDays`), calibration/warranty readiness, coverage gaps (leased location without rent, missing insurance, no licenses). The contracts list has a sortable Auto-renew column that shows Yes or is blank and can be limited to those contracts, and a facilities attention notice can be the auto-renew cancellation deadline. Neither surface provider hours or appointment-type mapping (those remain practice-admin under **Admin → Locations & scheduling**). Location create/edit uses `OwnerPracticePicker` + `ownerPracticeSlug` and omits weekly hours, opened-on, and time zone; operating-unit and tag assignment live on the location form. Org-hosted practice documents list via `GET /api/documents?ownerPracticeSlug=`.
+Attention signals include license/contract expiry, cancellation notice windows (`endDate − cancellationNoticeDays`), calibration/warranty readiness, coverage gaps (leased location without rent, missing insurance, no licenses). The contracts list has a sortable Auto-renew column that shows Yes or is blank and can be limited to those contracts, and a facilities attention notice can be the auto-renew cancellation deadline. A rent contract's stored amount is the base rent. Dated rent steps replace that base from their effective date; they are not a renewal and they do not add a reminder. The contracts list shows the next rent step as a plain date. Annual run-rate for a rent contract that has steps is the next 12 months of those rents, counted by the day. A contract with no steps keeps today's annualization. Neither surface provider hours or appointment-type mapping (those remain practice-admin under **Admin → Locations & scheduling**). Location create/edit uses `OwnerPracticePicker` + `ownerPracticeSlug` and omits weekly hours, opened-on, and time zone; operating-unit and tag assignment live on the location form. Org-hosted practice documents list via `GET /api/documents?ownerPracticeSlug=`.
 
 ### Per-record practice picker
 
@@ -279,11 +279,14 @@ Re-parenting / automatic prune of stale applies-to-practice rows when a portfoli
 
 Operational money matches the CDR convention: **signed integer USD cents** stored as MySQL `bigint`, exposed on the API as digit **strings** (optional leading `-`; TypeORM bigint mapping), never as floating-point dollars. Negatives are allowed for credits, rebates, refunds, and write-downs (same idea as CDR payment refunds).
 
-| Column                | Table             | API field           |
-| --------------------- | ----------------- | ------------------- |
-| `purchase_cost_cents` | `equipment`       | `purchaseCostCents` |
-| `current_value_cents` | `equipment`       | `currentValueCents` |
-| `amount_cents`        | `vendor_contract` | `amountCents`       |
+| Column                | Table                        | API field             |
+| --------------------- | ---------------------------- | --------------------- |
+| `purchase_cost_cents` | `equipment`                  | `purchaseCostCents`   |
+| `current_value_cents` | `equipment`                  | `currentValueCents`   |
+| `amount_cents`        | `vendor_contract`            | `amountCents`         |
+| `amount_cents`        | `vendor_contract_rent_steps` | `steps[].amountCents` |
+
+A rent step amount is a positive integer. The contract's own `amountCents` stays the signed base and can still be a credit. Current rent is computed from the steps; it is not a stored column.
 
 - Zod: `moneyCentsField` / `optionalNullableMoneyCents` in [`packages/types/src/schemas/_fields.ts`](../packages/types/src/schemas/_fields.ts) (signed integer; absolute max `99_999_999_999` cents — former `decimal(12,2)` ceiling).
 - Display: `formatUsdFromCents` / `formatUsdCompactFromCents` in [`apps/web/src/lib/format.ts`](../apps/web/src/lib/format.ts) (both preserve sign for negatives).

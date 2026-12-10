@@ -1,5 +1,5 @@
 {
-  "head": "1745645100151",
+  "head": "1745645100152",
   "names": [
     "AddCdrIntakeImportTables1745645100151",
     "AddOrgScopedSecretCiphertext1745645100073",
@@ -164,6 +164,7 @@
     "VcpPlannerFeature1745645100021",
     "VcpPlannerInvoiceAndVisitIndexes1745645100053",
     "VendorContractAndOpsLicense1745645100047",
+    "VendorContractRentSteps1745645100152",
     "WorkflowDefinitionAssignable1745645100150"
   ]
 }

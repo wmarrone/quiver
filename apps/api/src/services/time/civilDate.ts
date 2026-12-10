@@ -72,6 +72,16 @@ export function utcCalendarDate(instant: Date): string {
   return instant.toISOString().slice(0, 10)
 }
 
+/**
+ * Calendar day for a DATE column. The MySQL connection timezone is Z, so mysql2
+ * returns a Date at UTC midnight. A string is already YYYY-MM-DD.
+ */
+export function toIsoDateOnly(val: string | Date | null): string | null {
+  if (val == null) return null
+  if (typeof val === 'string') return val.slice(0, 10)
+  return utcCalendarDate(val)
+}
+
 export function utcWallParts(instant: Date): WallParts {
   return {
     year: instant.getUTCFullYear(),

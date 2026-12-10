@@ -1,4 +1,4 @@
-map_version: 22
+map_version: 23
 contact_scrub:
   - table: location
     column: email
@@ -39,6 +39,9 @@ free_text_scrub:
     fake_format: free_text
   - table: vendor_contract
     column: description
+    fake_format: free_text
+  - table: vendor_contract_rent_steps
+    column: note
     fake_format: free_text
   - table: marketing_support_list
     column: description
@@ -977,6 +980,30 @@ key_remap:
     identifies: organization
     notes: Safe-table key remap.
   - table: vendor_contract
+    column: slug
+    remap_format: slug
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: vendor_contract_rent_steps
+    column: id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: vendor_contract_rent_steps
+    column: vendor_contract_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: vendor_contract_rent_steps
+    column: org_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: Safe-table key remap.
+  - table: vendor_contract_rent_steps
     column: slug
     remap_format: slug
     semantic_role: quiver_surrogate
@@ -8079,6 +8106,12 @@ entries:
     semantic_role: operational_metadata
     identifies: none
     notes: Table class safe.
+  - table: vendor_contract_rent_steps
+    class: safe
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Table class safe. effective_date, amount_cents, timestamps, and active_effective_date stay as stored. active_effective_date is STORED generated and is never SET. A safe table cannot list those columns.
   - table: vendor_contract_location
     class: safe
     action: keep

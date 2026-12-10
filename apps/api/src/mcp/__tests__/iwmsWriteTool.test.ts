@@ -240,6 +240,57 @@ describe('runIwmsWrite', () => {
         detail: 'ownerPracticeSlug must refer to a practice organization: member-practice',
       }),
     )
+    const rentStep = harness(
+      respond(400, {
+        type: '/problems/bad-request',
+        title: 'Invalid request',
+        status: 400,
+        detail: "Remove the rent steps before changing this contract's type",
+      }),
+    )
+    expect(await runIwmsWrite(rentStep.ctx, update)).toMatchObject({
+      body: {
+        problem: {
+          detail: "Remove the rent steps before changing this contract's type",
+        },
+      },
+    })
+    for (const detail of [
+      "Remove the rent steps before changing this contract's type",
+      "Remove the rent steps before changing this contract's billing frequency or amount",
+      'Set the billing frequency to Monthly, Quarterly or Annual and enter a base rent greater than 0 before adding rent steps.',
+      'Two active rent steps cannot share an effective date.',
+      'slug is not allowed when creating a rent step',
+      'That rent step does not belong to this contract.',
+    ]) {
+      const allowed = harness(
+        respond(400, {
+          type: '/problems/bad-request',
+          title: 'Invalid request',
+          status: 400,
+          detail,
+        }),
+      )
+      expect(await runIwmsWrite(allowed.ctx, update)).toMatchObject({
+        body: { problem: { detail } },
+      })
+    }
+    const valued = harness(
+      respond(400, {
+        type: '/problems/bad-request',
+        title: 'Invalid request',
+        status: 400,
+        detail: 'That rent step does not belong to this contract. step-slug-1',
+      }),
+    )
+    expect(await runIwmsWrite(valued.ctx, update)).toEqual({
+      kind: 'result',
+      body: {
+        status: 400,
+        problem: { type: '/problems/bad-request', title: 'Invalid request', status: 400 },
+      },
+      isError: true,
+    })
     expect(await runIwmsWrite(carried.ctx, create)).toEqual({
       kind: 'result',
       body: {

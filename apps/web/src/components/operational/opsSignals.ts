@@ -9,7 +9,6 @@ import {
 } from '@/components/operational/opsListContext'
 import { formatDate } from '@/lib/format'
 import type {
-  BillingFrequencyKey,
   EquipmentResponse,
   LicenseSignalSeverity,
   LocationResponse,
@@ -21,6 +20,7 @@ import {
   LICENSE_CRITICAL_DAYS,
   LICENSE_INFO_DAYS,
   LICENSE_WARNING_DAYS,
+  projectedAnnualSpendCents,
   severityForLicenseDays,
 } from '@quiver/types'
 
@@ -126,34 +126,7 @@ export function formatDueLabel(days: number | null, dueDate: string | null = nul
   return dueDate != null ? formatShortDate(dueDate) : `Due in ${days}d`
 }
 
-/**
- * Annualize a contract amount (integer cents) by billing frequency.
- * `one_time` returns 0 (tracked separately as one-time spend).
- */
-export function annualizedAmountCents(
-  amountCents: string | number | null | undefined,
-  billingFrequency: BillingFrequencyKey | string | null | undefined,
-): number {
-  const cents =
-    typeof amountCents === 'number'
-      ? amountCents
-      : amountCents == null || amountCents === ''
-        ? NaN
-        : Number.parseInt(String(amountCents), 10)
-  if (!Number.isFinite(cents)) return 0
-  switch (billingFrequency) {
-    case 'monthly':
-      return cents * 12
-    case 'quarterly':
-      return cents * 4
-    case 'annual':
-      return cents
-    case 'one_time':
-      return 0
-    default:
-      return 0
-  }
-}
+export { annualizedAmountCents } from '@quiver/types'
 
 /** Notice deadline = endDate − cancellationNoticeDays (ISO date). */
 export function noticeDeadline(contract: {
@@ -354,7 +327,7 @@ export function buildOpsSignals(
         if (c.billingFrequency === 'one_time') {
           oneTimeSpendCents += cents
         } else {
-          annualSpendCents += annualizedAmountCents(cents, c.billingFrequency)
+          annualSpendCents += projectedAnnualSpendCents(c, now)
         }
       }
     }

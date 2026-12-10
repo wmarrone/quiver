@@ -22,6 +22,7 @@ import { storedBoolean } from './storedBoolean'
 import { Location } from '../../entities/Location'
 import { Org } from '../../entities/Org'
 import { VendorContract } from '../../entities/VendorContract'
+import { VendorContractRentStep } from '../../entities/VendorContractRentStep'
 import { VendorContractLocation } from '../../entities/VendorContractLocation'
 import { VendorContractPractice } from '../../entities/VendorContractPractice'
 import { PROBLEM_TYPES, problemResult } from '../../middleware/problemJson'
@@ -35,6 +36,7 @@ import {
 } from '../authz/resolveNonclinicalScope'
 import { loadOrgOwnerLabels } from '../operational/opsScopeWriteTarget'
 import { resolveReadableOpsScopeOrgIds } from '../operational/readableOpsScope'
+import { toIsoDateOnly } from '../time/civilDate'
 import {
   loadContactLabels,
   loadVendorLabels,
@@ -59,7 +61,7 @@ export function contractTypeKey(code: number): ContractTypeKey | null {
   return readCatalogCode(code, CONTRACT_TYPE_BY_CODE).key
 }
 
-function billingFrequencyKey(code: number | null): BillingFrequencyKey | null {
+export function billingFrequencyKey(code: number | null): BillingFrequencyKey | null {
   if (code == null) return null
   return (BILLING_FREQUENCY_BY_CODE.get(code)?.key as BillingFrequencyKey | undefined) ?? null
 }
@@ -139,6 +141,7 @@ export function vendorContractToResponse(
   ownerName: string,
   appliesToPracticeSlugs: string[],
   documents: VendorContractDocumentRollup,
+  steps: VendorContractResponse['steps'],
 ): VendorContractResponse {
   const contractType = readCatalogCode(row.contractType, CONTRACT_TYPE_BY_CODE)
   const insuranceType = readCatalogCode(row.insuranceType, INSURANCE_TYPE_BY_CODE)
@@ -180,7 +183,82 @@ export function vendorContractToResponse(
     deactivatedAt: row.deactivatedAt != null ? row.deactivatedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    steps,
   }
+}
+
+type RentStepRow = {
+  vendorContractId: number | string
+  orgId: number | string
+  slug: string
+  effectiveDate: string
+  amountCents: string
+  note: string | null
+}
+
+type LoadedRentStep = { orgId: number; step: VendorContractResponse['steps'][number] }
+
+/**
+ * The connection timezone is Z, so a raw DATE is a UTC-midnight Date.
+ * toIsoDateOnly reads that instant in UTC. Local getters would move the day
+ * when the process zone is west of UTC. Entity hydration may already be YYYY-MM-DD.
+ */
+function isoDateColumn(value: unknown): string {
+  if (value instanceof Date || typeof value === 'string') {
+    return toIsoDateOnly(value) ?? ''
+  }
+  return String(value).slice(0, 10)
+}
+
+/** One query for the visible contract ids. Callers drop a step whose org does not match. */
+export async function loadRentStepsByContractIds(
+  dataSource: DataSource | EntityManager,
+  contractIds: number[],
+): Promise<Map<number, LoadedRentStep[]>> {
+  const map = new Map<number, LoadedRentStep[]>()
+  if (contractIds.length === 0) return map
+  const rows = await dataSource
+    .getRepository(VendorContractRentStep)
+    .createQueryBuilder('step')
+    .select('step.vendorContractId', 'vendorContractId')
+    .addSelect('step.orgId', 'orgId')
+    .addSelect('step.slug', 'slug')
+    .addSelect('step.effectiveDate', 'effectiveDate')
+    .addSelect('step.amountCents', 'amountCents')
+    .addSelect('step.note', 'note')
+    .where('step.vendorContractId IN (:...ids)', { ids: contractIds })
+    .andWhere('step.deactivatedAt IS NULL')
+    .getRawMany<RentStepRow>()
+  for (const row of rows) {
+    const contractId = Number(row.vendorContractId)
+    const list = map.get(contractId) ?? []
+    list.push({
+      orgId: Number(row.orgId),
+      step: {
+        slug: row.slug,
+        effectiveDate: isoDateColumn(row.effectiveDate),
+        amountCents: String(row.amountCents),
+        note: row.note,
+      },
+    })
+    map.set(contractId, list)
+  }
+  for (const list of map.values()) {
+    list.sort(
+      (a, b) =>
+        a.step.effectiveDate.localeCompare(b.step.effectiveDate) ||
+        a.step.slug.localeCompare(b.step.slug),
+    )
+  }
+  return map
+}
+
+export function rentStepsFor(
+  loaded: Map<number, LoadedRentStep[]>,
+  contractId: number,
+  orgId: number,
+): VendorContractResponse['steps'] {
+  return (loaded.get(contractId) ?? []).filter((row) => row.orgId === orgId).map((row) => row.step)
 }
 
 export async function loadAppliesToSlugsByContractIds(
@@ -298,6 +376,7 @@ export async function listVendorContracts(
     visible.map((r) => r.locationId).filter((id): id is number => id != null),
   )
   const documentRollups = await loadVendorContractDocumentRollups(dataSource, visibleIds)
+  const rentSteps = await loadRentStepsByContractIds(dataSource, visibleIds)
   return readOk(
     visible.map((row) => {
       const owner = ownerLabels.get(row.orgId)
@@ -311,6 +390,7 @@ export async function listVendorContracts(
         owner?.name ?? '',
         practiceAppliesMap.get(row.id) ?? [],
         vendorContractDocumentRollup(documentRollups, row.id),
+        rentStepsFor(rentSteps, row.id, row.orgId),
       )
     }),
   )
@@ -356,6 +436,7 @@ export async function getVendorContract(
     row.locationId != null ? [row.locationId] : [],
   )
   const documentRollups = await loadVendorContractDocumentRollups(dataSource, [row.id])
+  const rentSteps = await loadRentStepsByContractIds(dataSource, [row.id])
   return readOk(
     vendorContractToResponse(
       row,
@@ -367,6 +448,7 @@ export async function getVendorContract(
       owner?.name ?? '',
       practiceAppliesMap.get(row.id) ?? [],
       vendorContractDocumentRollup(documentRollups, row.id),
+      rentStepsFor(rentSteps, row.id, row.orgId),
     ),
   )
 }
