@@ -1,10 +1,8 @@
 import { testApiBase } from '@/__tests__/test-utils'
 import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
+import { OrgExternalCredentialsView } from '@/components/operational/OrgExternalCredentialsView'
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
-import type {
-  ExternalCredentialResponse,
-  ExternalCredentialRotationResponse,
-} from '@quiver/types'
+import type { ExternalCredentialResponse, ExternalCredentialRotationResponse } from '@quiver/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -38,6 +36,8 @@ const activeCredential: ExternalCredentialResponse = {
   deactivatedAt: null,
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-01-01T00:00:00.000Z',
+  canReveal: true,
+  canWrite: true,
 }
 
 let credentials: ExternalCredentialResponse[] = [activeCredential]
@@ -51,6 +51,7 @@ let rotations: ExternalCredentialRotationResponse[] = [
     rotatedByUserSlug: 'userslug12345678901234',
     passwordPreview: 'pass…rd12',
     note: 'Initial set',
+    canReveal: true,
   },
 ]
 
@@ -132,6 +133,7 @@ const server = setupServer(
         rotatedByUserSlug: 'userslug12345678901234',
         passwordPreview: 'rota…pass',
         note: body.note ?? null,
+        canReveal: true,
       },
       ...rotations,
     ]
@@ -143,9 +145,16 @@ const server = setupServer(
   http.post(`${testApiBase}/api/external-credentials/:slug/reveal`, () =>
     HttpResponse.json({ username: 'acme', password: 'revealed-secret' }),
   ),
-  http.delete(`${testApiBase}/api/external-credentials/:slug`, () =>
-    new HttpResponse(null, { status: 204 }),
+  http.delete(
+    `${testApiBase}/api/external-credentials/:slug`,
+    () => new HttpResponse(null, { status: 204 }),
   ),
+  http.get(`${testApiBase}/auth/session`, () => HttpResponse.json({ user: null })),
+  http.get(`${testApiBase}/api/locations`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/equipment`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/vendor-contracts`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/ops-licenses`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/vendors`, () => HttpResponse.json([])),
 )
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
@@ -159,6 +168,7 @@ afterEach(() => {
       rotatedByUserSlug: 'userslug12345678901234',
       passwordPreview: 'pass…rd12',
       note: 'Initial set',
+      canReveal: true,
     },
   ]
   lastCreateBody = null
@@ -300,6 +310,205 @@ describe('ExternalCredentialsPanel', () => {
 
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith('must be a valid URL')
+    })
+  })
+
+  it('QVR-203-AC13: gates Reveal and vendor write actions in host panel and Directory view while tolerating omitted flags', async () => {
+    const legacyVendorRow = {
+      ...activeCredential,
+      id: 5,
+      slug: 'credlegacy1234567890123',
+      label: 'Legacy Vendor',
+      canReveal: undefined,
+      canWrite: undefined,
+    } as unknown as ExternalCredentialResponse
+
+    credentials = [
+      { ...activeCredential, id: 1, slug: 'credowned12345678901234', label: 'Owned Vendor' },
+      {
+        ...activeCredential,
+        id: 2,
+        slug: 'creddown123456789012345',
+        label: 'Downward Vendor',
+        canReveal: true,
+        canWrite: false,
+      },
+      {
+        ...activeCredential,
+        id: 3,
+        slug: 'credup12345678901234567',
+        label: 'Upward Vendor',
+        passwordPreview: '••••',
+        canReveal: false,
+        canWrite: false,
+      },
+      {
+        ...activeCredential,
+        id: 4,
+        slug: 'credlocok12345678901234',
+        hostType: 'location',
+        hostSlug: 'locationslug1234567890',
+        hostLabel: 'Main Clinic',
+        label: 'Writable Location',
+        canReveal: true,
+        canWrite: true,
+      },
+      {
+        ...activeCredential,
+        id: 6,
+        slug: 'credlocro12345678901234',
+        hostType: 'location',
+        hostSlug: 'locationslug1234567890',
+        hostLabel: 'Main Clinic',
+        label: 'ReadOnly Location',
+        canReveal: false,
+        canWrite: false,
+      },
+      legacyVendorRow,
+    ]
+
+    const assertRowActions = (
+      label: string,
+      expected: {
+        edit: boolean
+        reveal: boolean
+        rotate: boolean
+        history: boolean
+        deactivate: boolean
+      },
+    ) => {
+      const check = (action: string, present: boolean) => {
+        const btn = screen.queryByRole('button', { name: `${action} ${label}` })
+        if (present) expect(btn, `${action} ${label}`).toBeInTheDocument()
+        else expect(btn, `${action} ${label}`).not.toBeInTheDocument()
+      }
+      check('Edit', expected.edit)
+      check('Reveal', expected.reveal)
+      check('Rotate', expected.rotate)
+      check('History', expected.history)
+      check('Deactivate', expected.deactivate)
+    }
+
+    // 1. Host panel view
+    const { unmount } = renderPanel()
+    expect(await screen.findByText('Owned Vendor')).toBeInTheDocument()
+    expect(screen.getByText('••••')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /add credential/i })).toBeInTheDocument()
+
+    assertRowActions('Owned Vendor', {
+      edit: true,
+      reveal: true,
+      rotate: true,
+      history: true,
+      deactivate: true,
+    })
+    assertRowActions('Downward Vendor', {
+      edit: false,
+      reveal: true,
+      rotate: false,
+      history: true,
+      deactivate: false,
+    })
+    assertRowActions('Upward Vendor', {
+      edit: false,
+      reveal: false,
+      rotate: false,
+      history: true,
+      deactivate: false,
+    })
+    assertRowActions('Writable Location', {
+      edit: true,
+      reveal: true,
+      rotate: true,
+      history: true,
+      deactivate: true,
+    })
+    // Non-vendor Edit/Rotate/Deactivate remain visible per QVR-203 scope (OQ-R2-1); only Reveal hides.
+    assertRowActions('ReadOnly Location', {
+      edit: true,
+      reveal: false,
+      rotate: true,
+      history: true,
+      deactivate: true,
+    })
+    // Legacy API omitting flags shows all 5 actions; server 403 surfaces as toast on Reveal click.
+    assertRowActions('Legacy Vendor', {
+      edit: true,
+      reveal: true,
+      rotate: true,
+      history: true,
+      deactivate: true,
+    })
+
+    server.use(
+      http.post(`${testApiBase}/api/external-credentials/credlegacy1234567890123/reveal`, () =>
+        HttpResponse.json(
+          {
+            type: '/problems/forbidden',
+            title: 'Access denied',
+            status: 403,
+            detail:
+              'Only the owning organization or an organization above it can reveal this credential.',
+          },
+          { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Reveal Legacy Vendor' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: /^Reveal$/i }))
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        'Only the owning organization or an organization above it can reveal this credential.',
+      )
+    })
+    unmount()
+
+    // 2. Directory registry view (OrgExternalCredentialsView)
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    render(
+      <ApiClientProvider baseUrl={testApiBase}>
+        <QueryClientProvider client={qc}>
+          <MemoryRouter>
+            <OrgExternalCredentialsView />
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ApiClientProvider>,
+    )
+    expect(await screen.findByText('Upward Vendor')).toBeInTheDocument()
+    expect(screen.getByText('••••')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /add credential/i })).toBeInTheDocument()
+
+    assertRowActions('Owned Vendor', {
+      edit: true,
+      reveal: true,
+      rotate: true,
+      history: true,
+      deactivate: true,
+    })
+    assertRowActions('Downward Vendor', {
+      edit: false,
+      reveal: true,
+      rotate: false,
+      history: true,
+      deactivate: false,
+    })
+    assertRowActions('Upward Vendor', {
+      edit: false,
+      reveal: false,
+      rotate: false,
+      history: true,
+      deactivate: false,
+    })
+    assertRowActions('ReadOnly Location', {
+      edit: true,
+      reveal: false,
+      rotate: true,
+      history: true,
+      deactivate: true,
     })
   })
 })
