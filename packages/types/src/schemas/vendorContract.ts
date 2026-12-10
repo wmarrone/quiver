@@ -74,7 +74,7 @@ function refuseDuplicateStepDates(
       ctx.addIssue({
         code: 'custom',
         message: 'Two active rent steps cannot share an effective date.',
-        path: ['steps'],
+        path: [],
       })
       return
     }

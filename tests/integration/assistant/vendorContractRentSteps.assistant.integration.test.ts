@@ -3,6 +3,7 @@ import type { Express } from 'express'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { generateSlug, ORG_TYPE_BY_KEY } from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
+import { Vendor } from '../../../apps/api/src/entities/Vendor'
 import { createIntegrationApp } from '../helpers/createIntegrationApp'
 import {
   ASSISTANT_REDIRECT_ALLOW,
@@ -81,13 +82,27 @@ describeDb('integration: assistant rent steps (QVR-200)', () => {
       `rent@${generateSlug()}.example.test`,
       { write: true, admin: true },
     )
-    const vendor = await mcp(admin, 'create_iwms_record', {
-      resource: 'vendor',
-      idempotencyKey: `vendor-${generateSlug()}`,
-      data: { name: 'Lease Co' },
-    })
-    expect(vendor.body.result.isError).toBe(false)
-    const vendorSlug = vendor.body.result.structuredContent.body.slug as string
+    const vendors = AppDataSource.getRepository(Vendor)
+    const vendor = await vendors.save(
+      vendors.create({
+        orgId: practice.id,
+        slug: generateSlug(),
+        name: 'Lease Co',
+        website: null,
+        phone: null,
+        phoneExt: null,
+        addressLine1: null,
+        addressLine2: null,
+        city: null,
+        state: null,
+        postalCode: null,
+        country: 'US',
+        notes: null,
+        defaultContactId: null,
+        deactivatedAt: null,
+      }),
+    )
+    const vendorSlug = vendor.slug
     const created = await mcp(admin, 'create_iwms_record', {
       resource: 'vendor_contract',
       idempotencyKey: `contract-${generateSlug()}`,

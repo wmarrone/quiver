@@ -575,6 +575,19 @@
     ],
     "vendor_contract_location": ["location_id", "vendor_contract_id"],
     "vendor_contract_practice": ["practice_org_id", "vendor_contract_id"],
+    "vendor_contract_rent_steps": [
+      "active_effective_date",
+      "amount_cents",
+      "created_at",
+      "deactivated_at",
+      "effective_date",
+      "id",
+      "note",
+      "org_id",
+      "slug",
+      "updated_at",
+      "vendor_contract_id"
+    ],
     "workflow_definition": [
       "created_at",
       "deactivated_at",

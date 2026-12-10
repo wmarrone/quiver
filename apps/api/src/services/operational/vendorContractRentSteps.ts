@@ -230,6 +230,36 @@ async function persistPlans(
   }
 }
 
+function activePlans(stored: VendorContractRentStep[]): PlannedStep[] {
+  return stored
+    .filter((row) => row.deactivatedAt == null)
+    .map((row) => ({
+      slug: row.slug,
+      effectiveDate: row.effectiveDate,
+      amountCents: row.amountCents,
+      note: row.note,
+      row,
+    }))
+}
+
+function guardFor(
+  input: ApplyRentStepsInput,
+  hadStoredActive: boolean,
+  planned: PlannedStep[],
+): string | null {
+  return guardSteps({
+    isCreate: input.isCreate,
+    nextType: input.nextType,
+    nextFrequency: input.nextFrequency,
+    storedFrequency: input.storedFrequency,
+    frequencyInBody: input.frequencyInBody,
+    nextAmount: input.nextAmount,
+    amountInBody: input.amountInBody,
+    hadStoredActive,
+    planned,
+  })
+}
+
 function unchangedResult(stored: VendorContractRentStep[], orgId: number): RentStepWriteResult {
   const active = stored
     .filter((row) => row.deactivatedAt == null && row.orgId === orgId)
@@ -268,21 +298,13 @@ export async function applyVendorContractRentSteps(
   })
   const hadStoredActive = stored.some((row) => row.deactivatedAt == null)
   if (input.steps == null) {
+    const detail = guardFor(input, hadStoredActive, activePlans(stored))
+    if (detail != null) throw new RentStepRefusal(detail)
     if (input.previousOrgId !== input.orgId) await restampOnly(em, stored, input.orgId)
     return unchangedResult(stored, input.orgId)
   }
   const { planned, audit } = planReplacement(stored, input.steps)
-  const detail = guardSteps({
-    isCreate: input.isCreate,
-    nextType: input.nextType,
-    nextFrequency: input.nextFrequency,
-    storedFrequency: input.storedFrequency,
-    frequencyInBody: input.frequencyInBody,
-    nextAmount: input.nextAmount,
-    amountInBody: input.amountInBody,
-    hadStoredActive,
-    planned,
-  })
+  const detail = guardFor(input, hadStoredActive, planned)
   if (detail != null) throw new RentStepRefusal(detail)
   await persistPlans(em, input, stored, planned)
   const changed = audit.added.length + audit.updated.length + audit.deactivated.length > 0
