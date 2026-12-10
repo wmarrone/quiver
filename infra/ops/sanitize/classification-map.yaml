@@ -1,4 +1,4 @@
-map_version: 22
+map_version: 23
 contact_scrub:
   - table: location
     column: email
@@ -6461,6 +6461,12 @@ entries:
     identifies: none
     notes: 'Row bookkeeping stamp. D5b.'
   - table: external_credential
+    column: credential_type
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: 'Closed credential-type catalog code (QVR-201). D17.'
+  - table: external_credential
     column: deactivated_at
     action: keep
     semantic_role: operational_metadata
@@ -6493,6 +6499,14 @@ entries:
     semantic_role: operational_metadata
     identifies: none
     notes: 'Operator label for a credential row. D17.'
+  - table: external_credential
+    column: linked_vendor_contract_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: 'Nullable Quiver foreign key to vendor_contract (QVR-201). D1.'
+    remap_format: surrogate_int
+    remap_domain: vendor_contract
   - table: external_credential
     column: notes
     action: scrub_fake

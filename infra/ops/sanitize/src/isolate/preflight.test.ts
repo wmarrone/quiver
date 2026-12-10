@@ -34,7 +34,7 @@ describe('preflight (QVR-20-AC21)', () => {
       determinationPath: signedDetermination(map.mapSha256, map.map.map_version),
       mysqldumpVersion: async () => 'mysqldump  Ver 8.0.39 for Linux',
     })
-    expect(loaded.map.map_version).toBe(22)
+    expect(loaded.map.map_version).toBe(23)
     expect(loaded.mapSha256).toMatch(/^[0-9a-f]{64}$/)
     await expect(
       preflight({
