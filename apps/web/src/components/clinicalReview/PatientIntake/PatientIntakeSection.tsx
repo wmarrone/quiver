@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import type { IntakeRenderTemplateRegistry } from '@quiver/types'
 import {
   defaultPatientIntakeReader,
@@ -26,23 +27,33 @@ export function PatientIntakeSection({
   templates,
 }: PatientIntakeSectionProps) {
   const query = usePatientIntake(patientSlug, enabled, reader)
+  const [searchParams] = useSearchParams()
+  const requestedSnapshotSlug = searchParams.get('intake')
   const [selectedIndex, setSelectedIndex] = useState(0)
 
+  const data = query.data
+  const snapshots = data?.status === 'connected' ? data.snapshots : []
+
   useEffect(() => {
+    if (requestedSnapshotSlug != null && snapshots.length > 0) {
+      const idx = snapshots.findIndex((item) => item.snapshotSlug === requestedSnapshotSlug)
+      if (idx >= 0) {
+        setSelectedIndex(idx)
+        return
+      }
+    }
     setSelectedIndex(0)
-  }, [patientSlug])
+  }, [patientSlug, requestedSnapshotSlug, snapshots])
 
   if (!enabled) return null
 
-  const data = query.data
   if (!query.isLoading && !query.isError && data == null) return null
 
-  const snapshots = data?.status === 'connected' ? data.snapshots : []
   const safeIndex = snapshots.length > 0 ? Math.min(selectedIndex, snapshots.length - 1) : 0
   const activeSnapshot = snapshots[safeIndex] ?? null
 
   return (
-    <Card aria-label="Patient Intake">
+    <Card id="patient-intake" aria-label="Patient Intake">
       <CardHeader>
         <CardTitle asChild>
           <h2>Patient Intake</h2>
@@ -69,6 +80,7 @@ export function PatientIntakeSection({
           <>
             <IntakeSnapshotHeader
               snapshot={activeSnapshot}
+              latestSubmittedAt={snapshots[0]?.submittedAt ?? null}
               allSnapshots={snapshots}
               selectedIndex={safeIndex}
               onSelectIndex={setSelectedIndex}
