@@ -182,6 +182,11 @@ export const integrationShardSplit: IntegrationShardSplit = {
       ms: 589,
       shard: 2,
     },
+    {
+      path: 'apps/api/src/__tests__/externalCredentials/externalCredentialReveal.api.integration.test.ts',
+      ms: 600,
+      shard: 2,
+    },
     { path: 'tests/integration/vcp/delivery-concessions.test.ts', ms: 565, shard: 2 },
     { path: 'tests/integration/rpt/vcp-precompute-recheck.test.ts', ms: 558, shard: 2 },
     {
