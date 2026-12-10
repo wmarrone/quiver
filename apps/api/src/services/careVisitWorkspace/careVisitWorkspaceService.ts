@@ -234,8 +234,18 @@ export function createCareVisitWorkspaceService(
     options.patchSchemas ??
     (options.sectionSchemas != null ? options.sectionSchemas : CARE_VISIT_WORKSPACE_PATCH_SCHEMAS)
   const statusExtractors = options.statusExtractors ?? CARE_VISIT_WORKSPACE_STATUS_EXTRACTORS
-  const transitionValidators =
-    options.transitionValidators ?? CARE_VISIT_WORKSPACE_TRANSITION_VALIDATORS
+  const transitionValidators: Partial<
+    Record<CareVisitWorkspaceSectionKey, SectionTransitionValidator>
+  > =
+    options.transitionValidators ??
+    (options.sectionSchemas != null
+      ? Object.fromEntries(
+          Object.entries(CARE_VISIT_WORKSPACE_TRANSITION_VALIDATORS).filter(([key]) => {
+            const k = key as CareVisitWorkspaceSectionKey
+            return sectionSchemas[k] === CARE_VISIT_WORKSPACE_SECTION_SCHEMAS[k]
+          }),
+        )
+      : CARE_VISIT_WORKSPACE_TRANSITION_VALIDATORS)
   const warn = options.warn ?? defaultWarn
   const info = options.info ?? defaultInfo
   const nowFn = options.now ?? (() => new Date())

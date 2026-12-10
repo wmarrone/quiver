@@ -1,3 +1,4 @@
+import { extractIntakeReviewStatus } from './careIntakeReview.js'
 import { extractResultsOutcomeStatus } from './careResultsOutcome.js'
 import {
   CARE_VISIT_STEP_TO_SECTION,
@@ -38,7 +39,7 @@ export type CareVisitWorkspaceStatusExtractorMap = Partial<
  * Downstream Wave 1 cards register their own pure extractors here.
  */
 export const CARE_VISIT_WORKSPACE_STATUS_EXTRACTORS = {
-  intakeReview: null,
+  intakeReview: extractIntakeReviewStatus,
   earCheck: null,
   resultsOutcome: extractResultsOutcomeStatus,
   styleSelection: null,

@@ -1,4 +1,5 @@
 import type { CareVisitWorkspaceSectionKey, ReferralTransitionAuditValue } from '@quiver/types'
+import { validateIntakeReviewTransition } from './intakeReviewTransition'
 import type {
   CareVisitWorkspaceActor,
   ReferralClearancePolicyMode,
@@ -74,7 +75,7 @@ export function formatReferralTransitionAudit(
  * Mirrors `CARE_VISIT_WORKSPACE_SECTION_SCHEMAS` and `CARE_VISIT_WORKSPACE_STATUS_EXTRACTORS`.
  */
 export const CARE_VISIT_WORKSPACE_TRANSITION_VALIDATORS = {
-  intakeReview: null,
+  intakeReview: validateIntakeReviewTransition,
   earCheck: null,
   resultsOutcome: validateResultsOutcomeTransition,
   styleSelection: null,

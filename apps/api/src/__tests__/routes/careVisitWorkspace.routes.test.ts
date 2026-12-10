@@ -430,7 +430,7 @@ describe('care visit workspace routes (QVR-268)', () => {
       const h = buildHarness({ useTestSchemas: false })
       const res = await request(h.app)
         .patch(`/api/cdr/patients/${PATIENT_SLUG}/visits/${VISIT_SLUG}/workspace`)
-        .send({ sectionKey: 'intakeReview', expectedVersion: 0, payload: null })
+        .send({ sectionKey: 'earCheck', expectedVersion: 0, payload: null })
       expect(res.status).toBe(400)
       expect(res.body.code).toBe('SECTION_NOT_SHIPPED')
       expect(h.store.upsertSectionAtomic).not.toHaveBeenCalled()

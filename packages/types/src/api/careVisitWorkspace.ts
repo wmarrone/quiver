@@ -1,5 +1,9 @@
 import { z } from 'zod'
 import type { QuiverAppointmentTypeKey } from '../quiverAppointmentTypes.js'
+import {
+  intakeReviewPatchSectionSchema,
+  intakeReviewStoredSectionSchema,
+} from './careIntakeReview.js'
 import { resultsOutcomeSectionSchema } from './careResultsOutcome.js'
 
 /**
@@ -78,7 +82,7 @@ export const CARE_WORKSPACE_NOT_NEEDED_REASON_KEYS = [
  * - Unshipped sections stay `null` and reject PATCH writes with `400` (`SECTION_NOT_SHIPPED`).
  */
 export const CARE_VISIT_WORKSPACE_SECTION_SCHEMAS = {
-  intakeReview: null,
+  intakeReview: intakeReviewStoredSectionSchema,
   earCheck: null,
   resultsOutcome: resultsOutcomeSectionSchema,
   styleSelection: null,
@@ -94,7 +98,7 @@ export const CARE_VISIT_WORKSPACE_SECTION_SCHEMAS = {
  * register a separate strict PATCH schema here (Blackhat BH222P-5).
  */
 export const CARE_VISIT_WORKSPACE_PATCH_SCHEMAS = {
-  intakeReview: null,
+  intakeReview: intakeReviewPatchSectionSchema,
   earCheck: null,
   resultsOutcome: resultsOutcomeSectionSchema,
   styleSelection: null,
