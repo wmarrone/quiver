@@ -1,49 +1,41 @@
 import type { Request, RequestHandler, Response } from 'express'
 import { In, IsNull, type DataSource } from 'typeorm'
 import type {
+  CredentialTypeKey,
   ExternalCredentialHostTypeKey,
+  ExternalCredentialLinkedContract,
   ExternalCredentialResponse,
   ExternalCredentialRotationResponse,
   FeatureKey,
   RevealExternalCredentialResponse,
 } from '@quiver/types'
 import {
-  EXTERNAL_CREDENTIAL_HOST_TYPE_BY_CODE,
   EXTERNAL_CREDENTIAL_HOST_TYPE_BY_KEY,
   createExternalCredentialRequestSchema,
   generateSlug,
+  listExternalCredentialsQuerySchema,
   patchExternalCredentialRequestSchema,
   rotateExternalCredentialSecretRequestSchema,
 } from '@quiver/types'
+import type { z } from 'zod'
 import { EXTERNAL_CREDENTIAL_AUDIT_ACTIONS } from '../audit/externalCredentialAuditActions'
-import { Equipment } from '../entities/Equipment'
 import { ExternalCredential } from '../entities/ExternalCredential'
 import { ExternalCredentialRotation } from '../entities/ExternalCredentialRotation'
-import { Location } from '../entities/Location'
-import { OpsLicense } from '../entities/OpsLicense'
-import { Org } from '../entities/Org'
 import { User } from '../entities/User'
-import { Vendor } from '../entities/Vendor'
-import { VendorContract } from '../entities/VendorContract'
-import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
-import { FeatureAccessResolver } from '../services/featureAccess/FeatureAccessResolver'
 import {
-  isRegularNetworkPrincipal,
-  resolveAssignedPractices,
-  type AssignedPracticeScope,
-} from '../services/featureAccess/resolveAssignedPractices'
-import { resolveMasterDataScopeOrgIds } from '../services/masterData/resolveMasterDataScope'
-import { resolveReadableOpsScopeOrgIds } from '../services/operational/readableOpsScope'
-import {
-  assertCrossOrgWriteAccess,
-  assertEffectiveOrgWriteAccess,
-} from '../services/operational/opsScopeWriteTarget'
+  PROBLEM_TYPES,
+  sendProblem,
+  sendProblemResult,
+  type ProblemResult,
+} from '../middleware/problemJson'
+import { hostVisibleInNonclinicalScope } from '../services/authz/nonclinicalHostScope'
 import {
   assertNonclinicalAccess,
   assertUnrestrictedNonclinical,
   sendOutOfUnitScopeNotFound,
 } from '../services/authz/resolveNonclinicalScope'
-import { hostVisibleInNonclinicalScope } from '../services/authz/nonclinicalHostScope'
+import type { EncryptedFieldService } from '../services/crypto/EncryptedFieldService'
+import { previewPassword } from '../services/crypto/passwordPreview'
 import {
   assertVendorOwnerWriteGate,
   createCredentialRowAccessEvaluator,
@@ -51,6 +43,21 @@ import {
   resolveVisibleOrgScope,
   type CredentialRowAccess,
 } from '../services/externalCredentials/externalCredentialAccess'
+import {
+  hostFeatureKey,
+  hostTypeKey,
+  resolveHost,
+  resolveHostById,
+  type ResolvedHost,
+} from '../services/externalCredentials/externalCredentialHostResolver'
+import {
+  credentialTypeAuditValue,
+  hydrateLinkedContractStates,
+  loadContractSlugById,
+  mapCredentialTypeFields,
+  resolveCredentialTypeCode,
+  validateContractLinkTarget,
+} from '../services/externalCredentials/externalCredentialLinkService'
 import {
   assertRevealAuditAvailable,
   authorizeVendorOrHostReveal,
@@ -60,24 +67,46 @@ import {
   getExternalCredentialPassword,
   putExternalCredentialPassword,
 } from '../services/externalCredentials/ExternalCredentialSecretStore'
-import { previewPassword } from '../services/crypto/passwordPreview'
-import type { EncryptedFieldService } from '../services/crypto/EncryptedFieldService'
-import { parseBody } from '../util/zodBody'
+import { FeatureAccessResolver } from '../services/featureAccess/FeatureAccessResolver'
+import {
+  isRegularNetworkPrincipal,
+  resolveAssignedPractices,
+  type AssignedPracticeScope,
+} from '../services/featureAccess/resolveAssignedPractices'
+import {
+  assertCrossOrgWriteAccess,
+  assertEffectiveOrgWriteAccess,
+} from '../services/operational/opsScopeWriteTarget'
+import type { Principal } from '../types/principal'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { requireSlugParam } from '../util/resourceSlug'
-import { parseBoolQuery } from '../util/requestQuery'
-import type { Principal } from '../types/principal'
+import { parseBody, parseQuery } from '../util/zodBody'
 
-export type ResolvedHost = {
-  hostType: ExternalCredentialHostTypeKey
-  hostId: number
-  hostSlug: string
-  hostLabel: string
-  orgId: number
-}
+type CreateBody = z.output<typeof createExternalCredentialRequestSchema>
+type PatchBody = z.output<typeof patchExternalCredentialRequestSchema>
 
-function hostFeatureKey(hostType: ExternalCredentialHostTypeKey): FeatureKey {
-  return hostType === 'equipment' ? 'operational.equipment.manage' : 'operational.facilities.manage'
+async function sendHostFeatureForbidden(
+  req: Request,
+  res: Response,
+  p: Principal,
+  reason: string,
+  decisionReason: string,
+  detail: string,
+): Promise<void> {
+  if (req.audit) {
+    await req.audit.log(
+      {
+        action: 'AUTHZ_FORBIDDEN',
+        resourceType: 'authorization',
+        resourceId: p.userId,
+        details: { reason, decisionReason },
+      },
+      p,
+    )
+  }
+  sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Access denied', detail, {
+    reason: decisionReason,
+  })
 }
 
 async function assertHostFeature(
@@ -89,60 +118,28 @@ async function assertHostFeature(
   opts?: { hostOrgId?: number },
 ): Promise<boolean> {
   const featureKey = hostFeatureKey(hostType)
-  const resolver = new FeatureAccessResolver(dataSource, p)
-  const evalResult = await resolver.evaluateFeatureGrant(featureKey)
+  const evalResult = await new FeatureAccessResolver(dataSource, p).evaluateFeatureGrant(featureKey)
   if (!evalResult.granted) {
-    const decisionReason = evalResult.reason
-    const audit = req.audit
-    if (audit) {
-      await audit.log(
-        {
-          action: 'AUTHZ_FORBIDDEN',
-          resourceType: 'authorization',
-          resourceId: p.userId,
-          details: {
-            reason: `feature_gate:host:${hostType}:${featureKey}`,
-            decisionReason,
-          },
-        },
-        p,
-      )
-    }
-    sendProblem(
+    await sendHostFeatureForbidden(
+      req,
       res,
-      403,
-      PROBLEM_TYPES.forbidden,
-      'Access denied',
+      p,
+      `feature_gate:host:${hostType}:${featureKey}`,
+      evalResult.reason,
       'You do not have access to external credentials for this record type.',
-      { reason: decisionReason },
     )
     return false
   }
   if (hostType !== 'vendor' && opts?.hostOrgId != null && isRegularNetworkPrincipal(p)) {
     const assigned = await resolveAssignedPractices(dataSource, p, featureKey)
     if (assigned.kind === 'practices' && opts.hostOrgId === p.orgId) {
-      const audit = req.audit
-      if (audit) {
-        await audit.log(
-          {
-            action: 'AUTHZ_FORBIDDEN',
-            resourceType: 'authorization',
-            resourceId: p.userId,
-            details: {
-              reason: `feature_gate:host:${hostType}:${featureKey}:network_org_subset`,
-              decisionReason: 'practice-not-assigned',
-            },
-          },
-          p,
-        )
-      }
-      sendProblem(
+      await sendHostFeatureForbidden(
+        req,
         res,
-        403,
-        PROBLEM_TYPES.forbidden,
-        'Access denied',
+        p,
+        `feature_gate:host:${hostType}:${featureKey}:network_org_subset`,
+        'practice-not-assigned',
         'Network-level external credentials require an all-practices assignment.',
-        { reason: 'practice-not-assigned' },
       )
       return false
     }
@@ -161,210 +158,6 @@ function credentialOrgAllowedForAssignedScope(
   return assigned.practiceOrgIds.includes(rowOrgId)
 }
 
-async function resolveHost(
-  dataSource: DataSource,
-  hostType: ExternalCredentialHostTypeKey,
-  hostSlug: string,
-  principal: Principal,
-): Promise<ResolvedHost | null> {
-  if (hostType === 'vendor') {
-    const scopeOrgIds = await resolveMasterDataScopeOrgIds(dataSource, principal.effectiveOrgId)
-    const v = await dataSource.getRepository(Vendor).findOne({
-      where: { slug: hostSlug, orgId: In(scopeOrgIds) },
-    })
-    if (v == null || v.deactivatedAt != null) return null
-    return {
-      hostType,
-      hostId: v.id,
-      hostSlug: v.slug,
-      hostLabel: v.name,
-      orgId: v.orgId,
-    }
-  }
-
-  const hostFeatureKeys =
-    hostType === 'equipment'
-      ? (['operational.equipment.manage'] as const)
-      : (['operational.facilities.manage'] as const)
-  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal, {
-    featureKeys: hostFeatureKeys,
-  })
-  if (scopeOrgIds.length === 0) return null
-  switch (hostType) {
-    case 'org': {
-      const org = await dataSource.getRepository(Org).findOne({
-        where: { slug: hostSlug, id: In(scopeOrgIds) },
-      })
-      if (org == null || org.deactivatedAt != null) return null
-      return {
-        hostType,
-        hostId: org.id,
-        hostSlug: org.slug,
-        hostLabel: org.name,
-        orgId: org.id,
-      }
-    }
-    case 'location': {
-      const loc = await dataSource.getRepository(Location).findOne({
-        where: { slug: hostSlug, orgId: In(scopeOrgIds) },
-      })
-      if (loc == null || loc.deactivatedAt != null) return null
-      return {
-        hostType,
-        hostId: loc.id,
-        hostSlug: loc.slug,
-        hostLabel: loc.name,
-        orgId: loc.orgId,
-      }
-    }
-    case 'equipment': {
-      const e = await dataSource.getRepository(Equipment).findOne({
-        where: { slug: hostSlug, orgId: In(scopeOrgIds) },
-      })
-      if (e == null || e.deactivatedAt != null) return null
-      const parts = [e.make, e.model].filter((p): p is string => p != null && p.length > 0)
-      return {
-        hostType,
-        hostId: e.id,
-        hostSlug: e.slug,
-        hostLabel: parts.length > 0 ? parts.join(' ') : e.slug,
-        orgId: e.orgId,
-      }
-    }
-    case 'vendor_contract': {
-      const vc = await dataSource.getRepository(VendorContract).findOne({
-        where: { slug: hostSlug, orgId: In(scopeOrgIds) },
-      })
-      if (vc == null || vc.deactivatedAt != null) return null
-      const hostLabel =
-        vc.description != null && vc.description.trim().length > 0
-          ? vc.description.trim().slice(0, 120)
-          : vc.slug
-      return {
-        hostType,
-        hostId: vc.id,
-        hostSlug: vc.slug,
-        hostLabel,
-        orgId: vc.orgId,
-      }
-    }
-    case 'ops_license': {
-      const lic = await dataSource.getRepository(OpsLicense).findOne({
-        where: { slug: hostSlug, orgId: In(scopeOrgIds) },
-      })
-      if (lic == null || lic.deactivatedAt != null) return null
-      const hostLabel =
-        lic.issuingAuthority != null && lic.issuingAuthority.trim().length > 0
-          ? `${lic.issuingAuthority} — ${lic.licenseNumber}`
-          : lic.licenseNumber
-      return {
-        hostType,
-        hostId: lic.id,
-        hostSlug: lic.slug,
-        hostLabel,
-        orgId: lic.orgId,
-      }
-    }
-    default:
-      return null
-  }
-}
-
-async function resolveHostById(
-  dataSource: DataSource,
-  hostType: ExternalCredentialHostTypeKey,
-  hostId: number,
-  orgId: number,
-): Promise<ResolvedHost | null> {
-  switch (hostType) {
-    case 'org': {
-      const org = await dataSource.getRepository(Org).findOne({ where: { id: hostId } })
-      if (org == null || org.id !== orgId) return null
-      return {
-        hostType,
-        hostId: org.id,
-        hostSlug: org.slug,
-        hostLabel: org.name,
-        orgId: org.id,
-      }
-    }
-    case 'location': {
-      const loc = await dataSource.getRepository(Location).findOne({ where: { id: hostId, orgId } })
-      if (loc == null) return null
-      return {
-        hostType,
-        hostId: loc.id,
-        hostSlug: loc.slug,
-        hostLabel: loc.name,
-        orgId: loc.orgId,
-      }
-    }
-    case 'equipment': {
-      const e = await dataSource.getRepository(Equipment).findOne({ where: { id: hostId, orgId } })
-      if (e == null) return null
-      const parts = [e.make, e.model].filter((p): p is string => p != null && p.length > 0)
-      return {
-        hostType,
-        hostId: e.id,
-        hostSlug: e.slug,
-        hostLabel: parts.length > 0 ? parts.join(' ') : e.slug,
-        orgId: e.orgId,
-      }
-    }
-    case 'vendor_contract': {
-      const vc = await dataSource
-        .getRepository(VendorContract)
-        .findOne({ where: { id: hostId, orgId } })
-      if (vc == null) return null
-      return {
-        hostType,
-        hostId: vc.id,
-        hostSlug: vc.slug,
-        hostLabel:
-          vc.description != null && vc.description.trim().length > 0
-            ? vc.description.trim().slice(0, 120)
-            : vc.slug,
-        orgId: vc.orgId,
-      }
-    }
-    case 'ops_license': {
-      const lic = await dataSource
-        .getRepository(OpsLicense)
-        .findOne({ where: { id: hostId, orgId } })
-      if (lic == null) return null
-      return {
-        hostType,
-        hostId: lic.id,
-        hostSlug: lic.slug,
-        hostLabel:
-          lic.issuingAuthority != null && lic.issuingAuthority.trim().length > 0
-            ? `${lic.issuingAuthority} — ${lic.licenseNumber}`
-            : lic.licenseNumber,
-        orgId: lic.orgId,
-      }
-    }
-    case 'vendor': {
-      const v = await dataSource.getRepository(Vendor).findOne({ where: { id: hostId, orgId } })
-      if (v == null) return null
-      return {
-        hostType,
-        hostId: v.id,
-        hostSlug: v.slug,
-        hostLabel: v.name,
-        orgId: v.orgId,
-      }
-    }
-    default:
-      return null
-  }
-}
-
-function hostTypeKey(code: number): ExternalCredentialHostTypeKey {
-  const def = EXTERNAL_CREDENTIAL_HOST_TYPE_BY_CODE.get(code)
-  if (def == null) throw new Error(`Unknown external credential host type code ${code}`)
-  return def.key as ExternalCredentialHostTypeKey
-}
-
 async function findCredentialInScope(
   dataSource: DataSource,
   slug: string,
@@ -381,19 +174,14 @@ async function findCredentialInScope(
   if (ht === 'vendor') return row
 
   const assigned = await resolveAssignedPractices(dataSource, principal, hostFeatureKey(ht))
-  if (assigned.kind === 'unrestricted') return row
-  // When unassigned, return row so assertHostFeature emits 403.
-  if (assigned.kind === 'none') return row
-  // Network-org host under selected-practices returns row so assertHostFeature emits 403.
+  if (assigned.kind === 'unrestricted' || assigned.kind === 'none') return row
   if (row.orgId === principal.orgId) return row
-  // Practice-owned host must be in this host type's own feature assignment; otherwise 404.
   return assigned.practiceOrgIds.includes(row.orgId) ? row : null
 }
 
 /**
  * Every host type takes the switched-org write check first. A vendor host and
  * a credential in the effective org then skip the further cross-org edge.
- * The home-org and operator shortcuts live inside that first check.
  */
 async function assertOperationalHostWrite(
   dataSource: DataSource,
@@ -407,11 +195,17 @@ async function assertOperationalHostWrite(
   return assertCrossOrgWriteAccess(dataSource, principal, orgId, res)
 }
 
+/**
+ * Shared response mapper for all paths returning `ExternalCredentialResponse`
+ * (QVR-203 access/masking + QVR-201 credential type & BH201P-4 linked-contract visibility).
+ */
 function toResponse(
   row: ExternalCredential,
   host: ResolvedHost,
   access: CredentialRowAccess,
+  linkedContract: ExternalCredentialLinkedContract | null,
 ): ExternalCredentialResponse {
+  const typeFields = mapCredentialTypeFields(row.credentialType)
   return {
     id: row.id,
     slug: row.slug,
@@ -419,6 +213,9 @@ function toResponse(
     hostType: host.hostType,
     hostSlug: host.hostSlug,
     hostLabel: host.hostLabel,
+    credentialType: typeFields.credentialType,
+    credentialTypeUnknown: typeFields.credentialTypeUnknown,
+    linkedContract,
     label: row.label,
     portalUrl: row.portalUrl,
     username: row.username,
@@ -431,6 +228,26 @@ function toResponse(
     canReveal: access.canReveal,
     canWrite: access.canWrite,
   }
+}
+
+async function respondSingleCredential(
+  dataSource: DataSource,
+  res: Response,
+  p: Principal,
+  row: ExternalCredential,
+  host: ResolvedHost,
+  ht: ExternalCredentialHostTypeKey,
+  status = 200,
+): Promise<void> {
+  const [access, linkedMap] = await Promise.all([
+    createCredentialRowAccessEvaluator(dataSource, p).evaluateRow(
+      ht,
+      row.orgId,
+      row.deactivatedAt != null,
+    ),
+    hydrateLinkedContractStates(dataSource, p, [row]),
+  ])
+  res.status(status).json(toResponse(row, host, access, linkedMap.get(row.id) ?? null))
 }
 
 async function appendRotation(
@@ -458,12 +275,6 @@ export type ExternalCredentialControllerDeps = {
   encryptedFields: EncryptedFieldService
 }
 
-/**
- * Encryption and decryption failures are upstream (KMS) failures, not bad
- * requests. A corrupt or unreadable ciphertext must never render as a blank
- * password (ADR-0005 rule 3), so every path that touches the store maps failure
- * onto the same 502.
- */
 function sendSecretUnavailable(res: Response): void {
   sendProblem(
     res,
@@ -484,93 +295,80 @@ function sendSecretWriteFailed(res: Response): void {
   )
 }
 
-async function listByHost(
+async function authorizeAndResolveHost(
   dataSource: DataSource,
   req: Request,
   res: Response,
   p: Principal,
-  hostTypeRaw: string,
+  hostType: ExternalCredentialHostTypeKey,
   hostSlug: string,
-  includeDeactivated: boolean,
-): Promise<void> {
-  const hostTypeDef = EXTERNAL_CREDENTIAL_HOST_TYPE_BY_KEY.get(hostTypeRaw)
-  if (hostTypeDef == null) {
-    sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', 'Invalid hostType.')
-    return
-  }
-  const hostType = hostTypeDef.key as ExternalCredentialHostTypeKey
+): Promise<ResolvedHost | null> {
   if (
     !(await assertHostFeature(dataSource, p, hostType, req, res, {
       hostOrgId: hostType === 'org' && hostSlug === p.orgSlug ? p.orgId : undefined,
     }))
   ) {
-    return
+    return null
   }
-
   const host = await resolveHost(dataSource, hostType, hostSlug, p)
   if (host == null) {
     sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Host not found')
-    return
+    return null
   }
   if (!(await assertHostFeature(dataSource, p, hostType, req, res, { hostOrgId: host.orgId }))) {
-    return
+    return null
   }
   if (hostType === 'org') {
     if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
-      return
+      return null
     }
   } else if (
     !(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, hostType, host.hostId))
   ) {
     sendOutOfUnitScopeNotFound(res, 'Host not found')
-    return
+    return null
   }
-
-  const rows = await dataSource.getRepository(ExternalCredential).find({
-    where: {
-      orgId: host.orgId,
-      hostType: hostTypeDef.code,
-      hostId: host.hostId,
-      ...(includeDeactivated ? {} : { deactivatedAt: IsNull() }),
-    },
-    order: { label: 'ASC', id: 'ASC' },
-  })
-  const evaluator = createCredentialRowAccessEvaluator(dataSource, p)
-  const out = await Promise.all(
-    rows.map(async (r) =>
-      toResponse(r, host, await evaluator.evaluateRow(hostType, r.orgId, r.deactivatedAt != null)),
-    ),
-  )
-  res.json(out)
+  return host
 }
 
-async function listOrgWide(
+async function resolveActiveCredentialForWrite(
   dataSource: DataSource,
+  req: Request,
   res: Response,
   p: Principal,
-  hostTypeRaw: string | null,
-  includeDeactivated: boolean,
-): Promise<void> {
-  let hostTypeFilterCode: number | null = null
-  if (hostTypeRaw != null) {
-    const hostTypeDef = EXTERNAL_CREDENTIAL_HOST_TYPE_BY_KEY.get(hostTypeRaw)
-    if (hostTypeDef == null) {
-      sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', 'Invalid hostType.')
-      return
-    }
-    hostTypeFilterCode = hostTypeDef.code
+  slug: string,
+  verb: 'update' | 'rotate' | 'deactivate',
+): Promise<{ row: ExternalCredential; ht: ExternalCredentialHostTypeKey } | null> {
+  const row = await findCredentialInScope(dataSource, slug, p)
+  if (row == null || row.deactivatedAt != null) {
+    sendProblem(res, 404, PROBLEM_TYPES.notFound, 'External credential not found')
+    return null
   }
+  const ht = hostTypeKey(row.hostType)
+  if (!(await assertHostFeature(dataSource, p, ht, req, res, { hostOrgId: row.orgId }))) {
+    return null
+  }
+  if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, row.hostId))) {
+    sendOutOfUnitScopeNotFound(res, 'External credential not found')
+    return null
+  }
+  if (!assertVendorOwnerWriteGate(p, ht, row.orgId, verb, res)) return null
+  if (!(await assertOperationalHostWrite(dataSource, p, ht, row.orgId, res))) return null
+  return { row, ht }
+}
 
-  const { opsOrgIds, visibleOrgIds } = await resolveVisibleOrgScope(dataSource, p)
-  const rows = await dataSource.getRepository(ExternalCredential).find({
-    where: {
-      orgId: In(visibleOrgIds),
-      ...(hostTypeFilterCode != null ? { hostType: hostTypeFilterCode } : {}),
-      ...(includeDeactivated ? {} : { deactivatedAt: IsNull() }),
-    },
-    order: { label: 'ASC', id: 'ASC' },
-  })
-
+/**
+ * Shared per-row visibility filter, QVR-203 access evaluation, and BH201P-4 batched
+ * linked-contract hydration used by both `listOrgWide` and `listByLinkedContract`
+ * (Bob 1 / BH201P-2: one loop, one mapper).
+ */
+async function mapVisibleCandidateRows(
+  dataSource: DataSource,
+  p: Principal,
+  opsOrgIds: ReadonlySet<number>,
+  rows: readonly ExternalCredential[],
+  credentialTypeCode: number | null,
+): Promise<ExternalCredentialResponse[]> {
   const resolver = new FeatureAccessResolver(dataSource, p)
   const evaluator = createCredentialRowAccessEvaluator(dataSource, p, opsOrgIds)
   const assignedCache = new Map<FeatureKey, AssignedPracticeScope>()
@@ -582,7 +380,11 @@ async function listOrgWide(
     return resolved
   }
 
-  const out: ExternalCredentialResponse[] = []
+  const visible: Array<{
+    row: ExternalCredential
+    host: ResolvedHost
+    ht: ExternalCredentialHostTypeKey
+  }> = []
   for (const row of rows) {
     const ht = hostTypeKey(row.hostType)
     const fk = hostFeatureKey(ht)
@@ -594,12 +396,310 @@ async function listOrgWide(
     if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, row.hostId))) {
       continue
     }
+    if (credentialTypeCode != null && row.credentialType !== credentialTypeCode) continue
     const host = await resolveHostById(dataSource, ht, row.hostId, row.orgId)
     if (host == null) continue
-    const access = await evaluator.evaluateRow(ht, row.orgId, row.deactivatedAt != null)
-    out.push(toResponse(row, host, access))
+    visible.push({ row, host, ht })
   }
+
+  const linkedMap = await hydrateLinkedContractStates(
+    dataSource,
+    p,
+    visible.map((v) => v.row),
+  )
+  return Promise.all(
+    visible.map(async ({ row, host, ht }) =>
+      toResponse(
+        row,
+        host,
+        await evaluator.evaluateRow(ht, row.orgId, row.deactivatedAt != null),
+        linkedMap.get(row.id) ?? null,
+      ),
+    ),
+  )
+}
+
+async function listByHost(
+  dataSource: DataSource,
+  req: Request,
+  res: Response,
+  p: Principal,
+  hostType: ExternalCredentialHostTypeKey,
+  hostSlug: string,
+  includeDeactivated: boolean,
+): Promise<void> {
+  const host = await authorizeAndResolveHost(dataSource, req, res, p, hostType, hostSlug)
+  if (host == null) return
+
+  const hostTypeCode = EXTERNAL_CREDENTIAL_HOST_TYPE_BY_KEY.get(hostType)!.code
+  const rows = await dataSource.getRepository(ExternalCredential).find({
+    where: {
+      orgId: host.orgId,
+      hostType: hostTypeCode,
+      hostId: host.hostId,
+      ...(includeDeactivated ? {} : { deactivatedAt: IsNull() }),
+    },
+    order: { label: 'ASC', id: 'ASC' },
+  })
+  const evaluator = createCredentialRowAccessEvaluator(dataSource, p)
+  const linkedMap = await hydrateLinkedContractStates(dataSource, p, rows)
+  const out = await Promise.all(
+    rows.map(async (r) =>
+      toResponse(
+        r,
+        host,
+        await evaluator.evaluateRow(hostType, r.orgId, r.deactivatedAt != null),
+        linkedMap.get(r.id) ?? null,
+      ),
+    ),
+  )
   res.json(out)
+}
+
+async function listByLinkedContract(
+  dataSource: DataSource,
+  req: Request,
+  res: Response,
+  p: Principal,
+  linkedContractSlug: string,
+  credentialTypeCode: number | null,
+  includeDeactivated: boolean,
+): Promise<void> {
+  const contractHost = await authorizeAndResolveHost(
+    dataSource,
+    req,
+    res,
+    p,
+    'vendor_contract',
+    linkedContractSlug,
+  )
+  if (contractHost == null) return
+
+  const { opsOrgIds, visibleOrgIds } = await resolveVisibleOrgScope(dataSource, p)
+  const rows = await dataSource.getRepository(ExternalCredential).find({
+    where: {
+      linkedVendorContractId: contractHost.hostId,
+      orgId: In(visibleOrgIds),
+      ...(includeDeactivated ? {} : { deactivatedAt: IsNull() }),
+    },
+    order: { label: 'ASC', id: 'ASC' },
+  })
+  res.json(await mapVisibleCandidateRows(dataSource, p, opsOrgIds, rows, credentialTypeCode))
+}
+
+async function listOrgWide(
+  dataSource: DataSource,
+  res: Response,
+  p: Principal,
+  hostType: ExternalCredentialHostTypeKey | null,
+  credentialTypeCode: number | null,
+  includeDeactivated: boolean,
+): Promise<void> {
+  const hostTypeFilterCode =
+    hostType != null ? EXTERNAL_CREDENTIAL_HOST_TYPE_BY_KEY.get(hostType)!.code : null
+  const { opsOrgIds, visibleOrgIds } = await resolveVisibleOrgScope(dataSource, p)
+  const rows = await dataSource.getRepository(ExternalCredential).find({
+    where: {
+      orgId: In(visibleOrgIds),
+      ...(hostTypeFilterCode != null ? { hostType: hostTypeFilterCode } : {}),
+      ...(includeDeactivated ? {} : { deactivatedAt: IsNull() }),
+    },
+    order: { label: 'ASC', id: 'ASC' },
+  })
+  res.json(await mapVisibleCandidateRows(dataSource, p, opsOrgIds, rows, credentialTypeCode))
+}
+
+async function saveNewCredentialRow(
+  dataSource: DataSource,
+  res: Response,
+  params: {
+    host: ResolvedHost
+    v: CreateBody
+    linkedContractId: number | null
+    slug: string
+    passwordCiphertext: string
+    preview: string
+    now: Date
+  },
+): Promise<ExternalCredential | null> {
+  const { host, v, linkedContractId, slug, passwordCiphertext, preview, now } = params
+  const repo = dataSource.getRepository(ExternalCredential)
+  const row = repo.create({
+    slug,
+    orgId: host.orgId,
+    hostType: EXTERNAL_CREDENTIAL_HOST_TYPE_BY_KEY.get(host.hostType)!.code,
+    hostId: host.hostId,
+    credentialType: resolveCredentialTypeCode(v.credentialType),
+    linkedVendorContractId: linkedContractId,
+    label: v.label,
+    portalUrl: v.portalUrl ?? null,
+    username: v.username ?? null,
+    passwordCiphertext,
+    passwordPreview: preview,
+    passwordRotatedAt: now,
+    notes: v.notes ?? null,
+  })
+  try {
+    return await repo.save(row)
+  } catch (err) {
+    if (isMysqlDuplicateKeyError(err)) {
+      sendProblem(res, 409, PROBLEM_TYPES.conflict, 'External credential conflict')
+      return null
+    }
+    throw err
+  }
+}
+
+async function persistNewCredential(
+  deps: ExternalCredentialControllerDeps,
+  req: Request,
+  res: Response,
+  p: Principal,
+  host: ResolvedHost,
+  v: CreateBody,
+  linked: { contractId: number; contractSlug: string } | null,
+): Promise<void> {
+  const { dataSource, encryptedFields } = deps
+  const slug = generateSlug()
+  const preview = previewPassword(v.password)
+  let passwordCiphertext: string
+  try {
+    passwordCiphertext = await putExternalCredentialPassword(encryptedFields, slug, v.password)
+  } catch {
+    sendSecretWriteFailed(res)
+    return
+  }
+
+  const now = new Date()
+  const saved = await saveNewCredentialRow(dataSource, res, {
+    host,
+    v,
+    linkedContractId: linked?.contractId ?? null,
+    slug,
+    passwordCiphertext,
+    preview,
+    now,
+  })
+  if (saved == null) return
+
+  await appendRotation(dataSource, saved.id, p.userId, preview, v.rotationNote ?? null, now)
+  if (req.audit) {
+    await req.audit.log(
+      {
+        action: EXTERNAL_CREDENTIAL_AUDIT_ACTIONS.CREATED,
+        resourceType: 'external_credential',
+        resourceId: saved.id,
+        details: {
+          slug: saved.slug,
+          hostType: host.hostType,
+          hostSlug: host.hostSlug,
+          label: saved.label,
+          credentialType: v.credentialType,
+          ...(linked != null ? { linkedContractSlug: linked.contractSlug } : {}),
+        },
+      },
+      p,
+    )
+  }
+  await respondSingleCredential(dataSource, res, p, saved, host, host.hostType, 201)
+}
+
+type LinkedContractPatchResult =
+  | { kind: 'ok'; change?: { from: string | null; to: string | null } }
+  | ProblemResult
+
+async function applyLinkedContractPatch(
+  dataSource: DataSource,
+  p: Principal,
+  row: ExternalCredential,
+  ht: ExternalCredentialHostTypeKey,
+  host: ResolvedHost,
+  linkedContractSlug: string | null | undefined,
+): Promise<LinkedContractPatchResult> {
+  if (linkedContractSlug === undefined) return { kind: 'ok' }
+  const previousSlug = await loadContractSlugById(dataSource, row.linkedVendorContractId)
+  if (linkedContractSlug === null) {
+    if (row.linkedVendorContractId == null) return { kind: 'ok' }
+    row.linkedVendorContractId = null
+    return { kind: 'ok', change: { from: previousSlug, to: null } }
+  }
+  const validated = await validateContractLinkTarget(dataSource, p, {
+    credentialOrgId: row.orgId,
+    hostType: ht,
+    hostLocationSlug: ht === 'location' ? host.hostSlug : null,
+    linkedContractSlug,
+  })
+  if (validated.kind === 'problem') return validated
+  if (validated.contractId === row.linkedVendorContractId) return { kind: 'ok' }
+  row.linkedVendorContractId = validated.contractId
+  return { kind: 'ok', change: { from: previousSlug, to: validated.contractSlug } }
+}
+
+type PatchApplyResult =
+  | {
+      kind: 'ok'
+      changed: string[]
+      credentialTypeChange?: { from: string | null; to: CredentialTypeKey }
+      linkedContractChange?: { from: string | null; to: string | null }
+    }
+  | ProblemResult
+
+async function applyPatchUpdates(
+  dataSource: DataSource,
+  p: Principal,
+  row: ExternalCredential,
+  ht: ExternalCredentialHostTypeKey,
+  host: ResolvedHost,
+  v: PatchBody,
+): Promise<PatchApplyResult> {
+  const linkResult = await applyLinkedContractPatch(
+    dataSource,
+    p,
+    row,
+    ht,
+    host,
+    v.linkedContractSlug,
+  )
+  if (linkResult.kind === 'problem') return linkResult
+
+  const changed: string[] = []
+  if (linkResult.change != null) changed.push('linkedContract')
+
+  let credentialTypeChange: { from: string | null; to: CredentialTypeKey } | undefined
+  if (v.credentialType !== undefined) {
+    const nextCode = resolveCredentialTypeCode(v.credentialType)
+    if (nextCode !== row.credentialType) {
+      credentialTypeChange = {
+        from: credentialTypeAuditValue(row.credentialType),
+        to: v.credentialType,
+      }
+      row.credentialType = nextCode
+      changed.push('credentialType')
+    }
+  }
+  if (v.label !== undefined) {
+    row.label = v.label
+    changed.push('label')
+  }
+  if (v.portalUrl !== undefined) {
+    row.portalUrl = v.portalUrl
+    changed.push('portalUrl')
+  }
+  if (v.username !== undefined) {
+    row.username = v.username
+    changed.push('username')
+  }
+  if (v.notes !== undefined) {
+    row.notes = v.notes
+    changed.push('notes')
+  }
+
+  return {
+    kind: 'ok',
+    changed,
+    credentialTypeChange,
+    linkedContractChange: linkResult.change,
+  }
 }
 
 export function createExternalCredentialController(deps: ExternalCredentialControllerDeps): {
@@ -617,39 +717,56 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
     list: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) return
+      const parsed = parseQuery(req.query, listExternalCredentialsQuerySchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return
       }
-      const hostTypeRaw = typeof req.query.hostType === 'string' ? req.query.hostType : null
-      const hostSlug = typeof req.query.hostSlug === 'string' ? req.query.hostSlug : null
-      const includeDeactivated = parseBoolQuery(req.query.includeDeactivated) === true
+      const q = parsed.value
+      const credentialTypeCode =
+        q.credentialType != null
+          ? resolveCredentialTypeCode(q.credentialType as CredentialTypeKey)
+          : null
 
-      // Host-scoped list requires both params. hostSlug without hostType is invalid.
-      // hostType alone is an optional filter on the org-wide registry.
-      if (hostSlug != null && hostTypeRaw == null) {
-        sendProblem(
+      if (q.linkedContractSlug != null) {
+        await listByLinkedContract(
+          dataSource,
+          req,
           res,
-          400,
-          PROBLEM_TYPES.badRequest,
-          'Invalid request',
-          'hostType is required when hostSlug is provided.',
+          p,
+          q.linkedContractSlug,
+          credentialTypeCode,
+          q.includeDeactivated,
         )
         return
       }
-
-      if (hostTypeRaw != null && hostSlug != null) {
-        await listByHost(dataSource, req, res, p, hostTypeRaw, hostSlug, includeDeactivated)
+      if (q.hostType != null && q.hostSlug != null) {
+        await listByHost(
+          dataSource,
+          req,
+          res,
+          p,
+          q.hostType as ExternalCredentialHostTypeKey,
+          q.hostSlug,
+          q.includeDeactivated,
+        )
         return
       }
-      await listOrgWide(dataSource, res, p, hostTypeRaw, includeDeactivated)
+      await listOrgWide(
+        dataSource,
+        res,
+        p,
+        (q.hostType as ExternalCredentialHostTypeKey | undefined) ?? null,
+        credentialTypeCode,
+        q.includeDeactivated,
+      )
     },
 
     create: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
-        return
-      }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) return
       const parsed = parseBody(req.body, createExternalCredentialRequestSchema)
       if (!parsed.ok) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
@@ -657,121 +774,32 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
       }
       const v = parsed.value
       const hostType = v.hostType as ExternalCredentialHostTypeKey
-      if (
-        !(await assertHostFeature(dataSource, p, hostType, req, res, {
-          hostOrgId: hostType === 'org' && v.hostSlug === p.orgSlug ? p.orgId : undefined,
-        }))
-      ) {
-        return
-      }
-
-      const host = await resolveHost(dataSource, hostType, v.hostSlug, p)
-      if (host == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Host not found')
-        return
-      }
-      if (
-        !(await assertHostFeature(dataSource, p, hostType, req, res, { hostOrgId: host.orgId }))
-      ) {
-        return
-      }
-      if (hostType === 'org') {
-        if (
-          !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-        ) {
-          return
-        }
-      } else if (
-        !(await hostVisibleInNonclinicalScope(
-          dataSource,
-          p.nonclinicalScope,
-          hostType,
-          host.hostId,
-        ))
-      ) {
-        sendOutOfUnitScopeNotFound(res, 'Host not found')
-        return
-      }
+      const host = await authorizeAndResolveHost(dataSource, req, res, p, hostType, v.hostSlug)
+      if (host == null) return
       if (!assertVendorOwnerWriteGate(p, hostType, host.orgId, 'create', res)) return
       if (!(await assertOperationalHostWrite(dataSource, p, hostType, host.orgId, res))) return
 
-      const credentialSlug = generateSlug()
-      const preview = previewPassword(v.password)
-      const username = v.username ?? null
-      let passwordCiphertext: string
-      try {
-        passwordCiphertext = await putExternalCredentialPassword(
-          encryptedFields,
-          credentialSlug,
-          v.password,
-        )
-      } catch {
-        sendSecretWriteFailed(res)
-        return
-      }
-
-      const now = new Date()
-      const hostTypeCode = EXTERNAL_CREDENTIAL_HOST_TYPE_BY_KEY.get(hostType)!.code
-      const row = dataSource.getRepository(ExternalCredential).create({
-        slug: credentialSlug,
-        orgId: host.orgId,
-        hostType: hostTypeCode,
-        hostId: host.hostId,
-        label: v.label,
-        portalUrl: v.portalUrl ?? null,
-        username,
-        passwordCiphertext,
-        passwordPreview: preview,
-        passwordRotatedAt: now,
-        notes: v.notes ?? null,
-      })
-
-      let saved: ExternalCredential
-      try {
-        saved = await dataSource.getRepository(ExternalCredential).save(row)
-      } catch (err) {
-        // Nothing to roll back: the ciphertext only ever existed on the row that
-        // failed to insert. There is no second store to clean up.
-        if (isMysqlDuplicateKeyError(err)) {
-          sendProblem(res, 409, PROBLEM_TYPES.conflict, 'External credential conflict')
+      let linked: { contractId: number; contractSlug: string } | null = null
+      if (v.linkedContractSlug != null) {
+        const validated = await validateContractLinkTarget(dataSource, p, {
+          credentialOrgId: host.orgId,
+          hostType,
+          hostLocationSlug: hostType === 'location' ? host.hostSlug : null,
+          linkedContractSlug: v.linkedContractSlug,
+        })
+        if (validated.kind === 'problem') {
+          sendProblemResult(res, validated)
           return
         }
-        throw err
+        linked = { contractId: validated.contractId, contractSlug: validated.contractSlug }
       }
-
-      await appendRotation(dataSource, saved.id, p.userId, preview, v.rotationNote ?? null, now)
-
-      if (req.audit) {
-        await req.audit.log(
-          {
-            action: EXTERNAL_CREDENTIAL_AUDIT_ACTIONS.CREATED,
-            resourceType: 'external_credential',
-            resourceId: saved.id,
-            details: {
-              slug: saved.slug,
-              hostType,
-              hostSlug: host.hostSlug,
-              label: saved.label,
-              preview,
-            },
-          },
-          p,
-        )
-      }
-      const access = await createCredentialRowAccessEvaluator(dataSource, p).evaluateRow(
-        hostType,
-        saved.orgId,
-        saved.deactivatedAt != null,
-      )
-      res.status(201).json(toResponse(saved, host, access))
+      await persistNewCredential(deps, req, res, p, host, v, linked)
     },
 
     update: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
-        return
-      }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) return
       const slug = requireSlugParam(req, res, 'External credential', 'format-or-missing')
       if (slug == null) return
       const parsed = parseBody(req.body, patchExternalCredentialRequestSchema)
@@ -779,50 +807,21 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return
       }
-      const v = parsed.value
-
-      const row = await findCredentialInScope(dataSource, slug, p)
-      if (row == null || row.deactivatedAt != null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'External credential not found')
-        return
-      }
-      const ht = hostTypeKey(row.hostType)
-      if (!(await assertHostFeature(dataSource, p, ht, req, res, { hostOrgId: row.orgId }))) return
-      if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, row.hostId))) {
-        sendOutOfUnitScopeNotFound(res, 'External credential not found')
-        return
-      }
-      if (!assertVendorOwnerWriteGate(p, ht, row.orgId, 'update', res)) return
-      if (!(await assertOperationalHostWrite(dataSource, p, ht, row.orgId, res))) return
-
-      const changed: string[] = []
-      if (v.label !== undefined) {
-        row.label = v.label
-        changed.push('label')
-      }
-      if (v.portalUrl !== undefined) {
-        row.portalUrl = v.portalUrl
-        changed.push('portalUrl')
-      }
-      if (v.username !== undefined) {
-        // The username is a plain column, and the ciphertext holds only the
-        // password, so a rename no longer has to decrypt and re-encrypt anything.
-        row.username = v.username
-        changed.push('username')
-      }
-      if (v.notes !== undefined) {
-        row.notes = v.notes
-        changed.push('notes')
-      }
-
-      const saved = await dataSource.getRepository(ExternalCredential).save(row)
-      const host = await resolveHostById(dataSource, ht, saved.hostId, saved.orgId)
+      const target = await resolveActiveCredentialForWrite(dataSource, req, res, p, slug, 'update')
+      if (target == null) return
+      const { row, ht } = target
+      const host = await resolveHostById(dataSource, ht, row.hostId, row.orgId)
       if (host == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Host not found')
         return
       }
-
-      if (changed.length > 0 && req.audit) {
+      const applied = await applyPatchUpdates(dataSource, p, row, ht, host, parsed.value)
+      if (applied.kind === 'problem') {
+        sendProblemResult(res, applied)
+        return
+      }
+      const saved = await dataSource.getRepository(ExternalCredential).save(row)
+      if (applied.changed.length > 0 && req.audit) {
         await req.audit.log(
           {
             action: EXTERNAL_CREDENTIAL_AUDIT_ACTIONS.UPDATED,
@@ -833,26 +832,25 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
               hostType: ht,
               hostSlug: host.hostSlug,
               label: saved.label,
-              changed,
+              changed: applied.changed,
+              ...(applied.credentialTypeChange != null
+                ? { credentialTypeChange: applied.credentialTypeChange }
+                : {}),
+              ...(applied.linkedContractChange != null
+                ? { linkedContractChange: applied.linkedContractChange }
+                : {}),
             },
           },
           p,
         )
       }
-      const access = await createCredentialRowAccessEvaluator(dataSource, p).evaluateRow(
-        ht,
-        saved.orgId,
-        saved.deactivatedAt != null,
-      )
-      res.json(toResponse(saved, host, access))
+      await respondSingleCredential(dataSource, res, p, saved, host, ht)
     },
 
     rotateSecret: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
-        return
-      }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) return
       const slug = requireSlugParam(req, res, 'External credential', 'format-or-missing')
       if (slug == null) return
       const parsed = parseBody(req.body, rotateExternalCredentialSecretRequestSchema)
@@ -860,51 +858,35 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return
       }
-      const v = parsed.value
+      const target = await resolveActiveCredentialForWrite(dataSource, req, res, p, slug, 'rotate')
+      if (target == null) return
+      const { row, ht } = target
 
-      const row = await findCredentialInScope(dataSource, slug, p)
-      if (row == null || row.deactivatedAt != null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'External credential not found')
-        return
-      }
-      const ht = hostTypeKey(row.hostType)
-      if (!(await assertHostFeature(dataSource, p, ht, req, res, { hostOrgId: row.orgId }))) return
-      if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, row.hostId))) {
-        sendOutOfUnitScopeNotFound(res, 'External credential not found')
-        return
-      }
-      if (!assertVendorOwnerWriteGate(p, ht, row.orgId, 'rotate', res)) return
-      if (!(await assertOperationalHostWrite(dataSource, p, ht, row.orgId, res))) return
-
-      const preview = previewPassword(v.password)
+      const preview = previewPassword(parsed.value.password)
       let rotatedCiphertext: string
       try {
         rotatedCiphertext = await putExternalCredentialPassword(
           encryptedFields,
           row.slug,
-          v.password,
+          parsed.value.password,
         )
       } catch {
         sendSecretWriteFailed(res)
         return
       }
-
       const now = new Date()
       row.passwordCiphertext = rotatedCiphertext
       row.passwordPreview = preview
       row.passwordRotatedAt = now
-      if (v.username !== undefined) {
-        row.username = v.username
-      }
+      if (parsed.value.username !== undefined) row.username = parsed.value.username
       const saved = await dataSource.getRepository(ExternalCredential).save(row)
-      await appendRotation(dataSource, saved.id, p.userId, preview, v.note ?? null, now)
+      await appendRotation(dataSource, saved.id, p.userId, preview, parsed.value.note ?? null, now)
 
       const host = await resolveHostById(dataSource, ht, saved.hostId, saved.orgId)
       if (host == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Host not found')
         return
       }
-
       if (req.audit) {
         await req.audit.log(
           {
@@ -922,20 +904,13 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
           p,
         )
       }
-      const access = await createCredentialRowAccessEvaluator(dataSource, p).evaluateRow(
-        ht,
-        saved.orgId,
-        saved.deactivatedAt != null,
-      )
-      res.json(toResponse(saved, host, access))
+      await respondSingleCredential(dataSource, res, p, saved, host, ht)
     },
 
     listRotations: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
-        return
-      }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) return
       const slug = requireSlugParam(req, res, 'External credential', 'format-or-missing')
       if (slug == null) return
 
@@ -987,9 +962,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
     reveal: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
-        return
-      }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) return
       const slug = requireSlugParam(req, res, 'External credential', 'format-or-missing')
       if (slug == null) return
 
@@ -1023,41 +996,32 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         sendSecretUnavailable(res)
         return
       }
-
       if (!(await recordRevealAllowedFailClosed(req, res, p, row, ht, host.hostSlug, direction))) {
         return
       }
 
       res.setHeader('Cache-Control', 'no-store')
-      const body: RevealExternalCredentialResponse = {
-        username: row.username,
-        password,
-      }
+      const body: RevealExternalCredentialResponse = { username: row.username, password }
       res.json(body)
     },
 
     remove: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
-        return
-      }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) return
       const slug = requireSlugParam(req, res, 'External credential', 'format-or-missing')
       if (slug == null) return
 
-      const row = await findCredentialInScope(dataSource, slug, p)
-      if (row == null || row.deactivatedAt != null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'External credential not found')
-        return
-      }
-      const ht = hostTypeKey(row.hostType)
-      if (!(await assertHostFeature(dataSource, p, ht, req, res, { hostOrgId: row.orgId }))) return
-      if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, row.hostId))) {
-        sendOutOfUnitScopeNotFound(res, 'External credential not found')
-        return
-      }
-      if (!assertVendorOwnerWriteGate(p, ht, row.orgId, 'deactivate', res)) return
-      if (!(await assertOperationalHostWrite(dataSource, p, ht, row.orgId, res))) return
+      const target = await resolveActiveCredentialForWrite(
+        dataSource,
+        req,
+        res,
+        p,
+        slug,
+        'deactivate',
+      )
+      if (target == null) return
+      const { row, ht } = target
 
       const host = await resolveHostById(dataSource, ht, row.hostId, row.orgId)
       row.deactivatedAt = new Date()

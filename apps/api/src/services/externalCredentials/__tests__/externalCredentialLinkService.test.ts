@@ -42,7 +42,7 @@ function contractResponse(overrides: Partial<VendorContractResponse> = {}): Vend
     slug: 'contractslug50',
     orgId: 10,
     ownerOrgSlug: 'org10',
-    ownerOrgName: 'Acme Clinic',
+    ownerName: 'Acme Clinic',
     scope: 'practice',
     locationSlug: null,
     appliesToLocationSlugs: [],
@@ -52,6 +52,9 @@ function contractResponse(overrides: Partial<VendorContractResponse> = {}): Vend
     vendorDeactivated: false,
     contactSlug: null,
     contactName: null,
+    contactTitle: null,
+    contactDeactivated: false,
+    portalUrl: null,
     contractType: 'utilities',
     contractTypeUnknown: null,
     insuranceType: null,
@@ -71,7 +74,7 @@ function contractResponse(overrides: Partial<VendorContractResponse> = {}): Vend
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     documentCount: 0,
-    latestDocumentUploadedAt: null,
+    hasPendingDocument: false,
     ...overrides,
   }
 }
@@ -100,7 +103,7 @@ describe('externalCredentialLinkService', () => {
   })
 
   describe('validateContractLinkTarget', () => {
-    const p = testPrincipal({ orgId: 10, effectiveOrgId: 10 })
+    const p = testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10 })
 
     it('rejects non-org/non-location host types with 400 before checking features or contracts', async () => {
       const ds = makeDataSource()
@@ -199,7 +202,7 @@ describe('externalCredentialLinkService', () => {
   describe('hydrateLinkedContractStates (BH201P-4)', () => {
     it('short-circuits with zero queries when no rows have a linked contract', async () => {
       const ds = makeDataSource()
-      const p = testPrincipal({ orgId: 10, effectiveOrgId: 10 })
+      const p = testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10 })
       const out = await hydrateLinkedContractStates(ds, p, [
         { id: 1, orgId: 10, hostType: 1, hostId: 10, linkedVendorContractId: null },
       ])
@@ -224,7 +227,7 @@ describe('externalCredentialLinkService', () => {
         ],
       })
       loadAppliesToLocationIdsMock.mockResolvedValue(new Map([[50, [101]]]))
-      const p = testPrincipal({ orgId: 10, effectiveOrgId: 10 })
+      const p = testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10 })
 
       const out = await hydrateLinkedContractStates(ds, p, [
         // location 101 -> covered by c50 (needsRelink false, active true)
@@ -274,9 +277,15 @@ describe('externalCredentialLinkService', () => {
       // Practice contract narrowed to L2 (id 202), while caller is unit-scoped to L1 (id 101)
       loadAppliesToLocationIdsMock.mockResolvedValue(new Map([[50, [202]]]))
       const p = testPrincipal({
+        userId: 1,
         orgId: 10,
         effectiveOrgId: 10,
-        nonclinicalScope: { kind: 'units', locationIds: [101], unitIds: [1] },
+        nonclinicalScope: {
+          kind: 'units',
+          operatingUnitIds: [1],
+          operatingUnitSlugs: ['unit1'],
+          locationIds: [101],
+        },
       })
 
       const out = await hydrateLinkedContractStates(ds, p, [
@@ -299,7 +308,7 @@ describe('externalCredentialLinkService', () => {
       resolveEffectiveFeaturesMock.mockResolvedValueOnce({
         granted: new Set(['operational.equipment.manage']),
       })
-      const pEquip = testPrincipal({ orgId: 10, effectiveOrgId: 10 })
+      const pEquip = testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10 })
       const out1 = await hydrateLinkedContractStates(ds, pEquip, [
         { id: 1, orgId: 10, hostType: 1, hostId: 10, linkedVendorContractId: 50 },
       ])
@@ -307,6 +316,7 @@ describe('externalCredentialLinkService', () => {
 
       // Case 2: nonclinicalScope = none
       const pNone = testPrincipal({
+        userId: 1,
         orgId: 10,
         effectiveOrgId: 10,
         nonclinicalScope: { kind: 'none' },

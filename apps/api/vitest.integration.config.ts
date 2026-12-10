@@ -53,6 +53,8 @@ const externalCredentialWriteAdmissionTest =
   'apps/api/src/__tests__/externalCredentials/externalCredentialWriteAdmission.integration.test.ts'
 const externalCredentialRevealIntegrationTest =
   'apps/api/src/__tests__/externalCredentials/externalCredentialReveal.api.integration.test.ts'
+const externalCredentialContractLinkIntegrationTest =
+  'apps/api/src/__tests__/externalCredentials/externalCredentialContractLink.api.integration.test.ts'
 
 const documentCrossOrgWriteTest =
   'apps/api/src/__tests__/opsScope/documentCrossOrgWrite.api.integration.test.ts'
@@ -206,6 +208,7 @@ export default defineConfig({
           operationalAdmissionTest,
           externalCredentialWriteAdmissionTest,
           externalCredentialRevealIntegrationTest,
+          externalCredentialContractLinkIntegrationTest,
           documentCrossOrgWriteTest,
           orgRelationshipsIntegrationTest,
           softDeleteEdgesOfDeactivatedOrgsTest,
@@ -238,6 +241,7 @@ export default defineConfig({
           operationalAdmissionTest,
           externalCredentialWriteAdmissionTest,
           externalCredentialRevealIntegrationTest,
+          externalCredentialContractLinkIntegrationTest,
           documentCrossOrgWriteTest,
           orgRelationshipsIntegrationTest,
           softDeleteEdgesOfDeactivatedOrgsTest,

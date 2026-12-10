@@ -327,6 +327,7 @@ describe('externalCredentialController', () => {
       body: {
         hostType: 'vendor',
         hostSlug: 'vendorslug123456789012',
+        credentialType: 'vendor_portal',
         label: 'Warranty portal',
         username: 'acme',
         password: 'password12',
@@ -369,6 +370,7 @@ describe('externalCredentialController', () => {
       body: {
         hostType: 'location',
         hostSlug: 'locationslug1234567890',
+        credentialType: 'utility_account',
         label: 'Clinic portal',
         password: 'password12',
       },
@@ -395,6 +397,7 @@ describe('externalCredentialController', () => {
       body: {
         hostType: 'vendor',
         hostSlug: 'vendorslug123456789012',
+        credentialType: 'vendor_portal',
         label: 'Warranty portal',
         password: 'password12',
       },
@@ -526,6 +529,7 @@ describe('externalCredentialController', () => {
       body: {
         hostType: 'vendor',
         hostSlug: 'vendorslug123456789012',
+        credentialType: 'vendor_portal',
         label: 'Warranty portal',
         password: 'password12',
       },
@@ -670,6 +674,7 @@ describe('externalCredentialController', () => {
       body: {
         hostType: 'location',
         hostSlug: 'locationslug1234567890',
+        credentialType: 'utility_account',
         label: 'Clinic portal',
         password: 'password12',
       },
@@ -793,6 +798,7 @@ describe('externalCredentialController', () => {
         body: {
           hostType: 'location',
           hostSlug: 'locationslug1234567890',
+          credentialType: 'utility_account',
           label: 'Clinic portal',
           password: 'password12',
         },
@@ -904,6 +910,7 @@ describe('externalCredentialController', () => {
               body: {
                 hostType: 'vendor',
                 hostSlug: 'vendorslug123456789012',
+                credentialType: 'vendor_portal',
                 label: 'Warranty portal',
                 password: 'password12',
               },
@@ -1088,6 +1095,7 @@ describe('externalCredentialController', () => {
         body: {
           hostType: 'vendor',
           hostSlug: 'vendorslug123456789012',
+          credentialType: 'vendor_portal',
           label: 'Warranty portal',
           username: 'acme',
           password: 'password12',

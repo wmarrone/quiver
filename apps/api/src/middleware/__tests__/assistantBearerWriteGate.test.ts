@@ -317,4 +317,23 @@ describe('assistant write gate', () => {
       expect(req.principal?.authn).toMatchObject({ writeAllowed: false })
     }
   })
+
+  it('blocks /api/external-credentials for every method including QVR-201 linkedContractSlug and credentialType queries (AC7)', async () => {
+    for (const [method, path] of [
+      ['GET', '/external-credentials'],
+      ['GET', '/external-credentials?linkedContractSlug=c123456789012345678901'],
+      ['GET', '/external-credentials?credentialType=utility_account'],
+    ] as const) {
+      const cleanPath = path.split('?')[0]!
+      const { res, nexted } = await run(composed(method, cleanPath))
+      expect(nexted, `${method} ${path}`).toBe(false)
+      expect(res.statusCode, `${method} ${path}`).toBe(401)
+    }
+    expect(verify).not.toHaveBeenCalled()
+    await expectRefused(composed('POST', '/external-credentials'), 'allowlist')
+    await expectRefused(
+      composed('PATCH', '/external-credentials/cred123456789012345678'),
+      'allowlist',
+    )
+  })
 })

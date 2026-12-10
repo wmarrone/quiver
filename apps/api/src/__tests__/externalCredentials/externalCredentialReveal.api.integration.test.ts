@@ -592,6 +592,7 @@ describeOrSkip('QVR-203 external credential reveal (set QUIVER_INTEGRATION_DB=1)
       .send({
         hostType: 'vendor',
         hostSlug: parentVendor.slug,
+        credentialType: 'vendor_portal',
         label: 'Unauthorized',
         password: 'password1234',
       })

@@ -34,6 +34,8 @@ const baseRow: ExternalCredentialResponse = {
   deactivatedAt: null,
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-01-01T00:00:00.000Z',
+  canReveal: true,
+  canWrite: true,
 }
 
 const server = setupServer(
@@ -126,7 +128,7 @@ describe('OrgExternalCredentialsView (QVR-201)', () => {
         slug: contractSlug,
         orgId: 10,
         ownerOrgSlug: 'acmeorg',
-        ownerOrgName: 'Acme Clinic',
+        ownerName: 'Acme Clinic',
         scope: 'practice',
         locationSlug: null,
         appliesToLocationSlugs: [],
@@ -136,6 +138,9 @@ describe('OrgExternalCredentialsView (QVR-201)', () => {
         vendorDeactivated: false,
         contactSlug: null,
         contactName: null,
+        contactTitle: null,
+        contactDeactivated: false,
+        portalUrl: null,
         contractType: 'utilities',
         contractTypeUnknown: null,
         insuranceType: null,
@@ -155,7 +160,7 @@ describe('OrgExternalCredentialsView (QVR-201)', () => {
         createdAt: '2026-01-01T00:00:00.000Z',
         updatedAt: '2026-01-01T00:00:00.000Z',
         documentCount: 0,
-        latestDocumentUploadedAt: null,
+        hasPendingDocument: false,
       },
     ]
     rows = [

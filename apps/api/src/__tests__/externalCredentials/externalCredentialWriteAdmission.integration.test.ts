@@ -184,6 +184,7 @@ describeOrSkip('external credential write admission (set QUIVER_INTEGRATION_DB=1
           body: {
             hostType: 'location',
             hostSlug: savedLocation.slug,
+            credentialType: 'utility_account',
             label: 'Another portal',
             password: 'password12',
           },
@@ -315,6 +316,7 @@ describeOrSkip('external credential write admission (set QUIVER_INTEGRATION_DB=1
           body: {
             hostType: 'location',
             hostSlug: savedLocation.slug,
+            credentialType: 'utility_account',
             label: 'Another portal',
             password: 'password12',
           },
@@ -445,6 +447,7 @@ describeOrSkip('external credential write admission (set QUIVER_INTEGRATION_DB=1
           body: {
             hostType: 'vendor',
             hostSlug: savedVendor.slug,
+            credentialType: 'vendor_portal',
             label: 'Another portal',
             password: 'password12',
           },
