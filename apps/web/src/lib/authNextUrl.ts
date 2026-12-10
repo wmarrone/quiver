@@ -1,22 +1,29 @@
-import { slugField } from '@quiver/types'
+import { hasUnsafeNextUrlChars, slugField } from '@quiver/types'
 
-// Rejects backslashes and ASCII control characters (including \t, \n, \r, NUL) before URL parsing.
-// eslint-disable-next-line no-control-regex
-const UNSAFE_NEXT_CHARS_RE = /[\\\u0000-\u001f\u007f]/
+function rebuildPathWithValidatedPractice(pathname: string, rawSearch: string | undefined): string {
+  const cleanPath = pathname.length > 0 ? pathname : '/'
+  if (rawSearch == null || rawSearch.length === 0) return cleanPath
+  const params = new URLSearchParams(rawSearch)
+  const rawPractice = params.get('practice')?.trim()
+  if (rawPractice == null || rawPractice.length === 0) return cleanPath
+  const parsed = slugField.safeParse(rawPractice)
+  if (!parsed.success) return cleanPath
+  return `${cleanPath}?practice=${parsed.data}`
+}
 
-function normalizeRelativePath(raw: string | undefined, currentOrigin: string): string {
-  if (raw == null || raw.trim().length === 0) return '/'
+function parseSafeRelativeUrl(raw: string | undefined, currentOrigin: string): URL | null {
+  if (raw == null || raw.trim().length === 0) return null
   const t = raw.trim()
-  if (UNSAFE_NEXT_CHARS_RE.test(t)) return '/'
-  if (!t.startsWith('/') || t.startsWith('//')) return '/'
+  if (hasUnsafeNextUrlChars(t)) return null
+  if (!t.startsWith('/') || t.startsWith('//')) return null
   let resolved: URL
   try {
     resolved = new URL(t, currentOrigin)
   } catch {
-    return '/'
+    return null
   }
-  if (resolved.origin !== currentOrigin) return '/'
-  return `${resolved.pathname}${resolved.search}`
+  if (resolved.origin !== currentOrigin) return null
+  return resolved
 }
 
 /**
@@ -28,21 +35,16 @@ export function buildSignInNextFromLocation(
   from: { pathname?: string; search?: string } | null | undefined,
   currentOrigin: string = window.location.origin,
 ): string {
-  const pathname = normalizeRelativePath(from?.pathname, currentOrigin).split('?')[0] || '/'
-  const rawSearch = from?.search
-  if (rawSearch == null || rawSearch.length === 0) return pathname
-  const params = new URLSearchParams(rawSearch)
-  const rawPractice = params.get('practice')?.trim()
-  if (rawPractice == null || rawPractice.length === 0) return pathname
-  const parsed = slugField.safeParse(rawPractice)
-  if (!parsed.success) return pathname
-  return `${pathname}?practice=${parsed.data}`
+  const resolved = parseSafeRelativeUrl(from?.pathname, currentOrigin)
+  const pathname = resolved?.pathname ?? '/'
+  return rebuildPathWithValidatedPractice(pathname, from?.search)
 }
 
 /**
  * Validate `next` on SelectOrgPage: accepts a hardened relative path OR converts a same-origin
- * absolute http/https URL (produced by server `resolvePostLoginNextUrl`) to path + query while
- * rejecting all cross-origin URLs, scheme tricks, backslashes, and control characters.
+ * absolute http/https URL (produced by server `resolvePostLoginNextUrl`) to validated pathname +
+ * validated `practice` slug only (dropping `auth_error` and any unknown query params per BH245S-1 /
+ * BH245C-2), while rejecting cross-origin URLs, scheme tricks, backslashes, and control characters.
  */
 export function safeNextPath(
   raw: string | null,
@@ -50,9 +52,11 @@ export function safeNextPath(
 ): string {
   if (raw == null || raw.trim().length === 0) return '/'
   const t = raw.trim()
-  if (UNSAFE_NEXT_CHARS_RE.test(t)) return '/'
+  if (hasUnsafeNextUrlChars(t)) return '/'
   if (t.startsWith('/')) {
-    return normalizeRelativePath(t, currentOrigin)
+    const resolved = parseSafeRelativeUrl(t, currentOrigin)
+    if (resolved == null) return '/'
+    return rebuildPathWithValidatedPractice(resolved.pathname, resolved.search)
   }
   let parsed: URL
   try {
@@ -62,5 +66,5 @@ export function safeNextPath(
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '/'
   if (parsed.origin !== currentOrigin) return '/'
-  return `${parsed.pathname}${parsed.search}`
+  return rebuildPathWithValidatedPractice(parsed.pathname, parsed.search)
 }

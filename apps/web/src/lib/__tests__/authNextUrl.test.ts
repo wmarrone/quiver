@@ -68,11 +68,25 @@ describe('authNextUrl (QVR-245 AC 13)', () => {
     }
   })
 
-  it('safeNextPath converts same-origin absolute URLs to path + query and rejects other origins', () => {
+  it('safeNextPath converts same-origin absolute URLs to path + validated practice only, dropping auth_error and unknown params (BH245C-2)', () => {
     const visit =
       '/clinical-review/pat000000000000000000001/visits/vis000000000000000000001?practice=org000000000000000000001'
     expect(safeNextPath(`${ORIGIN}${visit}`, ORIGIN)).toBe(visit)
     expect(safeNextPath(`https://other.invalid${visit}`, ORIGIN)).toBe('/')
     expect(safeNextPath(visit, ORIGIN)).toBe(visit)
+
+    // BH245C-2: auth_error and arbitrary query keys are stripped on both relative and absolute URLs
+    expect(safeNextPath(`${visit}&auth_error=expired&unknownKey=dropme`, ORIGIN)).toBe(visit)
+    expect(safeNextPath(`${ORIGIN}${visit}&auth_error=expired&unknownKey=dropme`, ORIGIN)).toBe(
+      visit,
+    )
+
+    // Invalid practice slug is also stripped while retaining the validated pathname
+    expect(
+      safeNextPath(
+        `${ORIGIN}/clinical-review/pat000000000000000000001?practice=bad-slug!&auth_error=1&foo=bar`,
+        ORIGIN,
+      ),
+    ).toBe('/clinical-review/pat000000000000000000001')
   })
 })

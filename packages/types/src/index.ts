@@ -1459,6 +1459,7 @@ export {
   type CdrLaunchLookupResponse,
   type CdrLaunchLookupVisitItem,
 } from './api/cdrLaunchLookup.js'
+export { UNSAFE_NEXT_URL_CHARS_RE, hasUnsafeNextUrlChars } from './api/nextUrl.js'
 export type {
   OperatorDocDetailResponse,
   OperatorDocGroup,

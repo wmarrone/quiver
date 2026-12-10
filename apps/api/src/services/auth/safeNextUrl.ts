@@ -1,8 +1,5 @@
+import { hasUnsafeNextUrlChars } from '@quiver/types'
 import { getAuthRedirectAllowlistHosts } from '../../config/env'
-
-// Rejects backslashes and ASCII control characters (including \t, \n, \r, NUL) before URL parsing.
-// eslint-disable-next-line no-control-regex
-const UNSAFE_NEXT_CHARS_RE = /[\\\u0000-\u001f\u007f]/
 
 function allowlist(): Set<string> {
   return getAuthRedirectAllowlistHosts()
@@ -22,7 +19,7 @@ export function getSafeNextUrl(
     return fallback
   }
   const t = next.trim()
-  if (UNSAFE_NEXT_CHARS_RE.test(t)) {
+  if (hasUnsafeNextUrlChars(t)) {
     return fallback
   }
   if (t.startsWith('/')) {
@@ -57,7 +54,7 @@ export function getSafeNextUrl(
 }
 
 export function isNextUrlAllowed(url: string): boolean {
-  if (UNSAFE_NEXT_CHARS_RE.test(url)) {
+  if (hasUnsafeNextUrlChars(url)) {
     return false
   }
   let u: URL
