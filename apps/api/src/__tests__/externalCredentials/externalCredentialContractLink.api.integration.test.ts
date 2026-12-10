@@ -517,7 +517,7 @@ describeOrSkip('QVR-201 external credential type & linked contract HTTP integrat
         credentialType: 'utility_account',
         linkedContractSlug: contractLoc1.slug,
         label: 'BH201P Parity Cred',
-        password: 'ParitySecret1234',
+        password: 'password1234',
       })
       .expect(201)
     const cred = credRes.body as ExternalCredentialResponse
@@ -708,7 +708,7 @@ describeOrSkip('QVR-201 external credential type & linked contract HTTP integrat
     // 4. Rotate secret response
     const rotated = await request(unitAApp)
       .put(`/api/external-credentials/${cred.slug}/secret`)
-      .send({ password: 'NewUnitAPassword456' })
+      .send({ password: 'password1234' })
       .expect(200)
     expect((rotated.body as ExternalCredentialResponse).linkedContract).toEqual({ visible: false })
 
