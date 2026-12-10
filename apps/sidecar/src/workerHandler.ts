@@ -18,9 +18,9 @@ import { classifyOrigin } from './classify.js'
 import { isValidLaunchSlug } from './launchUrl.js'
 import { SUNO_APP_ORIGIN, SUNO_PATH_PREFIX } from './runtimeConfig.js'
 import { evaluateStaffIdentityMatch } from './staffIdentity.js'
+import { isValidSunoAppointmentId } from './sunoAppointment.js'
 
 export const WORKER_FETCH_TIMEOUT_MS = 15_000
-const APPOINTMENT_ID_RE = /^\d{1,20}$/
 
 export type RuntimeSender = {
   id?: unknown
@@ -69,10 +69,7 @@ export function isRefreshRequest(message: unknown): message is ArrowRefreshReque
     return false
   }
   if (typeof msg.clinicId !== 'string' || typeof msg.patientId !== 'string') return false
-  if (
-    msg.appointmentId !== null &&
-    (typeof msg.appointmentId !== 'string' || !APPOINTMENT_ID_RE.test(msg.appointmentId))
-  ) {
+  if (msg.appointmentId !== null && !isValidSunoAppointmentId(msg.appointmentId)) {
     return false
   }
   return msg.sunoStaffEmail === null || typeof msg.sunoStaffEmail === 'string'

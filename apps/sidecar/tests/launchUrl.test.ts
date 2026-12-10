@@ -1,10 +1,11 @@
-import { slugField } from '@quiver/types'
+import { LAUNCH_LOOKUP_APPOINTMENT_ID_MAX_LEN, slugField } from '@quiver/types'
 import { describe, expect, it } from 'vitest'
 import {
   buildPatientChartLaunchUrl,
   buildVisitWorkspaceLaunchUrl,
   isValidLaunchSlug,
 } from '../src/launchUrl.js'
+import { isValidSunoAppointmentId, SUNO_APPOINTMENT_ID_MAX_LEN } from '../src/sunoAppointment.js'
 import { DEV_WEB_ORIGIN, PROD_WEB_ORIGIN, TEST_WEB_ORIGIN } from '../src/targets.js'
 
 const PATIENT_SLUG = 'pat000000000000000000001'
@@ -142,5 +143,17 @@ describe('launchUrl builder and slug parity (QVR-245 AC 1, AC 8)', () => {
         slugField.safeParse(candidate).success,
       )
     }
+  })
+
+  it('pins sidecar appointment ID limit to @quiver/types LAUNCH_LOOKUP_APPOINTMENT_ID_MAX_LEN (Bob code R1 SF-6)', () => {
+    expect(SUNO_APPOINTMENT_ID_MAX_LEN).toBe(LAUNCH_LOOKUP_APPOINTMENT_ID_MAX_LEN)
+    expect(isValidSunoAppointmentId('1')).toBe(true)
+    expect(isValidSunoAppointmentId('9'.repeat(LAUNCH_LOOKUP_APPOINTMENT_ID_MAX_LEN))).toBe(true)
+    expect(isValidSunoAppointmentId('9'.repeat(LAUNCH_LOOKUP_APPOINTMENT_ID_MAX_LEN + 1))).toBe(
+      false,
+    )
+    expect(isValidSunoAppointmentId('')).toBe(false)
+    expect(isValidSunoAppointmentId('900001a')).toBe(false)
+    expect(isValidSunoAppointmentId(null)).toBe(false)
   })
 })

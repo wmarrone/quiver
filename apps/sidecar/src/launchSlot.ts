@@ -1,4 +1,5 @@
 import type { ArrowLaunchLookup, ArrowLaunchVisitItem, ArrowPatient } from './arrowContract.js'
+import { createLastSyncElement } from './lastSyncFormat.js'
 import { buildPatientChartLaunchUrl, buildVisitWorkspaceLaunchUrl } from './launchUrl.js'
 
 export const LAUNCH_CLICK_DEDUP_MS = 1_500
@@ -102,6 +103,24 @@ function createLaunchAnchor(
   return anchor
 }
 
+function appendChartLink(
+  doc: Document,
+  slot: HTMLDivElement,
+  model: LaunchSlotModel,
+  className: string,
+  onClick: (event: MouseEvent) => void,
+): void {
+  const chartHref = buildPatientChartLaunchUrl({
+    patientSlug: model.patient.slug,
+    orgSlug: model.patient.orgSlug,
+    webOrigin: model.webOrigin,
+  })
+  if (chartHref === null) return
+  const chartLink = createLaunchAnchor(doc, chartHref, 'Open Patient Chart', className, onClick)
+  chartLink.dataset.quiverLaunchChart = ''
+  slot.append(chartLink)
+}
+
 function appendTodaysVisitsAndChart(
   doc: Document,
   slot: HTMLDivElement,
@@ -142,22 +161,7 @@ function appendTodaysVisitsAndChart(
     slot.append(empty)
   }
 
-  const chartHref = buildPatientChartLaunchUrl({
-    patientSlug: model.patient.slug,
-    orgSlug: model.patient.orgSlug,
-    webOrigin: model.webOrigin,
-  })
-  if (chartHref !== null) {
-    const chartLink = createLaunchAnchor(
-      doc,
-      chartHref,
-      'Open Patient Chart',
-      'quiver-launch-secondary',
-      onClick,
-    )
-    chartLink.dataset.quiverLaunchChart = ''
-    slot.append(chartLink)
-  }
+  appendChartLink(doc, slot, model, 'quiver-launch-secondary', onClick)
 }
 
 export function renderLaunchSlot(
@@ -181,22 +185,7 @@ export function renderLaunchSlot(
     note.textContent = WORKSPACE_OFF_COPY
     slot.append(note)
 
-    const chartHref = buildPatientChartLaunchUrl({
-      patientSlug: model.patient.slug,
-      orgSlug: model.patient.orgSlug,
-      webOrigin: model.webOrigin,
-    })
-    if (chartHref !== null) {
-      const chartLink = createLaunchAnchor(
-        doc,
-        chartHref,
-        'Open Patient Chart',
-        'quiver-launch-primary',
-        onClick,
-      )
-      chartLink.dataset.quiverLaunchChart = ''
-      slot.append(chartLink)
-    }
+    appendChartLink(doc, slot, model, 'quiver-launch-primary', onClick)
   } else if (model.isAppointmentRoute && launch.visit !== null) {
     const visitHref = buildVisitWorkspaceLaunchUrl({
       patientSlug: model.patient.slug,
@@ -223,11 +212,7 @@ export function renderLaunchSlot(
       note.textContent = APPOINTMENT_NOT_IN_QUIVER_COPY
       slot.append(note)
 
-      const syncEl = doc.createElement('p')
-      syncEl.className = 'quiver-last-sync'
-      syncEl.dataset.quiverLastSync = ''
-      syncEl.textContent = model.lastSyncLine
-      slot.append(syncEl)
+      slot.append(createLastSyncElement(doc, model.lastSyncLine))
     }
     appendTodaysVisitsAndChart(doc, slot, model, launch.todaysVisits, onClick)
   }

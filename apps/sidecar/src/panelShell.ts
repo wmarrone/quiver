@@ -5,12 +5,13 @@ import {
   type ArrowPatient,
   type ArrowView,
 } from './arrowContract.js'
-import { formatLastSyncLine } from './lastSyncFormat.js'
+import { createLastSyncElement, formatLastSyncLine } from './lastSyncFormat.js'
 import {
   patientNotFoundActionRenderer,
   renderLaunchSlot,
   type LaunchSlotModel,
 } from './launchSlot.js'
+import { SUNO_APPOINTMENT_ROUTE } from './sunoAppointment.js'
 import type { PanelState } from './types.js'
 
 export type ShellStateKind =
@@ -66,7 +67,6 @@ export type ResolvedShellState = {
 const ISO_DATE_PREFIX = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/
 const MISSING_DOB_COPY = 'DOB not on file. Confirm the patient in Suno.'
 const NOT_YOU_COPY = 'Not you? Sign out of Quiver.'
-const APPOINTMENT_ROUTE = '/patients/:patientId/appointments/:appointmentId'
 
 /**
  * Format ISO date string as US short date (MM/DD/YYYY), date only, timezone-invariant.
@@ -144,7 +144,7 @@ function resolveMatchedPatient(
     launchSlot: {
       patient,
       launch,
-      isAppointmentRoute: route === APPOINTMENT_ROUTE,
+      isAppointmentRoute: route === SUNO_APPOINTMENT_ROUTE,
       viewerName,
       lastSyncLine,
     },
@@ -393,11 +393,7 @@ function renderMainCard(doc: Document, state: ResolvedShellState): HTMLDivElemen
     msgEl.textContent = state.message
     card.append(msgEl)
     if (state.lastSyncLine !== null) {
-      const syncEl = doc.createElement('p')
-      syncEl.className = 'quiver-last-sync'
-      syncEl.dataset.quiverLastSync = ''
-      syncEl.textContent = state.lastSyncLine
-      card.append(syncEl)
+      card.append(createLastSyncElement(doc, state.lastSyncLine))
     }
     if (state.kind === 'patient_not_in_quiver') {
       const extra = patientNotFoundActionRenderer?.(doc)

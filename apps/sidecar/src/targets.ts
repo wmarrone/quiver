@@ -20,6 +20,7 @@ export type SidecarTargetConfig = {
   sunoOrigin: string
   sunoPathPrefix: string
   apiOrigin: string
+  /** Declared channel expectation pinned by tests; runtime derives ARROW_WEB_ORIGIN from signInUrl. */
   webOrigin: string
   signInUrl: string
   updateUrl: string | null

@@ -54,3 +54,12 @@ export function formatLastSyncLine(
 
   return formatRelativeAge(nowMs - oldestMs)
 }
+
+/** Single DOM builder for the clinic sync freshness line shared by panelShell and launchSlot. */
+export function createLastSyncElement(doc: Document, lastSyncLine: string): HTMLParagraphElement {
+  const syncEl = doc.createElement('p')
+  syncEl.className = 'quiver-last-sync'
+  syncEl.dataset.quiverLastSync = ''
+  syncEl.textContent = lastSyncLine
+  return syncEl
+}
