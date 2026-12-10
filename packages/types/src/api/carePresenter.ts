@@ -219,9 +219,12 @@ export function isSameCalendarDayInZone(
   timeZone: string | null | undefined,
 ): { sameDay: boolean; timeZone: string } {
   const visit = presenterCalendarDateInZone(visitIso, timeZone)
-  const today = calendarDateInZone(nowIso, visit.timeZone)
+  const today = presenterCalendarDateInZone(nowIso, visit.timeZone)
   return {
-    sameDay: visit.calendarDate != null && today != null && visit.calendarDate === today,
+    sameDay:
+      visit.calendarDate != null &&
+      today.calendarDate != null &&
+      visit.calendarDate === today.calendarDate,
     timeZone: visit.timeZone,
   }
 }
