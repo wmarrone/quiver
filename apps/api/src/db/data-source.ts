@@ -264,6 +264,7 @@ import { OperationalStaffManageFeature1745645100148 } from '../migrations/174564
 import { FinancialPersonAssignmentBackfill1745645100149 } from '../migrations/1745645100149-FinancialPersonAssignmentBackfill'
 import { WorkflowDefinitionAssignable1745645100150 } from '../migrations/1745645100150-WorkflowDefinitionAssignable'
 import { AddCdrIntakeImportTables1745645100151 } from '../migrations/1745645100151-AddCdrIntakeImportTables'
+import { ExternalCredentialTypeAndContractLink1745645100152 } from '../migrations/1745645100152-ExternalCredentialTypeAndContractLink'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -613,6 +614,7 @@ export const AppDataSource = new DataSource({
     FinancialPersonAssignmentBackfill1745645100149,
     WorkflowDefinitionAssignable1745645100150,
     AddCdrIntakeImportTables1745645100151,
+    ExternalCredentialTypeAndContractLink1745645100152,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

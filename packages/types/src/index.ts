@@ -155,6 +155,18 @@ export {
   type ExternalCredentialHostTypeKey,
 } from './externalCredentialHostTypes.js'
 export {
+  CREDENTIAL_TYPES,
+  CREDENTIAL_TYPE_BY_CODE,
+  CREDENTIAL_TYPE_BY_KEY,
+  isCredentialTypeKey,
+  type CredentialTypeDefinition,
+  type CredentialTypeKey,
+} from './credentialTypes.js'
+export {
+  contractCoversCredentialHost,
+  type ContractCoverageCheckInput,
+} from './externalCredentialContractCoverage.js'
+export {
   DOCUMENT_TYPES,
   DOCUMENT_TYPE_BY_CODE,
   DOCUMENT_TYPE_BY_KEY,
@@ -905,6 +917,7 @@ export type {
 } from './api/document.js'
 export type {
   CreateExternalCredentialRequest,
+  ExternalCredentialLinkedContract,
   ExternalCredentialResponse,
   ExternalCredentialRotationResponse,
   PatchExternalCredentialRequest,
@@ -1592,6 +1605,7 @@ export {
   externalCredentialFormSchema,
   externalCredentialMetadataFormSchema,
   externalCredentialPasswordField,
+  listExternalCredentialsQuerySchema,
   patchExternalCredentialRequestSchema,
   rotateExternalCredentialSecretRequestSchema,
 } from './schemas/externalCredential.js'

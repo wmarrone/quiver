@@ -2,6 +2,7 @@ import { useOrgContext } from '@/hooks/useOrgContext'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type {
   CreateExternalCredentialRequest,
+  CredentialTypeKey,
   ExternalCredentialHostTypeKey,
   ExternalCredentialResponse,
   PatchExternalCredentialRequest,
@@ -37,22 +38,65 @@ export function useExternalCredentialsForHost(
   })
 }
 
-/** Org-wide Directory registry (all hosts in visible scope). */
-export function useOrgExternalCredentials(options?: { includeDeactivated?: boolean }) {
+/** Credentials linked to a specific vendor contract (`linked_vendor_contract_id`). */
+export function useLinkedExternalCredentials(
+  contractSlug: string | undefined,
+  options?: { includeDeactivated?: boolean; enabled?: boolean },
+) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
   const includeDeactivated = options?.includeDeactivated === true
+  const enabled = (options?.enabled ?? true) && contractSlug != null && contractSlug.length > 0
+  return useQuery({
+    queryKey: [
+      'external-credentials',
+      {
+        linkedContractSlug: contractSlug ?? null,
+        includeDeactivated,
+        xOrgContext: xOrgContext ?? null,
+      },
+    ],
+    queryFn: async () => {
+      const rows = await client.externalCredentials.list(
+        { linkedContractSlug: contractSlug!, includeDeactivated },
+        xOrgContext,
+      )
+      // Defensive client-side filter: tolerates an older API that ignores `linkedContractSlug`.
+      return rows.filter(
+        (c) => c.linkedContract?.visible === true && c.linkedContract.slug === contractSlug,
+      )
+    },
+    enabled,
+  })
+}
+
+/** Org-wide Directory registry (all hosts in visible scope). */
+export function useOrgExternalCredentials(options?: {
+  includeDeactivated?: boolean
+  credentialType?: CredentialTypeKey
+}) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  const includeDeactivated = options?.includeDeactivated === true
+  const credentialType = options?.credentialType
   return useQuery({
     queryKey: [
       'external-credentials',
       {
         scope: 'org',
         includeDeactivated,
+        credentialType: credentialType ?? null,
         xOrgContext: xOrgContext ?? null,
       },
     ],
     queryFn: () =>
-      client.externalCredentials.list({ includeDeactivated }, xOrgContext),
+      client.externalCredentials.list(
+        {
+          includeDeactivated,
+          ...(credentialType != null ? { credentialType } : {}),
+        },
+        xOrgContext,
+      ),
   })
 }
 
@@ -101,13 +145,8 @@ export function useRotateExternalCredentialMutation() {
   const { xOrgContext } = useOrgContext()
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({
-      slug,
-      body,
-    }: {
-      slug: string
-      body: RotateExternalCredentialSecretRequest
-    }) => client.externalCredentials.rotateSecret(slug, body, xOrgContext),
+    mutationFn: ({ slug, body }: { slug: string; body: RotateExternalCredentialSecretRequest }) =>
+      client.externalCredentials.rotateSecret(slug, body, xOrgContext),
     onSuccess: (_data, vars) => {
       void qc.invalidateQueries({ queryKey: ['external-credentials'] })
       void qc.invalidateQueries({

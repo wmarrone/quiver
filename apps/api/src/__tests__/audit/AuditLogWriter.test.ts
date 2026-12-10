@@ -48,6 +48,20 @@ describe('redactDetails', () => {
     expect(r.changed).toEqual(['npi', 'licenseNumber'])
     expect(r.state).toBe('TX')
   })
+
+  it('redacts preview keys for credential create and rotation events (QVR-201 AC5 / Bob 6)', () => {
+    const r = redactDetails({
+      slug: 'cred-1',
+      preview: '••••••••ab12',
+      nested: { preview: '••••xy99', credentialType: 'vendor_portal' },
+    })
+    expect(r.slug).toBe('cred-1')
+    expect(r.preview).toBe('[REDACTED]')
+    expect(r.nested).toEqual({
+      preview: '[REDACTED]',
+      credentialType: 'vendor_portal',
+    })
+  })
 })
 
 describe('appendOnlyAuditLogGuards', () => {

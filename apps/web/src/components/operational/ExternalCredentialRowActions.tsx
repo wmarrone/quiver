@@ -47,6 +47,11 @@ type ExternalCredentialRowActionsProps = {
  */
 export function ExternalCredentialRowActions({ credential }: ExternalCredentialRowActionsProps) {
   const deactivated = credential.deactivatedAt != null
+  // Missing flags (older API during deploy) default to show; the server remains the authority.
+  const showReveal = credential.canReveal !== false
+  // Non-vendor Edit/Rotate/Deactivate stay visible per QVR-203 scope (OQ-R2-1); only vendor rows
+  // hide write actions when the server marks canWrite === false.
+  const showWriteActions = credential.hostType !== 'vendor' || credential.canWrite !== false
   const rotateMut = useRotateExternalCredentialMutation()
   const revealMut = useRevealExternalCredentialMutation()
   const deactivateMut = useDeactivateExternalCredentialMutation()
@@ -131,38 +136,44 @@ export function ExternalCredentialRowActions({ credential }: ExternalCredentialR
         </Button>
       ) : (
         <div className="flex justify-end gap-1">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            aria-label={`Edit ${credential.label}`}
-            onClick={() => setEditOpen(true)}
-          >
-            <Pencil className="size-4" />
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            aria-label={`Reveal ${credential.label}`}
-            onClick={() => setRevealOpen(true)}
-          >
-            <Eye className="size-4" />
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            aria-label={`Rotate ${credential.label}`}
-            onClick={() => {
-              setRotateUsername(credential.username ?? '')
-              setRotatePassword('')
-              setRotateNote('')
-              setRotateOpen(true)
-            }}
-          >
-            <KeyRound className="size-4" />
-          </Button>
+          {showWriteActions ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label={`Edit ${credential.label}`}
+              onClick={() => setEditOpen(true)}
+            >
+              <Pencil className="size-4" />
+            </Button>
+          ) : null}
+          {showReveal ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label={`Reveal ${credential.label}`}
+              onClick={() => setRevealOpen(true)}
+            >
+              <Eye className="size-4" />
+            </Button>
+          ) : null}
+          {showWriteActions ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label={`Rotate ${credential.label}`}
+              onClick={() => {
+                setRotateUsername(credential.username ?? '')
+                setRotatePassword('')
+                setRotateNote('')
+                setRotateOpen(true)
+              }}
+            >
+              <KeyRound className="size-4" />
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="outline"
@@ -172,15 +183,17 @@ export function ExternalCredentialRowActions({ credential }: ExternalCredentialR
           >
             <History className="size-4" />
           </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            aria-label={`Deactivate ${credential.label}`}
-            onClick={() => setPendingRemove(true)}
-          >
-            <Trash2 className="size-4" />
-          </Button>
+          {showWriteActions ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label={`Deactivate ${credential.label}`}
+              onClick={() => setPendingRemove(true)}
+            >
+              <Trash2 className="size-4" />
+            </Button>
+          ) : null}
         </div>
       )}
 

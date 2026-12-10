@@ -124,3 +124,10 @@ determinations:
     role: unsigned
     rationale: 'Draft row for Suno patient intake import tables (QVR-221) on top of version 21. cdr_intake_form_assignment and cdr_intake_mapping_version are safe non-PHI operator configuration with key_remap on ids, slugs, and foreign keys (active_org_id is a stored generated column and is never set). cdr_intake_drift_event, cdr_intake_sync_state, and cdr_intake_visit_day_lease are phi operational metadata with surrogates remapped and strict question-ID arrays/counts/timestamps kept. cdr_intake_snapshot is phi: surrogates remap, external submission/patient/appointment IDs scrub opaque, submitted_name and submitted_email scrub, answers_json/imported_consents_json/unmapped_answers_json are whole-column secrets_null, and strict non-PHI status JSON columns (section_verification_json, concept_verification_json, completeness_json, dssi11_json) keep. cdr_intake_snapshot_link is phi with surrogates remapped and unmatched_reason/timestamps kept. AUDIT_RESOURCE_DOMAINS and audit_resource_id add cdr_intake_form_assignment. This row does not authorize a prod-clone pack until Mark signs it.'
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 23
+    map_sha256: '17216a3385f68595eaecd6a0cb7ab308ff26eff8e0ddcc4d106cffdb7cd817f0'
+    date: 2026-12-10
+    determiner: draft
+    role: unsigned
+    rationale: 'Draft row for external credential type and contract link columns (QVR-201) on top of version 22. external_credential.credential_type is a closed catalog code kept as operational_metadata (same as host_type). external_credential.linked_vendor_contract_id is a nullable surrogate FK to vendor_contract remapped via structural_remap (surrogate_int, remap_domain vendor_contract). No other table or entry changed from version 22. This row does not authorize a prod-clone pack until Mark signs it.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'

@@ -58,7 +58,8 @@ function isSensitiveKey(key: string): boolean {
     lower === 'npi_number' ||
     lower === 'npinumber' ||
     lower === 'license_number' ||
-    lower === 'licensenumber'
+    lower === 'licensenumber' ||
+    lower === 'preview'
   ) {
     return true
   }

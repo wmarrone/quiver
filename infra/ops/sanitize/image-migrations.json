@@ -1,5 +1,5 @@
 {
-  "head": "1745645100151",
+  "head": "1745645100152",
   "names": [
     "AddCdrIntakeImportTables1745645100151",
     "AddOrgScopedSecretCiphertext1745645100073",
@@ -67,6 +67,7 @@
     "DropOrgScopedSecretArns1745645100074",
     "EquipmentAndEquipmentLocation1745645100046",
     "ExternalCredential1745645100064",
+    "ExternalCredentialTypeAndContractLink1745645100152",
     "FeatureAccessTables1745644800004",
     "FinancialDashboardFeatures1745645100017",
     "FinancialPersonAssignmentBackfill1745645100149",

@@ -3,12 +3,16 @@ import { useApiClient } from '@/providers/ApiClientProvider'
 import type { VendorContractListQuery } from '@quiver/api-client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-export function useVendorContractsList(query: VendorContractListQuery = {}) {
+export function useVendorContractsList(
+  query: VendorContractListQuery = {},
+  options?: { enabled?: boolean },
+) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
   return useQuery({
     queryKey: ['vendor-contracts', { ...query, xOrgContext: xOrgContext ?? null }],
     queryFn: () => client.vendorContracts.list(query, xOrgContext),
+    enabled: options?.enabled ?? true,
   })
 }
 
@@ -39,6 +43,7 @@ export function useUpdateVendorContractMutation() {
     }) => client.vendorContracts.update(slug, body, xOrgContext),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['vendor-contracts'] })
+      void qc.invalidateQueries({ queryKey: ['external-credentials'] })
     },
   })
 }
@@ -51,6 +56,7 @@ export function useDeactivateVendorContractMutation() {
     mutationFn: (slug: string) => client.vendorContracts.remove(slug, xOrgContext),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['vendor-contracts'] })
+      void qc.invalidateQueries({ queryKey: ['external-credentials'] })
     },
   })
 }

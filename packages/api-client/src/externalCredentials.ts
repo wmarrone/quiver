@@ -1,5 +1,6 @@
 import type {
   CreateExternalCredentialRequest,
+  CredentialTypeKey,
   ExternalCredentialResponse,
   ExternalCredentialRotationResponse,
   PatchExternalCredentialRequest,
@@ -12,6 +13,10 @@ export type ExternalCredentialListQuery = {
   /** When both hostType and hostSlug are set, list is host-scoped. Omit both for org registry. */
   hostType?: string
   hostSlug?: string
+  /** Filter credentials linked to a specific vendor contract (mutually exclusive with hostType/hostSlug). */
+  linkedContractSlug?: string
+  /** Optional filter on org-wide registry by credential type key. */
+  credentialType?: CredentialTypeKey
   includeDeactivated?: boolean
 }
 
@@ -20,7 +25,10 @@ function ctx(xOrgContext?: string) {
 }
 
 export type ExternalCredentialsApi = {
-  list(query: ExternalCredentialListQuery, xOrgContext?: string): Promise<ExternalCredentialResponse[]>
+  list(
+    query: ExternalCredentialListQuery,
+    xOrgContext?: string,
+  ): Promise<ExternalCredentialResponse[]>
   create(
     body: CreateExternalCredentialRequest,
     xOrgContext?: string,
@@ -35,10 +43,7 @@ export type ExternalCredentialsApi = {
     body: RotateExternalCredentialSecretRequest,
     xOrgContext?: string,
   ): Promise<ExternalCredentialResponse>
-  listRotations(
-    slug: string,
-    xOrgContext?: string,
-  ): Promise<ExternalCredentialRotationResponse[]>
+  listRotations(slug: string, xOrgContext?: string): Promise<ExternalCredentialRotationResponse[]>
   reveal(slug: string, xOrgContext?: string): Promise<RevealExternalCredentialResponse>
   remove(slug: string, xOrgContext?: string): Promise<void>
 }
@@ -51,6 +56,10 @@ export function createExternalCredentialsApi(client: ApiRequester): ExternalCred
         query: {
           ...(query.hostType != null ? { hostType: query.hostType } : {}),
           ...(query.hostSlug != null ? { hostSlug: query.hostSlug } : {}),
+          ...(query.linkedContractSlug != null
+            ? { linkedContractSlug: query.linkedContractSlug }
+            : {}),
+          ...(query.credentialType != null ? { credentialType: query.credentialType } : {}),
           ...(query.includeDeactivated != null
             ? { includeDeactivated: query.includeDeactivated }
             : {}),

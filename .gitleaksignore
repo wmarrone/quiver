@@ -15,3 +15,6 @@
 be73208026f0068992cc042f2b831600583a0c1f:apps/web/src/features/presenter/staffScreenRegistry.ts:generic-api-key:22
 be73208026f0068992cc042f2b831600583a0c1f:apps/web/src/features/presenter/__tests__/StaffPresenterProvider.test.tsx:generic-api-key:84
 be73208026f0068992cc042f2b831600583a0c1f:apps/web/src/features/presenter/__tests__/StaffPresenterProvider.test.tsx:generic-api-key:86
+
+# QVR-201: synthetic test password in immutable commit e4ea3acf, replaced in abbee5bc; pinned by exact fingerprint; Blackhat ruled OK
+e4ea3acfaf0a53967938ded696f0073446ab7216:apps/api/src/__tests__/externalCredentials/externalCredentialContractLink.api.integration.test.ts:generic-api-key:509

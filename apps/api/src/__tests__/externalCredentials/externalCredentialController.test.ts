@@ -22,6 +22,23 @@ const crossOrgWrite = vi.hoisted(() =>
 const effectiveWrite = vi.hoisted(() =>
   vi.fn(async (_ds: unknown, _principal: unknown, _res: WriteResponse) => true),
 )
+const checkCrossOrgWrite = vi.hoisted(() =>
+  vi.fn(
+    async (
+      _ds: unknown,
+      _principal: unknown,
+      _orgId: unknown,
+    ): Promise<{ status: number; type: string; title: string } | null> => null,
+  ),
+)
+const checkEffectiveWrite = vi.hoisted(() =>
+  vi.fn(
+    async (
+      _ds: unknown,
+      _principal: unknown,
+    ): Promise<{ status: number; type: string; title: string } | null> => null,
+  ),
+)
 
 vi.mock('../../services/operational/readableOpsScope', () => ({
   resolveReadableOpsScopeOrgIds: vi.fn(async () => [1, 5, 7]),
@@ -36,6 +53,10 @@ vi.mock('../../services/operational/opsScopeWriteTarget', () => ({
   ) => crossOrgWrite(dataSource, principal, orgId, res),
   assertEffectiveOrgWriteAccess: (dataSource: unknown, principal: unknown, res: WriteResponse) =>
     effectiveWrite(dataSource, principal, res),
+  checkCrossOrgWriteAccess: (dataSource: unknown, principal: unknown, orgId: unknown) =>
+    checkCrossOrgWrite(dataSource, principal, orgId),
+  checkEffectiveOrgWriteAccess: (dataSource: unknown, principal: unknown) =>
+    checkEffectiveWrite(dataSource, principal),
 }))
 
 vi.mock('../../services/masterData/resolveMasterDataScope', () => ({
@@ -43,6 +64,8 @@ vi.mock('../../services/masterData/resolveMasterDataScope', () => ({
 }))
 
 import { resolveMasterDataScopeOrgIds } from '../../services/masterData/resolveMasterDataScope'
+import { resolveReadableOpsScopeOrgIds } from '../../services/operational/readableOpsScope'
+import { createCredentialRowAccessEvaluator } from '../../services/externalCredentials/externalCredentialAccess'
 
 function locationCredential() {
   return activeCredential({
@@ -230,6 +253,11 @@ describe('externalCredentialController', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     effectiveWrite.mockImplementation(async () => true)
+    crossOrgWrite.mockImplementation(async () => true)
+    checkEffectiveWrite.mockResolvedValue(null)
+    checkCrossOrgWrite.mockResolvedValue(null)
+    vi.mocked(resolveReadableOpsScopeOrgIds).mockResolvedValue([1, 5, 7])
+    vi.mocked(resolveMasterDataScopeOrgIds).mockResolvedValue([5])
     encryptedFields = {
       encrypt: vi.fn(async () => 'v1:new-ciphertext'),
       decrypt: vi.fn(async () => 'revealed-secret'),
@@ -299,6 +327,7 @@ describe('externalCredentialController', () => {
       body: {
         hostType: 'vendor',
         hostSlug: 'vendorslug123456789012',
+        credentialType: 'vendor_portal',
         label: 'Warranty portal',
         username: 'acme',
         password: 'password12',
@@ -341,6 +370,7 @@ describe('externalCredentialController', () => {
       body: {
         hostType: 'location',
         hostSlug: 'locationslug1234567890',
+        credentialType: 'utility_account',
         label: 'Clinic portal',
         password: 'password12',
       },
@@ -367,6 +397,7 @@ describe('externalCredentialController', () => {
       body: {
         hostType: 'vendor',
         hostSlug: 'vendorslug123456789012',
+        credentialType: 'vendor_portal',
         label: 'Warranty portal',
         password: 'password12',
       },
@@ -498,6 +529,7 @@ describe('externalCredentialController', () => {
       body: {
         hostType: 'vendor',
         hostSlug: 'vendorslug123456789012',
+        credentialType: 'vendor_portal',
         label: 'Warranty portal',
         password: 'password12',
       },
@@ -642,6 +674,7 @@ describe('externalCredentialController', () => {
       body: {
         hostType: 'location',
         hostSlug: 'locationslug1234567890',
+        credentialType: 'utility_account',
         label: 'Clinic portal',
         password: 'password12',
       },
@@ -765,6 +798,7 @@ describe('externalCredentialController', () => {
         body: {
           hostType: 'location',
           hostSlug: 'locationslug1234567890',
+          credentialType: 'utility_account',
           label: 'Clinic portal',
           password: 'password12',
         },
@@ -876,6 +910,7 @@ describe('externalCredentialController', () => {
               body: {
                 hostType: 'vendor',
                 hostSlug: 'vendorslug123456789012',
+                credentialType: 'vendor_portal',
                 label: 'Warranty portal',
                 password: 'password12',
               },
@@ -1045,5 +1080,313 @@ describe('externalCredentialController', () => {
 
     expect(res.statusCode).toBe(400)
     expect(credRepo.find).not.toHaveBeenCalled()
+  })
+
+  it('create, update, and rotateSecret flags match the row access evaluator (single source of truth)', async () => {
+    const principal = operatorPrincipal()
+    const c = controller()
+    const evaluator = createCredentialRowAccessEvaluator(dataSource as never, principal)
+    const expected = await evaluator.evaluateRow('vendor', 5, false)
+
+    const createRes = mockRes()
+    await c.create(
+      {
+        principal,
+        body: {
+          hostType: 'vendor',
+          hostSlug: 'vendorslug123456789012',
+          credentialType: 'vendor_portal',
+          label: 'Warranty portal',
+          username: 'acme',
+          password: 'password12',
+        },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      createRes,
+      vi.fn(),
+    )
+    expect(createRes.statusCode).toBe(201)
+    expect(createRes.body).toMatchObject({
+      canReveal: expected.canReveal,
+      canWrite: expected.canWrite,
+    })
+
+    credRepo.findOne = vi.fn().mockResolvedValue(activeCredential())
+    const updateRes = mockRes()
+    await c.update(
+      {
+        principal,
+        params: { slug: 'credslug123456789012345' },
+        body: { label: 'Renamed portal' },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      updateRes,
+      vi.fn(),
+    )
+    expect(updateRes.statusCode).toBe(200)
+    expect(updateRes.body).toMatchObject({
+      canReveal: expected.canReveal,
+      canWrite: expected.canWrite,
+    })
+
+    const rotateRes = mockRes()
+    await c.rotateSecret(
+      {
+        principal,
+        params: { slug: 'credslug123456789012345' },
+        body: { password: 'rotatedpass1' },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      rotateRes,
+      vi.fn(),
+    )
+    expect(rotateRes.statusCode).toBe(200)
+    expect(rotateRes.body).toMatchObject({
+      canReveal: expected.canReveal,
+      canWrite: expected.canWrite,
+    })
+  })
+
+  it('reveal refuses upward vendor credential with 403 before host lookup and decrypt, writing denied audit', async () => {
+    // Caller is org 7 (member practice); readable ops scope is [7], master-data includes parent org 5.
+    vi.mocked(resolveReadableOpsScopeOrgIds).mockResolvedValue([7])
+    vi.mocked(resolveMasterDataScopeOrgIds).mockResolvedValue([5, 7])
+    credRepo.findOne = vi.fn().mockResolvedValue(activeCredential({ orgId: 5 }))
+
+    const c = controller()
+    const res = mockRes()
+    const audit = { log: vi.fn().mockResolvedValue(undefined) }
+    const principal = practiceReaderPrincipal()
+
+    await c.reveal(
+      {
+        principal,
+        params: { slug: 'credslug123456789012345' },
+        audit,
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+
+    expect(res.statusCode).toBe(403)
+    expect(res.body).toMatchObject({
+      type: '/problems/forbidden',
+      status: 403,
+      detail:
+        'Only the owning organization or an organization above it can reveal this credential.',
+    })
+    expect(vendorRepo.findOne).not.toHaveBeenCalled()
+    expect(encryptedFields.decrypt).not.toHaveBeenCalled()
+    expect(audit.log).toHaveBeenCalledTimes(1)
+    expect(audit.log).toHaveBeenCalledWith(
+      {
+        action: 'EXTERNAL_CREDENTIAL_REVEAL_DENIED',
+        resourceType: 'external_credential',
+        resourceId: 7,
+        details: {
+          slug: 'credslug123456789012345',
+          hostType: 'vendor',
+          hostId: 40,
+          owningOrgId: 5,
+          reason: 'owning_org',
+        },
+      },
+      principal,
+    )
+  })
+
+  it('reveal allows downward vendor credential with direction down and omits label from audit details', async () => {
+    // Caller is org 7; readable ops scope includes descendant org 5.
+    vi.mocked(resolveReadableOpsScopeOrgIds).mockResolvedValue([7, 5])
+    vi.mocked(resolveMasterDataScopeOrgIds).mockResolvedValue([7])
+    credRepo.findOne = vi.fn().mockResolvedValue(activeCredential({ orgId: 5 }))
+
+    const c = controller()
+    const res = mockRes()
+    const audit = { log: vi.fn().mockResolvedValue(undefined) }
+    const principal = practiceReaderPrincipal()
+
+    await c.reveal(
+      {
+        principal,
+        params: { slug: 'credslug123456789012345' },
+        audit,
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+
+    expect(res.statusCode).toBe(200)
+    expect(res.headers['Cache-Control']).toBe('no-store')
+    expect(res.body).toEqual({ username: 'acme', password: 'revealed-secret' })
+    expect(audit.log).toHaveBeenCalledWith(
+      {
+        action: 'EXTERNAL_CREDENTIAL_REVEALED',
+        resourceType: 'external_credential',
+        resourceId: 7,
+        details: {
+          slug: 'credslug123456789012345',
+          hostType: 'vendor',
+          hostId: 40,
+          hostSlug: 'vendorslug123456789012',
+          owningOrgId: 5,
+          direction: 'down',
+        },
+      },
+      principal,
+    )
+    expect(audit.log.mock.calls[0]?.[0]?.details).not.toHaveProperty('label')
+  })
+
+  it('reveal fails closed with 500 when audit hook is missing or throws on allowed or denied reveal', async () => {
+    credRepo.findOne = vi.fn().mockResolvedValue(activeCredential({ orgId: 5 }))
+    const c = controller()
+
+    // Missing audit hook on allowed reveal: never decrypts.
+    const missingAllowedRes = mockRes()
+    await c.reveal(
+      {
+        principal: operatorPrincipal(),
+        params: { slug: 'credslug123456789012345' },
+      } as unknown as Request,
+      missingAllowedRes,
+      vi.fn(),
+    )
+    expect(missingAllowedRes.statusCode).toBe(500)
+    expect(encryptedFields.decrypt).not.toHaveBeenCalled()
+    expect(JSON.stringify(missingAllowedRes.body)).not.toContain('revealed-secret')
+
+    // Throwing audit on allowed reveal: returns 500 without password.
+    const throwingAllowedRes = mockRes()
+    await c.reveal(
+      {
+        principal: operatorPrincipal(),
+        params: { slug: 'credslug123456789012345' },
+        audit: { log: vi.fn().mockRejectedValue(new Error('audit down')) },
+      } as unknown as Request,
+      throwingAllowedRes,
+      vi.fn(),
+    )
+    expect(throwingAllowedRes.statusCode).toBe(500)
+    expect(JSON.stringify(throwingAllowedRes.body)).not.toContain('revealed-secret')
+
+    // Throwing audit on upward denied reveal: returns 500 without decrypting.
+    encryptedFields.decrypt.mockClear()
+    vi.mocked(resolveReadableOpsScopeOrgIds).mockResolvedValue([7])
+    vi.mocked(resolveMasterDataScopeOrgIds).mockResolvedValue([5, 7])
+    const throwingDeniedRes = mockRes()
+    await c.reveal(
+      {
+        principal: practiceReaderPrincipal(),
+        params: { slug: 'credslug123456789012345' },
+        audit: { log: vi.fn().mockRejectedValue(new Error('audit down')) },
+      } as unknown as Request,
+      throwingDeniedRes,
+      vi.fn(),
+    )
+    expect(throwingDeniedRes.statusCode).toBe(500)
+    expect(encryptedFields.decrypt).not.toHaveBeenCalled()
+  })
+
+  it('masks upward vendor previews and sets canReveal/canWrite in host list, org-wide list, and rotations', async () => {
+    vi.mocked(resolveReadableOpsScopeOrgIds).mockResolvedValue([7])
+    vi.mocked(resolveMasterDataScopeOrgIds).mockResolvedValue([5, 7])
+    const parentRow = activeCredential({ orgId: 5, passwordPreview: 'ab…12' })
+    credRepo.find = vi.fn().mockResolvedValue([parentRow])
+    credRepo.findOne = vi.fn().mockResolvedValue(parentRow)
+    rotationRepo.find = vi.fn().mockResolvedValue([
+      {
+        id: 2,
+        rotatedAt: new Date('2026-02-01T00:00:00.000Z'),
+        rotatedByUserId: 10,
+        passwordPreview: 'xy…99',
+        note: 'Rotated',
+      },
+    ])
+
+    const c = controller()
+    const principal = practiceReaderPrincipal()
+
+    // Host-scoped list: upward vendor row masked.
+    const hostListRes = mockRes()
+    await c.list(
+      {
+        principal,
+        query: { hostType: 'vendor', hostSlug: 'vendorslug123456789012' },
+      } as unknown as Request,
+      hostListRes,
+      vi.fn(),
+    )
+    expect(hostListRes.statusCode).toBe(200)
+    expect(hostListRes.body).toMatchObject([
+      { passwordPreview: '••••', canReveal: false, canWrite: false },
+    ])
+
+    // Org-wide list: upward vendor row masked.
+    const orgListRes = mockRes()
+    await c.list({ principal, query: {} } as unknown as Request, orgListRes, vi.fn())
+    expect(orgListRes.statusCode).toBe(200)
+    expect(orgListRes.body).toMatchObject([
+      { passwordPreview: '••••', canReveal: false, canWrite: false },
+    ])
+
+    // Rotations: bare array, upward preview masked, canReveal false, no canWrite field.
+    const rotRes = mockRes()
+    await c.listRotations(
+      { principal, params: { slug: 'credslug123456789012345' } } as unknown as Request,
+      rotRes,
+      vi.fn(),
+    )
+    expect(rotRes.statusCode).toBe(200)
+    const rotBody = rotRes.body as Array<Record<string, unknown>>
+    expect(rotBody).toHaveLength(1)
+    expect(rotBody[0]).toMatchObject({ passwordPreview: '••••', canReveal: false })
+    expect(rotBody[0]).not.toHaveProperty('canWrite')
+
+    // Downward vendor row: preview unmasked, canReveal true, canWrite false.
+    vi.mocked(resolveReadableOpsScopeOrgIds).mockResolvedValue([7, 5])
+    const downRes = mockRes()
+    await c.list({ principal, query: {} } as unknown as Request, downRes, vi.fn())
+    expect(downRes.statusCode).toBe(200)
+    expect(downRes.body).toMatchObject([
+      { passwordPreview: 'ab…12', canReveal: true, canWrite: false },
+    ])
+  })
+
+  it('excludes non-vendor credentials reachable only via master-data scope from list, rotations, and reveal', async () => {
+    vi.mocked(resolveReadableOpsScopeOrgIds).mockResolvedValue([7])
+    vi.mocked(resolveMasterDataScopeOrgIds).mockResolvedValue([5, 7])
+    const parentLocRow = locationCredential()
+    credRepo.find = vi.fn().mockResolvedValue([parentLocRow])
+    credRepo.findOne = vi.fn().mockResolvedValue(parentLocRow)
+
+    const c = controller()
+    const principal = practiceReaderPrincipal()
+
+    const orgListRes = mockRes()
+    await c.list({ principal, query: {} } as unknown as Request, orgListRes, vi.fn())
+    expect(orgListRes.statusCode).toBe(200)
+    expect(orgListRes.body).toEqual([])
+
+    const rotRes = mockRes()
+    await c.listRotations(
+      { principal, params: { slug: 'credslug123456789012345' } } as unknown as Request,
+      rotRes,
+      vi.fn(),
+    )
+    expect(rotRes.statusCode).toBe(404)
+
+    const revRes = mockRes()
+    await c.reveal(
+      {
+        principal,
+        params: { slug: 'credslug123456789012345' },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      revRes,
+      vi.fn(),
+    )
+    expect(revRes.statusCode).toBe(404)
+    expect(encryptedFields.decrypt).not.toHaveBeenCalled()
   })
 })

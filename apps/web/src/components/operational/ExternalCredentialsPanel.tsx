@@ -3,8 +3,12 @@ import {
   ExternalCredentialRowActions,
   formatWhen,
 } from '@/components/operational/ExternalCredentialRowActions'
-import { useExternalCredentialsForHost } from '@/hooks/useExternalCredentials'
-import type { ExternalCredentialHostTypeKey } from '@quiver/types'
+import { credentialTypeName } from '@/components/operational/catalogTypeName'
+import {
+  useExternalCredentialsForHost,
+  useLinkedExternalCredentials,
+} from '@/hooks/useExternalCredentials'
+import type { ExternalCredentialHostTypeKey, ExternalCredentialResponse } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Label } from '@quiver/core-ui/components/ui/label'
@@ -37,6 +41,11 @@ type ExternalCredentialsPanelProps = {
   onOpenChange?: (open: boolean) => void
 }
 
+type PanelRow = {
+  credential: ExternalCredentialResponse
+  relation: 'hosted' | 'linked'
+}
+
 function CredentialsListBody({
   hostType,
   hostSlug,
@@ -44,20 +53,36 @@ function CredentialsListBody({
   hostType: ExternalCredentialHostTypeKey
   hostSlug: string
 }) {
+  const isContractHost = hostType === 'vendor_contract'
   const [showDeactivated, setShowDeactivated] = useState(false)
   const listQuery = useExternalCredentialsForHost(hostType, hostSlug, {
     includeDeactivated: showDeactivated,
   })
+  const linkedQuery = useLinkedExternalCredentials(hostSlug, {
+    includeDeactivated: showDeactivated,
+    enabled: isContractHost,
+  })
 
   const [createOpen, setCreateOpen] = useState(false)
 
-  const rows = useMemo(() => listQuery.data ?? [], [listQuery.data])
+  const rows = useMemo((): PanelRow[] => {
+    const hosted: PanelRow[] = (listQuery.data ?? []).map((credential) => ({
+      credential,
+      relation: 'hosted',
+    }))
+    if (!isContractHost) return hosted
+    const seen = new Set(hosted.map((r) => r.credential.slug))
+    const linked: PanelRow[] = (linkedQuery.data ?? [])
+      .filter((c) => !seen.has(c.slug))
+      .map((credential) => ({ credential, relation: 'linked' }))
+    return [...hosted, ...linked]
+  }, [listQuery.data, linkedQuery.data, isContractHost])
 
-  if (listQuery.isLoading) {
+  if (listQuery.isLoading || (isContractHost && linkedQuery.isLoading)) {
     return <Skeleton className="h-32 w-full" />
   }
 
-  if (listQuery.isError) {
+  if (listQuery.isError || (isContractHost && linkedQuery.isError)) {
     return (
       <p className="text-destructive text-sm" role="alert">
         Failed to load external credentials.
@@ -91,21 +116,38 @@ function CredentialsListBody({
           <TableHeader>
             <TableRow>
               <TableHead>Label</TableHead>
+              <TableHead>Type</TableHead>
               <TableHead>Username</TableHead>
               <TableHead>Preview</TableHead>
               <TableHead className="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map((c) => {
+            {rows.map(({ credential: c, relation }) => {
               const deactivated = c.deactivatedAt != null
+              const typeDisplay = credentialTypeName(c.credentialType, c.credentialTypeUnknown)
               return (
                 <TableRow key={c.slug}>
                   <TableCell>
-                    <div className="flex items-center gap-2 font-medium">
+                    <div className="flex flex-wrap items-center gap-1.5 font-medium">
                       {c.label}
                       {deactivated ? <Badge variant="secondary">Deactivated</Badge> : null}
+                      {isContractHost ? (
+                        <Badge variant={relation === 'hosted' ? 'outline' : 'secondary'}>
+                          {relation === 'hosted' ? 'Hosted on contract' : 'Linked to contract'}
+                        </Badge>
+                      ) : null}
                     </div>
+                    {isContractHost && relation === 'linked' ? (
+                      <div className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
+                        <span>{c.hostLabel}</span>
+                        {c.linkedContract?.visible === true && c.linkedContract.needsRelink ? (
+                          <Badge variant="destructive">
+                            No longer covers this location, needs relink
+                          </Badge>
+                        ) : null}
+                      </div>
+                    ) : null}
                     {c.portalUrl != null ? (
                       <a
                         href={c.portalUrl}
@@ -117,6 +159,7 @@ function CredentialsListBody({
                       </a>
                     ) : null}
                   </TableCell>
+                  <TableCell className="text-sm">{typeDisplay}</TableCell>
                   <TableCell className="text-sm">{c.username ?? '—'}</TableCell>
                   <TableCell>
                     <Badge variant="secondary" className="font-mono">
@@ -158,13 +201,18 @@ export function ExternalCredentialsPanel({
   open = false,
   onOpenChange,
 }: ExternalCredentialsPanelProps) {
+  const descriptionText =
+    hostType === 'vendor_contract'
+      ? `Credentials hosted on or linked to ${hostLabel}.`
+      : `Portal logins for ${hostLabel}.`
+
   if (inline) {
     return (
       <div className="space-y-3">
         <div>
           <h2 className="text-lg font-semibold tracking-tight">External credentials</h2>
           <p className="text-muted-foreground text-sm">
-            Portal logins for {hostLabel}. Passwords are stored encrypted in the database.
+            {descriptionText} Passwords are stored encrypted in the database.
           </p>
         </div>
         <CredentialsListBody hostType={hostType} hostSlug={hostSlug} />
@@ -175,9 +223,9 @@ export function ExternalCredentialsPanel({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="flex h-full w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
-        <SheetHeader className="border-border shrink-0 space-y-1 border-b px-6 pb-4 pt-6 pr-14">
+        <SheetHeader className="border-border shrink-0 space-y-1 border-b px-6 pb-4 pr-14 pt-6">
           <SheetTitle>External credentials</SheetTitle>
-          <SheetDescription>Portal logins for {hostLabel}.</SheetDescription>
+          <SheetDescription>{descriptionText}</SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
           {open ? <CredentialsListBody hostType={hostType} hostSlug={hostSlug} /> : null}

@@ -11,10 +11,12 @@ import {
 } from 'typeorm'
 import { generateSlug } from '@quiver/types'
 import { Org } from './Org'
+import { VendorContract } from './VendorContract'
 
 @Entity('external_credential')
 @Index('IX_external_credential_org_deactivated', ['orgId', 'deactivatedAt'])
 @Index('IX_external_credential_host', ['orgId', 'hostType', 'hostId', 'deactivatedAt'])
+@Index('IX_external_credential_linked_contract', ['linkedVendorContractId', 'deactivatedAt'])
 export class ExternalCredential {
   @PrimaryGeneratedColumn()
   id!: number
@@ -32,6 +34,14 @@ export class ExternalCredential {
   /** Internal id of the host row. */
   @Column({ type: 'int', name: 'host_id' })
   hostId!: number
+
+  /** Code from `CREDENTIAL_TYPES` in `@quiver/types`; null for pre-QVR-201 legacy rows. */
+  @Column({ type: 'tinyint', unsigned: true, nullable: true, name: 'credential_type' })
+  credentialType!: number | null
+
+  /** Optional FK to `vendor_contract.id` for practice/location-hosted credentials (QVR-201). */
+  @Column({ type: 'int', nullable: true, name: 'linked_vendor_contract_id' })
+  linkedVendorContractId!: number | null
 
   @Column({ type: 'varchar', length: 255 })
   label!: string
@@ -72,6 +82,10 @@ export class ExternalCredential {
   @ManyToOne(() => Org, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'org_id' })
   org!: Org
+
+  @ManyToOne(() => VendorContract, { onDelete: 'RESTRICT', nullable: true })
+  @JoinColumn({ name: 'linked_vendor_contract_id' })
+  linkedVendorContract?: VendorContract | null
 
   @BeforeInsert()
   setSlugIfEmpty(): void {
