@@ -3,7 +3,10 @@ import { ARROW_PATIENT_INTAKE_SLUG, questionnaireSchema, type SunoFormDetails } 
 import type { ParsedSunoIntakeSubmission } from '../../../../cdr/adapters/suno/sunoIntakeParser'
 import { createIntakeDriftAccumulator, detectIntakeDrift } from '../intakeDriftDetector'
 import { pairLinkedSnapshotRows } from '../cdrIntakeReadService'
-import { evaluateIntakeDemographicDiscrepancies } from '../intakeDiscrepancyEvaluator'
+import {
+  evaluateIntakeDemographicDiscrepancies,
+  evaluateIntakeDemographicDiscrepanciesWithRecordValues,
+} from '../intakeDiscrepancyEvaluator'
 import { proposeIntakeMapping } from '../intakeMappingProposer'
 import { projectIntakeSubmission, type IntakeProjectionMapping } from '../intakeSnapshotProjector'
 import {
@@ -548,5 +551,43 @@ describe('QVR-221 pure intake services', () => {
     expect(() =>
       pairLinkedSnapshotRows([snapA], [{ s_id: '201', mv_version_number: null }]),
     ).toThrow(/Missing mapping version/)
+  })
+
+  it('QVR-222 AC 2 & Bob item 7: returns matching recordValues from the same evaluator and treats punctuation-only phone as null', () => {
+    const patient = {
+      givenName: 'Pat',
+      familyName: 'Example',
+      preferredName: null,
+      displayFullName: 'Pat Example',
+      dateOfBirth: '1970-04-12',
+      email: 'pat@example.test',
+      phone: '---',
+      addressLine1: '100 Main St',
+      addressLine2: null,
+      city: 'Austin',
+      state: 'TX',
+      postalCode: '78701',
+    }
+    const { discrepancies, recordValues } = evaluateIntakeDemographicDiscrepanciesWithRecordValues(
+      {
+        full_name: 'Pat Example',
+        preferred_name: 'Patty',
+        dob: '1970-04-12',
+        'phone.number': '(   ) - ',
+        email: 'newpat@example.test',
+        address: '100 Main St, Austin, TX 78701',
+      },
+      patient,
+    )
+    expect(discrepancies).toEqual([
+      { conceptKey: 'preferred_name', flag: 'missing_in_cdr' },
+      { conceptKey: 'email', flag: 'differs_from_cdr' },
+    ])
+    // Punctuation-only phone normalizes to null on both sides -> no row, no record value.
+    // Non-discrepant fields (full_name, dob, address) are omitted (minimum necessary PHI).
+    expect(recordValues).toEqual({
+      preferred_name: null,
+      email: 'pat@example.test',
+    })
   })
 })
