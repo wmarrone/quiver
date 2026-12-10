@@ -1,6 +1,5 @@
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import type { DataSource } from 'typeorm'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -130,7 +129,7 @@ describe('vendor contract reads', () => {
   })
 
   it('keeps a UTC-midnight DATE on that day in America/Chicago', () => {
-    const reads = fileURLToPath(new URL('../vendorContracts.ts', import.meta.url))
+    const reads = path.join(__dirname, '../vendorContracts.ts')
     const result = spawnSync(
       process.execPath,
       [
@@ -178,7 +177,7 @@ describe('vendor contract reads', () => {
         `,
       ],
       {
-        cwd: path.resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..'),
+        cwd: path.resolve(__dirname, '../../..'),
         env: { ...process.env, TZ: 'America/Chicago' },
         encoding: 'utf8',
       },
