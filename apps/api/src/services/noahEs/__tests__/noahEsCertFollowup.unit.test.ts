@@ -40,7 +40,13 @@ import {
 import type { DataSource } from 'typeorm'
 import { noahEsEventPatientLookupSql } from '../noahEsEventPatientLookup'
 import { handleNoahEsPatientMerged } from '../noahEsPatientMerged'
-import { parseNoahReferenceIds, parseNoahTransmission } from '../noahEsReferenceIds'
+import {
+  parseMergeSurvivorGuid,
+  parseNoahReferenceIds,
+  parseNoahTransmission,
+} from '../noahEsReferenceIds'
+import { normalizeEvent } from '../NoahEsWebhookService'
+import patientMergedFixture from './fixtures/patient-merged.json'
 import type { NoahEsEvent } from '../../../entities/NoahEsEvent'
 
 function headers(deprecated: string | null, sunset: string | null, status = 200) {
@@ -177,6 +183,42 @@ describe('Noah reference ids and transmission', () => {
     }))
     expect(parseNoahReferenceIds(eight)).toHaveLength(8)
   })
+
+  it('parses the QVR-73 PatientMerged fixture into mergeSurvivorGuid and fails closed when DestinationId is missing', () => {
+    const [parsed] = normalizeEvent(patientMergedFixture[0])
+    expect(parsed).toBeDefined()
+    expect(parsed!.eventType).toBe('PatientMerged')
+    expect(parsed!.resourceId).toBe('00000000-0000-4000-8000-000000000011')
+    expect(parsed!.mergeSurvivorGuid).toBe('00000000-0000-4000-8000-000000000012')
+    expect(parsed!.transmissionAt?.toISOString()).toBe('2026-10-16T00:00:00.000Z')
+    expect(JSON.parse(parsed!.referenceIdsJson!)).toEqual([
+      { rel: 'selfLegacyId', resourceId: '1000' },
+      { rel: 'DestinationId', resourceId: '00000000-0000-4000-8000-000000000012' },
+      { rel: 'DestinationLegacyId', resourceId: '1002' },
+    ])
+
+    // Malformed / missing DestinationId fails closed (null -> merge_parties_missing)
+    const [missingDest] = normalizeEvent({
+      ...patientMergedFixture[0],
+      Event: {
+        ResourceId: '00000000-0000-4000-8000-000000000011',
+        References: [{ Rel: 'selfLegacyId', ResourceId: '1000' }],
+      },
+    })
+    expect(missingDest!.mergeSurvivorGuid).toBeNull()
+
+    // Non-GUID DestinationId fails closed
+    expect(
+      parseMergeSurvivorGuid('PatientMerged', [{ rel: 'DestinationId', resourceId: 'not-a-guid' }]),
+    ).toBeNull()
+
+    // Non-PatientMerged events never populate mergeSurvivorGuid
+    expect(
+      parseMergeSurvivorGuid('PatientUpdated', [
+        { rel: 'DestinationId', resourceId: '00000000-0000-4000-8000-000000000012' },
+      ]),
+    ).toBeNull()
+  })
 })
 
 describe('active patient predicates', () => {
@@ -250,6 +292,30 @@ describe('lifecycle handlers that do not guess', () => {
     })
     expect(outcome).toBe('merge_parties_missing')
     expect(query).not.toHaveBeenCalled()
+
+    const missingSource = await handleNoahEsPatientMerged({ query } as never, {
+      orgId: 1,
+      connectionId: 2,
+      event: {
+        id: 'e2',
+        resourceId: '   ',
+        mergeSurvivorGuid: '00000000-0000-4000-8000-000000000012',
+      } as NoahEsEvent,
+    })
+    expect(missingSource).toBe('merge_parties_missing')
+    expect(query).not.toHaveBeenCalled()
+
+    const selfCycle = await handleNoahEsPatientMerged({ query } as never, {
+      orgId: 1,
+      connectionId: 2,
+      event: {
+        id: 'e3',
+        resourceId: '00000000-0000-4000-8000-000000000011',
+        mergeSurvivorGuid: '00000000-0000-4000-8000-000000000011',
+        transmissionAt: null,
+      } as NoahEsEvent,
+    })
+    expect(selfCycle).toBe('merge_cycle')
   })
 
   it('logs field requirements and returns the ignored outcome', () => {
@@ -415,6 +481,55 @@ describe('lifecycle coercion and deleted-list clocks', () => {
       transmissionAt: new Date('2026-10-04T12:00:00Z'),
     })
     expect(equal.outcome).toBe('stale_merge')
+    expect(error.mock.calls).toHaveLength(0)
+
+    // N34: strictly newer resend naming the SAME survivor does not log disagreement
+    const sameSurvivor = await applyPatientMerged(queuedDataSource([[source], [source], [tomb]]), {
+      ...base,
+      sourceGuid: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab',
+      survivorGuid: 'BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB',
+      transmissionAt: new Date('2026-10-06T00:00:00Z'),
+      target: 'api',
+    })
+    expect(sameSurvivor.outcome).toBe('already_merged')
+    expect(sameSurvivor.changed).toBe(false)
+    expect(error.mock.calls).toHaveLength(0)
+
+    // N34 + BH73B-3: chained-hop survivor resend does not raise a false disagreement
+    const hopIntermediate = {
+      id: 5,
+      ehrSystem: 5,
+      ehrId: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+      noahPatientGuid: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+      noahDeletedAt: null,
+      noahMergedIntoPatientId: 6,
+      sourceCaptureId: '9',
+    }
+    const hopFinal = {
+      id: 6,
+      ehrSystem: 5,
+      ehrId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+      noahPatientGuid: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+      noahDeletedAt: null,
+      noahMergedIntoPatientId: null,
+      sourceCaptureId: '9',
+    }
+    const chainedSameSurvivor = await applyPatientMerged(
+      queuedDataSource([
+        [source, hopIntermediate, hopFinal],
+        [source, hopIntermediate, hopFinal],
+        [tomb],
+      ]),
+      {
+        ...base,
+        sourceGuid: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab',
+        survivorGuid: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+        transmissionAt: new Date('2026-10-07T00:00:00Z'),
+        target: 'api',
+      },
+    )
+    expect(chainedSameSurvivor.outcome).toBe('already_merged')
+    expect(chainedSameSurvivor.changed).toBe(false)
     expect(error.mock.calls).toHaveLength(0)
     error.mockRestore()
   })

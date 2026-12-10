@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto'
 import { expect, it, vi } from 'vitest'
 import { defaultFeatureEnabled, generateSlug, requireNoahEsEhrSystem } from '@quiver/types'
 import { AppDataSource } from '@api-src/db/data-source'
@@ -7,7 +8,9 @@ import { CdrPatientMeasure } from '@api-src/entities/CdrPatientMeasure'
 import { CdrSourceCapture } from '@api-src/entities/CdrSourceCapture'
 import { NoahEsActionLocator } from '@api-src/entities/NoahEsActionLocator'
 import { NoahEsConnection } from '@api-src/entities/NoahEsConnection'
-import type { NoahEsEvent } from '@api-src/entities/NoahEsEvent'
+import { NoahEsEvent } from '@api-src/entities/NoahEsEvent'
+import { NoahEsWebhookService } from '@api-src/services/noahEs/NoahEsWebhookService'
+import patientMergedFixture from '@api-src/services/noahEs/__tests__/fixtures/patient-merged.json'
 import { Org } from '@api-src/entities/Org'
 import {
   activePatientSql,
@@ -1997,5 +2000,147 @@ describeDb('NOAH ES certification follow-up', () => {
     })
     expect(locator.patientId).toBe(b.id)
     expect(locator.removedAt).not.toBeNull()
+  })
+
+  it('QVR-73: receives PatientMerged fixture, persists merge_survivor_guid, applies merge, enforces N34/BH73B-3, and maps follow-on delete outcomes', async () => {
+    const org = await makeOrg()
+    const connection = await makeConnection(org.id)
+    const slug = `qvr73-${generateSlug()}`
+    const secret = 'qvr73-test-webhook-secret'
+    await AppDataSource.query(
+      `UPDATE noah_es_connection SET slug = ?, event_notification_secret_ciphertext = ? WHERE id = ?`,
+      [slug, 'enc-secret', connection.id],
+    )
+
+    const webhook = new NoahEsWebhookService({
+      dataSource: AppDataSource,
+      cipher: { decrypt: async () => secret } as never,
+      store: { consumeRate: async () => true } as never,
+      webhookMaxPerConnectionHour: async () => 1000,
+    })
+
+    const sign = (body: Buffer) => createHmac('sha256', secret).update(body).digest('base64')
+    const fixtureItem = patientMergedFixture[0]!
+    const srcGuid = fixtureItem.Event.ResourceId
+    const dstGuid = fixtureItem.Event.References.find((r) => r.Rel === 'DestinationId')!.ResourceId
+    const src = await makePatient(org.id, { guid: srcGuid, ehrSystem: NOAH, ehrId: srcGuid })
+    const dst = await makePatient(org.id, { guid: dstGuid, ehrSystem: NOAH, ehrId: dstGuid })
+
+    // 1. Real receive path persists merge_survivor_guid + allowlisted DestinationId/DestinationLegacyId
+    const rawBody = Buffer.from(JSON.stringify(patientMergedFixture), 'utf8')
+    const receipt = await webhook.receive({
+      ip: '127.0.0.1',
+      connectionSlug: slug,
+      contentType: 'application/json',
+      rawBody,
+      signatureHeader: sign(rawBody),
+    })
+    expect(receipt).toEqual({ status: 200, accepted: 1 })
+
+    const stored = await AppDataSource.getRepository(NoahEsEvent).findOneByOrFail({
+      connectionId: connection.id,
+      notificationEventId: fixtureItem.NotificationEventId,
+    })
+    expect(stored.resourceId).toBe(srcGuid)
+    expect(stored.mergeSurvivorGuid).toBe(dstGuid)
+    expect(JSON.parse(stored.referenceIdsJson!)).toEqual([
+      { rel: 'selfLegacyId', resourceId: '1000' },
+      { rel: 'DestinationId', resourceId: dstGuid },
+      { rel: 'DestinationLegacyId', resourceId: '1002' },
+    ])
+
+    // 2. Drain applies merge (observed QA follow-on order: PatientMerged alone -> patient_merged)
+    const applied = await handleNoahEsPatientMerged(AppDataSource, {
+      orgId: org.id,
+      connectionId: connection.id,
+      event: stored,
+    })
+    expect(applied).toBe('patient_merged')
+    const aliasedSrc = await AppDataSource.getRepository(CdrPatient).findOneByOrFail({ id: src.id })
+    expect(aliasedSrc.noahMergedIntoPatientId).toBe(dst.id)
+
+    // 3. Follow-on PatientDeleted after merge -> §4 outcome merged_source_deleted
+    const postDelete = await applyPatientDeleted(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-qvr73-post-del'),
+      guid: srcGuid,
+      transmissionAt: new Date('2026-10-17T00:00:00.000Z'),
+    })
+    expect(postDelete.outcome).toBe('merged_source_deleted')
+
+    // 4. N34: strictly newer resend naming SAME survivor does not log disagreement
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const sameResend = await applyPatientMerged(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-qvr73-same'),
+      sourceGuid: srcGuid,
+      survivorGuid: dstGuid.toUpperCase(),
+      transmissionAt: new Date('2026-10-18T00:00:00.000Z'),
+      target: 'api',
+    })
+    expect(sameResend.outcome).toBe('already_merged')
+    expect(errSpy).not.toHaveBeenCalled()
+
+    // 5. BH73B-3: chained-hop survivor resend does not log false disagreement
+    const hopGuid = '00000000-0000-4000-8000-000000000013'
+    const hopPatient = await makePatient(org.id, { guid: hopGuid, ehrSystem: NOAH, ehrId: hopGuid })
+    await AppDataSource.query(
+      `UPDATE cdr_patient SET noah_merged_into_patient_id = ? WHERE id = ?`,
+      [dst.id, hopPatient.id],
+    )
+    const hopResend = await applyPatientMerged(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-qvr73-hop'),
+      sourceGuid: srcGuid,
+      survivorGuid: hopGuid,
+      transmissionAt: new Date('2026-10-19T00:00:00.000Z'),
+      target: 'api',
+    })
+    expect(hopResend.outcome).toBe('already_merged')
+    expect(errSpy).not.toHaveBeenCalled()
+
+    // 6. Different-survivor strictly newer resend logs [noah-es] merge disagreement
+    const otherGuid = '00000000-0000-4000-8000-000000000099'
+    const diffResend = await applyPatientMerged(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-qvr73-diff'),
+      sourceGuid: srcGuid,
+      survivorGuid: otherGuid,
+      transmissionAt: new Date('2026-10-20T00:00:00.000Z'),
+      target: 'api',
+    })
+    expect(diffResend.outcome).toBe('already_merged')
+    expect(errSpy.mock.calls[0]?.[0]).toBe(
+      '[noah-es] merge disagreement target=api eventId=evt-qvr73-diff',
+    )
+    errSpy.mockRestore()
+
+    // 7. Malformed notice (missing DestinationId) stores null and fails closed as merge_parties_missing
+    const malformedPayload = [
+      {
+        ...fixtureItem,
+        NotificationEventId: '00000000-0000-4000-8000-000000000199',
+        Event: {
+          ResourceId: '00000000-0000-4000-8000-000000000088',
+          References: [{ Rel: 'selfLegacyId', ResourceId: '1000' }],
+        },
+      },
+    ]
+    const malBody = Buffer.from(JSON.stringify(malformedPayload), 'utf8')
+    const malReceipt = await webhook.receive({
+      ip: '127.0.0.1',
+      connectionSlug: slug,
+      contentType: 'application/json',
+      rawBody: malBody,
+      signatureHeader: sign(malBody),
+    })
+    expect(malReceipt).toEqual({ status: 200, accepted: 1 })
+    const malEvent = await AppDataSource.getRepository(NoahEsEvent).findOneByOrFail({
+      connectionId: connection.id,
+      notificationEventId: '00000000-0000-4000-8000-000000000199',
+    })
+    expect(malEvent.mergeSurvivorGuid).toBeNull()
+    const malOutcome = await handleNoahEsPatientMerged(AppDataSource, {
+      orgId: org.id,
+      connectionId: connection.id,
+      event: malEvent,
+    })
+    expect(malOutcome).toBe('merge_parties_missing')
   })
 })

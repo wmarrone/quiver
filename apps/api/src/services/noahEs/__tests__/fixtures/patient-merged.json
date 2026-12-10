@@ -1,0 +1,27 @@
+[
+  {
+    "NotificationEventId": "00000000-0000-4000-8000-000000000101",
+    "EventType": "PatientMerged",
+    "TenantId": "00000000-0000-4000-8000-000000000001",
+    "CorrelationId": null,
+    "TransmissionDate": "2026-10-16T00:00:00.0000000Z",
+    "Event": {
+      "EventDate": "2026-10-16T00:00:00.0000000Z",
+      "ResourceId": "00000000-0000-4000-8000-000000000011",
+      "References": [
+        {
+          "Rel": "selfLegacyId",
+          "ResourceId": "1000"
+        },
+        {
+          "Rel": "DestinationId",
+          "ResourceId": "00000000-0000-4000-8000-000000000012"
+        },
+        {
+          "Rel": "DestinationLegacyId",
+          "ResourceId": "1002"
+        }
+      ]
+    }
+  }
+]

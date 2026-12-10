@@ -1,8 +1,28 @@
 const REL_PATTERN = /^[A-Za-z0-9]{1,32}$/
-const ALLOWED_RELS = new Set(['self', 'selfLegacyId'])
+const ALLOWED_RELS = new Set(['self', 'selfLegacyId', 'DestinationId', 'DestinationLegacyId'])
 const TRANSMISSION = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
+const GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export type NoahEsReferenceId = { rel: string; resourceId: string }
+
+/**
+ * Extract the confirmed PatientMerged survivor GUID from allowlisted references.
+ * Confirmed by QVR-73 QA capture: Event.ResourceId is the source patient and
+ * References[Rel="DestinationId"].ResourceId is the surviving destination patient.
+ * Returns null when missing or malformed so handleNoahEsPatientMerged fails closed.
+ */
+export function parseMergeSurvivorGuid(
+  eventType: string,
+  references: readonly NoahEsReferenceId[],
+): string | null {
+  if (eventType !== 'PatientMerged') return null
+  for (const ref of references) {
+    if (ref.rel === 'DestinationId' && GUID_PATTERN.test(ref.resourceId)) {
+      return ref.resourceId
+    }
+  }
+  return null
+}
 
 /** ISO-8601 with Z or a numeric offset. A no-offset string stores null. */
 export function parseNoahTransmission(value: unknown): Date | null {

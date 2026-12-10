@@ -511,7 +511,13 @@ export async function applyPatientMerged(
       return empty('stale_merge')
     }
     if (sourceTomb?.kind === 'merged') {
-      logNoahEsMergeDisagreement(input.target ?? 'api', input.eventId)
+      const existingSurvivor =
+        sourceTomb.mergedIntoGuid != null ? guidOf(sourceTomb.mergedIntoGuid) : null
+      const resolvedSurvivor =
+        survivor?.noahPatientGuid != null ? guidOf(survivor.noahPatientGuid) : survivorGuid
+      if (existingSurvivor !== survivorGuid && existingSurvivor !== resolvedSurvivor) {
+        logNoahEsMergeDisagreement(input.target ?? 'api', input.eventId)
+      }
       return empty('already_merged')
     }
     if (source == null && survivor == null) {
