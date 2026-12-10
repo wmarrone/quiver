@@ -98,7 +98,7 @@ async function seedLaunchFixtures(orgId: number) {
     v.appointmentTypeId = opts.appointmentTypeId ?? null
     v.sourceCaptureId = cap.id
     v.scheduledAt = opts.scheduledAt
-    v.status = opts.status ?? 'confirmed'
+    v.status = opts.status === undefined ? 'confirmed' : opts.status
     v.deactivatedAt = opts.deactivatedAt ?? null
     return AppDataSource.getRepository(CdrVisit).save(v)
   }
@@ -343,6 +343,241 @@ describeDb('cdr launch lookup store & shared liveVisit fragment against MySQL (Q
     expect(inWindow.map((r) => r.slug)).not.toContain(otherPatientInWindow.slug)
     expect(inWindow[0]?.locationTimeZone).toBe('America/Los_Angeles')
     expect(inWindow[0]?.appointmentTypeName).toBe('Hearing Evaluation')
+  })
+
+  it('enforces cross-org ehr_id isolation, end-to-end todaysVisits filtering/ordering, and org with null ehrSystem on real MySQL', async () => {
+    const orgA = await seedOrg(AppDataSource, { name: 'Launch Isolation Org A', type: PRACTICE })
+    const orgB = await seedOrg(AppDataSource, { name: 'Launch Isolation Org B', type: PRACTICE })
+    const orgNoEhr = await seedOrg(AppDataSource, { name: 'Launch No-EHR Org', type: PRACTICE })
+    orgIds.push(orgA.id, orgB.id, orgNoEhr.id)
+    await AppDataSource.getRepository(Org).update({ id: orgA.id }, { ehrSystem: SUNO_EHR_SYSTEM })
+    await AppDataSource.getRepository(Org).update({ id: orgB.id }, { ehrSystem: SUNO_EHR_SYSTEM })
+    await AppDataSource.getRepository(Org).update({ id: orgNoEhr.id }, { ehrSystem: null })
+
+    const ctxA = await seedLaunchFixtures(orgA.id)
+    const ctxB = await seedLaunchFixtures(orgB.id)
+    const ctxNoEhr = await seedLaunchFixtures(orgNoEhr.id)
+
+    const locA = await ctxA.makeLocation('West Clinic A', 'America/Los_Angeles')
+    const locB = await ctxB.makeLocation('West Clinic B', 'America/Los_Angeles')
+    const locNoEhr = await ctxNoEhr.makeLocation('No-EHR Clinic', 'America/Los_Angeles')
+    const liveTypeA = await ctxA.makeType('Hearing Eval A', 'testing')
+    const deadTypeA = await ctxA.makeType(
+      'Retired Eval A',
+      'other',
+      new Date('2026-12-01T00:00:00.000Z'),
+    )
+    const liveTypeB = await ctxB.makeType('Hearing Eval B', 'testing')
+
+    const patientA = await ctxA.makePatient('Clara')
+    const patientB = await ctxB.makePatient('Nora')
+    const noEhrPatient = await ctxNoEhr.makePatient('Mina')
+
+    // 1. Cross-org ehr_id isolation: same ehr_system + same ehr_id in orgB must never leak to orgA
+    const onlyOrgBVisit = await ctxB.makeVisit({
+      patientId: patientB.id,
+      ehrSystem: SUNO_EHR_SYSTEM,
+      ehrId: '9000901',
+      locationId: locB.id,
+      appointmentTypeId: liveTypeB.id,
+      scheduledAt: new Date('2026-12-09T18:00:00.000Z'),
+    })
+    const sharedOrgAVisit = await ctxA.makeVisit({
+      patientId: patientA.id,
+      ehrSystem: SUNO_EHR_SYSTEM,
+      ehrId: '9000902',
+      locationId: locA.id,
+      appointmentTypeId: liveTypeA.id,
+      scheduledAt: new Date('2026-12-09T18:00:00.000Z'),
+    })
+    const sharedOrgBVisit = await ctxB.makeVisit({
+      patientId: patientB.id,
+      ehrSystem: SUNO_EHR_SYSTEM,
+      ehrId: '9000902',
+      locationId: locB.id,
+      appointmentTypeId: liveTypeB.id,
+      scheduledAt: new Date('2026-12-09T19:00:00.000Z'),
+    })
+
+    // 2. End-to-end todaysVisits via service.lookup against real MySQL
+    // fixedNow = 2026-12-10T01:30:00.000Z => 2026-12-09 17:30 PST in America/Los_Angeles
+    const fixedNow = new Date('2026-12-10T01:30:00.000Z')
+    const todayPatient = await ctxA.makePatient('TodayPatient')
+
+    // Insert intentionally out of chronological order to prove earliest-first sorting
+    const lateToday = await ctxA.makeVisit({
+      patientId: todayPatient.id,
+      ehrSystem: SUNO_EHR_SYSTEM,
+      ehrId: '9000911',
+      locationId: locA.id,
+      appointmentTypeId: liveTypeA.id,
+      // UTC Dec 10 02:00 is still Dec 9 18:00 PST; NULL status must be kept
+      scheduledAt: new Date('2026-12-10T02:00:00.000Z'),
+      status: null,
+    })
+    const earlyToday = await ctxA.makeVisit({
+      patientId: todayPatient.id,
+      ehrSystem: SUNO_EHR_SYSTEM,
+      ehrId: '9000912',
+      locationId: locA.id,
+      appointmentTypeId: liveTypeA.id,
+      scheduledAt: new Date('2026-12-09T17:00:00.000Z'),
+      status: 'confirmed',
+    })
+    const midTodayDeadType = await ctxA.makeVisit({
+      patientId: todayPatient.id,
+      ehrSystem: SUNO_EHR_SYSTEM,
+      ehrId: '9000913',
+      locationId: locA.id,
+      appointmentTypeId: deadTypeA.id,
+      scheduledAt: new Date('2026-12-09T20:00:00.000Z'),
+      status: 'arrived',
+    })
+    // Excluded statuses today (including mixed-case + surrounding whitespace)
+    for (const [idx, status] of (
+      ['canceled', ' Canceled ', 'no_show', 'rescheduled', 'draft'] as const
+    ).entries()) {
+      await ctxA.makeVisit({
+        patientId: todayPatient.id,
+        ehrSystem: SUNO_EHR_SYSTEM,
+        ehrId: `900092${idx}`,
+        locationId: locA.id,
+        appointmentTypeId: liveTypeA.id,
+        scheduledAt: new Date(`2026-12-09T18:${String(idx * 10).padStart(2, '0')}:00.000Z`),
+        status,
+      })
+    }
+    // Yesterday in America/Los_Angeles (2026-12-08 23:59:59 PST)
+    await ctxA.makeVisit({
+      patientId: todayPatient.id,
+      ehrSystem: SUNO_EHR_SYSTEM,
+      ehrId: '9000931',
+      locationId: locA.id,
+      appointmentTypeId: liveTypeA.id,
+      scheduledAt: new Date('2026-12-09T07:59:59.000Z'),
+      status: 'confirmed',
+    })
+    // Tomorrow in America/Los_Angeles (2026-12-10 00:00:00 PST)
+    await ctxA.makeVisit({
+      patientId: todayPatient.id,
+      ehrSystem: SUNO_EHR_SYSTEM,
+      ehrId: '9000932',
+      locationId: locA.id,
+      appointmentTypeId: liveTypeA.id,
+      scheduledAt: new Date('2026-12-10T08:00:00.000Z'),
+      status: 'confirmed',
+    })
+    // Deactivated visit scheduled today
+    await ctxA.makeVisit({
+      patientId: todayPatient.id,
+      ehrSystem: SUNO_EHR_SYSTEM,
+      ehrId: '9000933',
+      locationId: locA.id,
+      appointmentTypeId: liveTypeA.id,
+      scheduledAt: new Date('2026-12-09T19:00:00.000Z'),
+      status: 'confirmed',
+      deactivatedAt: new Date('2026-12-09T10:00:00.000Z'),
+    })
+
+    // 3. Org with no EHR system (ehrSystem = null)
+    const noEhrVisit = await ctxNoEhr.makeVisit({
+      patientId: noEhrPatient.id,
+      ehrSystem: SUNO_EHR_SYSTEM,
+      ehrId: '9000950',
+      locationId: locNoEhr.id,
+      scheduledAt: new Date('2026-12-09T18:00:00.000Z'),
+      status: 'confirmed',
+    })
+
+    const store = createTypeormCdrLaunchLookupStore(AppDataSource)
+    const service = createCdrLaunchLookupService(store, () => fixedNow)
+
+    // Cross-org isolation assertions
+    expect(await store.findVisitByEhrId(orgA.id, SUNO_EHR_SYSTEM, '9000901')).toBeNull()
+    expect((await store.findVisitByEhrId(orgB.id, SUNO_EHR_SYSTEM, '9000901'))?.slug).toBe(
+      onlyOrgBVisit.slug,
+    )
+    const orgAMiss = await service.lookup({
+      orgId: orgA.id,
+      patientSlug: patientA.slug,
+      appointmentId: '9000901',
+      workspaceAvailable: true,
+    })
+    expect(orgAMiss.kind === 'ok' && orgAMiss.response.visit).toBeNull()
+
+    const orgAShared = await service.lookup({
+      orgId: orgA.id,
+      patientSlug: patientA.slug,
+      appointmentId: '9000902',
+      workspaceAvailable: true,
+    })
+    expect(orgAShared.kind === 'ok' && orgAShared.response.visit?.slug).toBe(sharedOrgAVisit.slug)
+
+    const orgBShared = await service.lookup({
+      orgId: orgB.id,
+      patientSlug: patientB.slug,
+      appointmentId: '9000902',
+      workspaceAvailable: true,
+    })
+    expect(orgBShared.kind === 'ok' && orgBShared.response.visit?.slug).toBe(sharedOrgBVisit.slug)
+
+    // todaysVisits end-to-end assertions
+    const todayRes = await service.lookup({
+      orgId: orgA.id,
+      patientSlug: todayPatient.slug,
+      appointmentId: null,
+      workspaceAvailable: true,
+    })
+    expect(todayRes.kind).toBe('ok')
+    if (todayRes.kind === 'ok') {
+      expect(todayRes.response.visit).toBeNull()
+      expect(todayRes.response.todaysVisits).toEqual([
+        {
+          slug: earlyToday.slug,
+          scheduledAt: '2026-12-09T17:00:00.000Z',
+          timeZone: 'America/Los_Angeles',
+          appointmentTypeName: 'Hearing Eval A',
+          status: 'confirmed',
+        },
+        {
+          slug: midTodayDeadType.slug,
+          scheduledAt: '2026-12-09T20:00:00.000Z',
+          timeZone: 'America/Los_Angeles',
+          appointmentTypeName: null,
+          status: 'arrived',
+        },
+        {
+          slug: lateToday.slug,
+          scheduledAt: '2026-12-10T02:00:00.000Z',
+          timeZone: 'America/Los_Angeles',
+          appointmentTypeName: 'Hearing Eval A',
+          status: null,
+        },
+      ])
+    }
+
+    // Org with no EHR system assertions
+    expect(await store.findOrgEhrSystem(orgNoEhr.id)).toBeNull()
+    expect(await store.findOrgEhrSystem(999_999_999)).toBeNull()
+    const noEhrRes = await service.lookup({
+      orgId: orgNoEhr.id,
+      patientSlug: noEhrPatient.slug,
+      appointmentId: '9000950',
+      workspaceAvailable: true,
+    })
+    expect(noEhrRes.kind).toBe('ok')
+    if (noEhrRes.kind === 'ok') {
+      expect(noEhrRes.response.visit).toBeNull()
+      expect(noEhrRes.response.todaysVisits).toEqual([
+        {
+          slug: noEhrVisit.slug,
+          scheduledAt: '2026-12-09T18:00:00.000Z',
+          timeZone: 'America/Los_Angeles',
+          appointmentTypeName: null,
+          status: 'confirmed',
+        },
+      ])
+    }
   })
 
   it('exercises shared liveVisit fragment via typeormCareVisitWorkspaceStore against real MySQL', async () => {
