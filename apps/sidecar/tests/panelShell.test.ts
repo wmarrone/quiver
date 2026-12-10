@@ -536,4 +536,37 @@ describe('J2 in-context launch slot & last-sync integration (QVR-245 AC 1, 3, 4,
     expect(root.querySelector('[data-quiver-launch-slot]')).toBeNull()
     expect(root.querySelectorAll('a')).toHaveLength(0)
   })
+
+  it('blocks plain untrusted synthetic clicks via real event.isTrusted on the rendered panel (BH245C-3a)', () => {
+    const host = mountSidecarPanel(document, SIGNED_IN_PAGE)
+    const root = host.shadowRoot!
+    applyArrowView(document, {
+      kind: 'linked',
+      viewer: VIEWER,
+      staffMatch: 'not_observed',
+      matches: [SYNCED_MATCH],
+      patient: {
+        kind: 'found',
+        patients: [PATIENT_A],
+        launch: {
+          workspaceAvailable: true,
+          visit: {
+            slug: 'vis1',
+            scheduledAt: '2026-12-09T15:00:00.000Z',
+            timeZone: 'America/Chicago',
+            appointmentTypeName: 'Hearing Eval',
+            status: 'scheduled',
+          },
+          todaysVisits: [],
+        },
+      },
+    })
+    const primary = root.querySelector('[data-quiver-launch-primary]') as HTMLAnchorElement
+    expect(primary).not.toBeNull()
+
+    const syntheticClick = new MouseEvent('click', { bubbles: true, cancelable: true })
+    expect(syntheticClick.isTrusted).toBe(false)
+    primary.dispatchEvent(syntheticClick)
+    expect(syntheticClick.defaultPrevented).toBe(true)
+  })
 })

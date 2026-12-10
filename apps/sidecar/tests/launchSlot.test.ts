@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import type { ArrowLaunchLookup, ArrowPatient } from '../src/arrowContract.js'
 import {
   LAUNCH_CLICK_DEDUP_MS,
   patientNotFoundActionRenderer,
   renderLaunchSlot,
+  resetLaunchClickGuard,
 } from '../src/launchSlot.js'
 import { PROD_WEB_ORIGIN } from '../src/targets.js'
 
@@ -17,6 +18,10 @@ const PATIENT: ArrowPatient = {
 }
 
 describe('launchSlot rendering, BH245P-5 cue, AC 11 click guard, and AC 14 J3 seam', () => {
+  beforeEach(() => {
+    resetLaunchClickGuard()
+  })
+
   it('keeps J3 patientNotFoundActionRenderer seam explicitly null in J2 (AC 14)', () => {
     expect(patientNotFoundActionRenderer).toBeNull()
   })
@@ -231,5 +236,97 @@ describe('launchSlot rendering, BH245P-5 cue, AC 11 click guard, and AC 14 J3 se
     expect(slot.textContent?.toLowerCase()).not.toContain('popup')
     expect(slot.textContent?.toLowerCase()).not.toContain('pop-up')
     expect(slot.textContent?.toLowerCase()).not.toContain('blocked')
+  })
+
+  it('shares click dedup state across panel re-renders within 1.5 s (Bob code R1 SF-3)', () => {
+    let now = 20_000
+    const model = {
+      patient: PATIENT,
+      launch: {
+        workspaceAvailable: true,
+        visit: {
+          slug: 'vis000000000000000000008',
+          scheduledAt: '2026-12-09T15:00:00.000Z',
+          timeZone: 'America/Chicago',
+          appointmentTypeName: 'Hearing Eval',
+          status: 'scheduled',
+        },
+        todaysVisits: [],
+      },
+      isAppointmentRoute: true,
+      viewerName: 'Jane Doe',
+      lastSyncLine: 'Last synced 5 minutes ago.',
+      webOrigin: PROD_WEB_ORIGIN,
+    }
+    const guard = { now: () => now, isTrustedEvent: () => true }
+
+    const firstRender = renderLaunchSlot(document, model, guard)
+    const firstLink = firstRender.querySelector('[data-quiver-launch-primary]') as HTMLAnchorElement
+    const click1 = new MouseEvent('click', { bubbles: true, cancelable: true })
+    firstLink.dispatchEvent(click1)
+    expect(click1.defaultPrevented).toBe(false)
+
+    // Re-render the launch slot and click again inside 1.5 s -> prevented by shared module state
+    now += 800
+    const secondRender = renderLaunchSlot(document, model, guard)
+    const secondLink = secondRender.querySelector(
+      '[data-quiver-launch-primary]',
+    ) as HTMLAnchorElement
+    const click2 = new MouseEvent('click', { bubbles: true, cancelable: true })
+    secondLink.dispatchEvent(click2)
+    expect(click2.defaultPrevented).toBe(true)
+
+    // Once 1.5 s has elapsed from click 1, a click on the re-rendered link succeeds
+    now += 700
+    const click3 = new MouseEvent('click', { bubbles: true, cancelable: true })
+    secondLink.dispatchEvent(click3)
+    expect(click3.defaultPrevented).toBe(false)
+  })
+
+  it('prevents navigation when a page script rewrites anchor.href away from the expected clinical-review origin/path (BH245C-1)', () => {
+    let now = 30_000
+    const slot = renderLaunchSlot(
+      document,
+      {
+        patient: PATIENT,
+        launch: {
+          workspaceAvailable: true,
+          visit: {
+            slug: 'vis000000000000000000009',
+            scheduledAt: '2026-12-09T15:00:00.000Z',
+            timeZone: 'America/Chicago',
+            appointmentTypeName: 'Hearing Eval',
+            status: 'scheduled',
+          },
+          todaysVisits: [],
+        },
+        isAppointmentRoute: true,
+        viewerName: 'Jane Doe',
+        lastSyncLine: 'Last synced 5 minutes ago.',
+        webOrigin: PROD_WEB_ORIGIN,
+      },
+      { now: () => now, isTrustedEvent: () => true },
+    )
+
+    const link = slot.querySelector('[data-quiver-launch-primary]') as HTMLAnchorElement
+    const originalHref = link.href
+
+    for (const tampered of [
+      'https://evil.example/sign-in',
+      `${PROD_WEB_ORIGIN}/admin`,
+      `${PROD_WEB_ORIGIN}/clinical-review/../admin`,
+      'javascript:alert(1)',
+    ]) {
+      link.setAttribute('href', tampered)
+      const ev = new MouseEvent('click', { bubbles: true, cancelable: true })
+      link.dispatchEvent(ev)
+      expect(ev.defaultPrevented, `expected tampered href blocked: ${tampered}`).toBe(true)
+    }
+
+    // Restoring the valid clinical-review href allows the trusted click immediately (tampered clicks did not trip dedup)
+    link.setAttribute('href', originalHref)
+    const validEv = new MouseEvent('click', { bubbles: true, cancelable: true })
+    link.dispatchEvent(validEv)
+    expect(validEv.defaultPrevented).toBe(false)
   })
 })

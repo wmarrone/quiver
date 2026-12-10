@@ -1,6 +1,12 @@
 import type { ArrowLaunchLookup, ArrowLaunchVisitItem, ArrowPatient } from './arrowContract.js'
 import { createLastSyncElement } from './lastSyncFormat.js'
-import { buildPatientChartLaunchUrl, buildVisitWorkspaceLaunchUrl } from './launchUrl.js'
+import {
+  buildPatientChartLaunchUrl,
+  buildVisitWorkspaceLaunchUrl,
+  CLINICAL_REVIEW_PATH_PREFIX,
+  parseHttpOrigin,
+} from './launchUrl.js'
+import { ARROW_WEB_ORIGIN } from './runtimeConfig.js'
 
 export const LAUNCH_CLICK_DEDUP_MS = 1_500
 
@@ -35,9 +41,22 @@ export function resetLaunchClickGuard(): void {
   sharedLastAcceptedClickAt = null
 }
 
-function createClickHandler(options?: LaunchGuardOptions): (event: MouseEvent) => void {
-  let localLastAccepted: number | null = null
-  const useLocal = options !== undefined
+function isAllowedLaunchHref(href: string, expectedOrigin: string | null): boolean {
+  if (expectedOrigin === null || href.length === 0) return false
+  try {
+    const parsed = new URL(href)
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false
+    if (parsed.origin !== expectedOrigin) return false
+    return parsed.pathname.startsWith(CLINICAL_REVIEW_PATH_PREFIX)
+  } catch {
+    return false
+  }
+}
+
+function createClickHandler(
+  expectedOrigin: string | null,
+  options?: LaunchGuardOptions,
+): (event: MouseEvent) => void {
   const getNow = options?.now ?? Date.now
   const checkTrusted = options?.isTrustedEvent ?? ((ev: MouseEvent) => ev.isTrusted)
 
@@ -47,18 +66,24 @@ function createClickHandler(options?: LaunchGuardOptions): (event: MouseEvent) =
       event.stopPropagation()
       return
     }
-    const ts = getNow()
-    const prev = useLocal ? localLastAccepted : sharedLastAcceptedClickAt
-    if (prev !== null && ts - prev < LAUNCH_CLICK_DEDUP_MS) {
+    // BH245C-1: open shadow root means page scripts could rewrite anchor.href before click.
+    const anchor = event.currentTarget as HTMLAnchorElement | null
+    const liveHref = typeof anchor?.href === 'string' ? anchor.href : ''
+    if (!isAllowedLaunchHref(liveHref, expectedOrigin)) {
       event.preventDefault()
       event.stopPropagation()
       return
     }
-    if (useLocal) {
-      localLastAccepted = ts
-    } else {
-      sharedLastAcceptedClickAt = ts
+    const ts = getNow()
+    if (
+      sharedLastAcceptedClickAt !== null &&
+      ts - sharedLastAcceptedClickAt < LAUNCH_CLICK_DEDUP_MS
+    ) {
+      event.preventDefault()
+      event.stopPropagation()
+      return
     }
+    sharedLastAcceptedClickAt = ts
   }
 }
 
@@ -176,7 +201,8 @@ export function renderLaunchSlot(
   const launch = model.launch
   if (launch === undefined) return slot
 
-  const onClick = createClickHandler(guardOptions)
+  const expectedOrigin = parseHttpOrigin(model.webOrigin ?? ARROW_WEB_ORIGIN)
+  const onClick = createClickHandler(expectedOrigin, guardOptions)
 
   if (!launch.workspaceAvailable) {
     const note = doc.createElement('p')
