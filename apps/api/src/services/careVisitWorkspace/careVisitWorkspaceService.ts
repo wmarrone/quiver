@@ -23,9 +23,10 @@ import type {
   PriorEvaluationContextRow,
   UpsertBeforeCommitContext,
 } from './careVisitWorkspaceStore'
-import type {
-  CareVisitWorkspaceActor,
-  ReferralClearancePolicyMode,
+import {
+  resolveWorkspaceCapabilities,
+  type CareVisitWorkspaceActor,
+  type ReferralClearancePolicyMode,
 } from './referralClearancePolicy'
 import {
   CARE_VISIT_WORKSPACE_TRANSITION_VALIDATORS,
@@ -240,7 +241,7 @@ export function createCareVisitWorkspaceService(
   const nowFn = options.now ?? (() => new Date())
 
   return {
-    async getWorkspace({ orgId, patientSlug, visitSlug }): Promise<GetWorkspaceOutcome> {
+    async getWorkspace({ orgId, patientSlug, visitSlug, actor }): Promise<GetWorkspaceOutcome> {
       const visit = await store.resolveLiveVisit(orgId, patientSlug, visitSlug)
       if (visit == null) return { kind: 'not_found' }
 
@@ -297,6 +298,8 @@ export function createCareVisitWorkspaceService(
           : undefined
 
       const stepStatuses = deriveWorkspaceStepStatuses(sections, statusExtractors)
+      const capabilities =
+        actor != null ? resolveWorkspaceCapabilities(actor, options.clearancePolicyMode) : undefined
       const workspace: CareVisitWorkspaceResponse = {
         workspaceSlug: row?.slug ?? null,
         patientSlug,
@@ -311,6 +314,7 @@ export function createCareVisitWorkspaceService(
         activePriorReferralHold: priorHoldWalk.activePriorReferralHold,
         priorReferralHoldUnknown: priorHoldWalk.priorReferralHoldUnknown,
         ...(hasLaterVisitTakenPlace !== undefined ? { hasLaterVisitTakenPlace } : {}),
+        ...(capabilities !== undefined ? { capabilities } : {}),
       }
 
       return {

@@ -4,7 +4,11 @@ import {
   type ResultsOutcomeSection,
   type ResultsReferralTransitionAuditValue,
 } from '@quiver/types'
-import { checkEnteredInErrorLock, rejectMissingRemovalReason } from './referralRemovalRules'
+import {
+  checkClearanceActorPermission,
+  checkEnteredInErrorLock,
+  rejectMissingRemovalReason,
+} from './referralRemovalRules'
 import type {
   SectionTransitionContext,
   SectionTransitionDecision,
@@ -42,6 +46,9 @@ async function validateReferralRemoval(
   if (next.referralRemovedReason == null) {
     return rejectMissingRemovalReason()
   }
+  const forbidden = checkClearanceActorPermission(input.actor, input.clearancePolicyMode)
+  if (forbidden != null) return forbidden
+
   if (next.referralRemovedReason === 'entered_in_error') {
     const locked = await checkEnteredInErrorLock(input.getHasLaterVisitTakenPlace)
     if (locked != null) return locked
@@ -95,6 +102,9 @@ export async function validateResultsOutcomeTransition(
   }
 
   if (next.medicalClearanceReceived && !prev?.medicalClearanceReceived) {
+    const forbidden = checkClearanceActorPermission(input.actor, input.clearancePolicyMode)
+    if (forbidden != null) return forbidden
+
     const intakeClearedPrior =
       input.otherSectionsRaw?.intakeReview != null &&
       extractIntakeReviewStatus(input.otherSectionsRaw.intakeReview).referralHoldCleared === true
