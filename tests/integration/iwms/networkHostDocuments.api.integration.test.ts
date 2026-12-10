@@ -1,6 +1,6 @@
 import request from 'supertest'
 import { expect, it } from 'vitest'
-import { DOCUMENT_STATUS_BY_KEY, type DocumentResponse } from '@quiver/types'
+import type { DocumentResponse } from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
 import { Org } from '../../../apps/api/src/entities/Org'
 import { runOrgDeactivation } from '../../../apps/api/src/services/orgRelationships/deactivateIncidentEdges'
@@ -45,35 +45,44 @@ const RECORD_HOST_TYPES: readonly NonStaffHostType[] = [
   'location',
 ]
 
-function slugsOf(body: unknown): string[] {
-  return (body as DocumentResponse[]).map((d) => d.slug).sort()
-}
+type DocsApp = ReturnType<typeof makeIwmsDocsApp>
+
+const slugsOf = (body: unknown): string[] => (body as DocumentResponse[]).map((d) => d.slug).sort()
+
+const getDocs = (app: DocsApp, query: Record<string, string>) =>
+  request(app).get('/api/documents').query(query)
+
+const seedDoc = (
+  orgId: number,
+  hostType: string,
+  hostId: number,
+  title: string,
+  extra?: Partial<Parameters<typeof makeDocument>[0]>,
+) => makeDocument({ orgId, hostType, hostId, title, ...extra })
 
 async function expectHostsOk(
-  app: ReturnType<typeof makeIwmsDocsApp>,
+  app: DocsApp,
   bundle: HostBundle,
   label: string,
   hostTypes: readonly NonStaffHostType[] = NON_STAFF_HOST_TYPES,
 ) {
   for (const hostType of hostTypes) {
     const { hostSlug, stored, pending } = bundle[hostType]
-    const res = await request(app).get('/api/documents').query({ hostType, hostSlug })
+    const res = await getDocs(app, { hostType, hostSlug })
     expect(res.status, `${label}:${hostType}`).toBe(200)
     expect(slugsOf(res.body), `${label}:${hostType}`).toEqual([stored.slug, pending.slug].sort())
   }
 }
 
 async function expectHostsStatus(
-  app: ReturnType<typeof makeIwmsDocsApp>,
+  app: DocsApp,
   bundle: HostBundle,
   status: number,
   label: string,
   hostTypes: readonly NonStaffHostType[] = NON_STAFF_HOST_TYPES,
 ) {
   for (const hostType of hostTypes) {
-    const res = await request(app)
-      .get('/api/documents')
-      .query({ hostType, hostSlug: bundle[hostType].hostSlug })
+    const res = await getDocs(app, { hostType, hostSlug: bundle[hostType].hostSlug })
     expect(res.status, `${label}:${hostType}`).toBe(status)
   }
 }
@@ -118,37 +127,15 @@ describeDb('integration: QVR-296 IWMS host-scoped document reads across org rela
     const vcA = bundleA.vendor_contract
 
     const decoys = [
-      await makeDocument({
-        orgId: network.id,
-        hostType: 'vendor_contract',
-        hostId: vcA.hostId,
-        title: 'decoy-parent',
-      }),
-      await makeDocument({
-        orgId: childB.id,
-        hostType: 'vendor_contract',
-        hostId: vcA.hostId,
-        title: 'decoy-sibling',
-      }),
-      await makeDocument({
-        orgId: unrelated.id,
-        hostType: 'vendor_contract',
-        hostId: vcA.hostId,
-        title: 'decoy-unrelated',
-      }),
-      await makeDocument({
-        orgId: childA.id,
-        hostType: 'ops_license',
-        hostId: vcA.hostId,
-        title: 'decoy-diff-host-type',
-      }),
+      await seedDoc(network.id, 'vendor_contract', vcA.hostId, 'decoy-parent'),
+      await seedDoc(childB.id, 'vendor_contract', vcA.hostId, 'decoy-sibling'),
+      await seedDoc(unrelated.id, 'vendor_contract', vcA.hostId, 'decoy-unrelated'),
+      await seedDoc(childA.id, 'ops_license', vcA.hostId, 'decoy-diff-host-type'),
       bundleB.vendor_contract.stored,
     ]
 
     const app = makeIwmsDocsApp(() => buildPrincipal(netUser, network))
-    const res = await request(app)
-      .get('/api/documents')
-      .query({ hostType: 'vendor_contract', hostSlug: vcA.hostSlug })
+    const res = await getDocs(app, { hostType: 'vendor_contract', hostSlug: vcA.hostSlug })
     expect(res.status).toBe(200)
     const returned = slugsOf(res.body)
     expect(returned).toEqual([vcA.stored.slug, vcA.pending.slug].sort())
@@ -176,25 +163,15 @@ describeDb('integration: QVR-296 IWMS host-scoped document reads across org rela
 
     const netApp = makeIwmsDocsApp(() => buildPrincipal(netUser, network))
     const invApp = makeIwmsDocsApp(() => buildPrincipal(invUser, investor))
-    await expectHostsStatus(netApp, await seedFiveHostTypesWithDocs(uncovered), 404, 'AC3a-no-edge')
-    await expectHostsStatus(
-      netApp,
-      await seedFiveHostTypesWithDocs(deactEdgeChild),
-      404,
-      'AC3b-deact-edge',
-    )
-    await expectHostsStatus(
-      netApp,
-      await seedFiveHostTypesWithDocs(reactivatedChild),
-      404,
-      'AC3c-reactivated',
-    )
-    await expectHostsStatus(
-      invApp,
-      await seedFiveHostTypesWithDocs(stakeholderChild),
-      404,
-      'AC3d-stakeholder',
-    )
+    const cases: Array<[DocsApp, Org, string]> = [
+      [netApp, uncovered, 'AC3a-no-edge'],
+      [netApp, deactEdgeChild, 'AC3b-deact-edge'],
+      [netApp, reactivatedChild, 'AC3c-reactivated'],
+      [invApp, stakeholderChild, 'AC3d-stakeholder'],
+    ]
+    for (const [app, child, label] of cases) {
+      await expectHostsStatus(app, await seedFiveHostTypesWithDocs(child), 404, label)
+    }
   })
 
   it('QVR-296-AC3e & AC4: subset-assigned network caller sees P1 (200), gets 404 for unassigned P2, and gets 403 without feature grant', async () => {
@@ -222,9 +199,10 @@ describeDb('integration: QVR-296 IWMS host-scoped document reads across org rela
     const noEquipUser = await makeUser(noEquipNet)
     const noEquipBundle = await seedFiveHostTypesWithDocs(noEquipChild)
     const noEquipApp = makeIwmsDocsApp(() => buildPrincipal(noEquipUser, noEquipNet))
-    const equip403 = await request(noEquipApp)
-      .get('/api/documents')
-      .query({ hostType: 'equipment', hostSlug: noEquipBundle.equipment.hostSlug })
+    const equip403 = await getDocs(noEquipApp, {
+      hostType: 'equipment',
+      hostSlug: noEquipBundle.equipment.hostSlug,
+    })
     expect(equip403.status).toBe(403)
   })
 
@@ -278,12 +256,11 @@ describeDb('integration: QVR-296 IWMS host-scoped document reads across org rela
 
     const unrestrictedUser = await makeUser(pg)
     const unrestrictedApp = makeIwmsDocsApp(() => buildPrincipal(unrestrictedUser, pg))
-    const byHost = await request(unrestrictedApp)
-      .get('/api/documents')
-      .query({ hostType: 'org', hostSlug: child.slug })
-    const byRegistry = await request(unrestrictedApp)
-      .get('/api/documents')
-      .query({ scope: 'org', ownerPracticeSlug: child.slug })
+    const byHost = await getDocs(unrestrictedApp, { hostType: 'org', hostSlug: child.slug })
+    const byRegistry = await getDocs(unrestrictedApp, {
+      scope: 'org',
+      ownerPracticeSlug: child.slug,
+    })
     expect(byHost.status).toBe(200)
     expect(byRegistry.status).toBe(200)
     expect(slugsOf(byHost.body)).toEqual(slugsOf(byRegistry.body))
@@ -294,20 +271,10 @@ describeDb('integration: QVR-296 IWMS host-scoped document reads across org rela
     const unitApp = makeIwmsDocsApp(() =>
       buildPrincipal(unitUser, pg, { nonclinicalScope: unitScope }),
     )
-    expect(
-      (
-        await request(unitApp)
-          .get('/api/documents')
-          .query({ hostType: 'org', hostSlug: child.slug })
-      ).status,
-    ).toBe(404)
-    expect(
-      (
-        await request(unitApp)
-          .get('/api/documents')
-          .query({ scope: 'org', ownerPracticeSlug: child.slug })
-      ).status,
-    ).toBe(403)
+    expect((await getDocs(unitApp, { hostType: 'org', hostSlug: child.slug })).status).toBe(404)
+    expect((await getDocs(unitApp, { scope: 'org', ownerPracticeSlug: child.slug })).status).toBe(
+      403,
+    )
   })
 
   it('QVR-296-AC5b: support_service caller lists covered network/practice host docs (matching single-doc GET) and gets 404 on uncovered/deactivated/stakeholder targets', async () => {
@@ -334,28 +301,24 @@ describeDb('integration: QVR-296 IWMS host-scoped document reads across org rela
     ]) {
       await expectHostsOk(supportApp, bundle, 'covered')
       for (const hostType of NON_STAFF_HOST_TYPES) {
-        expect(
-          (await request(supportApp).get(`/api/documents/${bundle[hostType].stored.slug}`)).status,
-        ).toBe(200)
+        const single = await request(supportApp).get(
+          `/api/documents/${bundle[hostType].stored.slug}`,
+        )
+        expect(single.status).toBe(200)
       }
     }
     await expectHostsStatus(
       supportApp,
       await seedFiveHostTypesWithDocs(uncoveredPrac),
       404,
-      'uncovered',
+      'uncov',
     )
-    await expectHostsStatus(
-      supportApp,
-      await seedFiveHostTypesWithDocs(deactPrac),
-      404,
-      'deact-edge',
-    )
+    await expectHostsStatus(supportApp, await seedFiveHostTypesWithDocs(deactPrac), 404, 'deact')
     await expectHostsStatus(
       supportApp,
       await seedFiveHostTypesWithDocs(stakeholderPrac),
       404,
-      'stakeholder',
+      'stk',
     )
   })
 
@@ -373,47 +336,34 @@ describeDb('integration: QVR-296 IWMS host-scoped document reads across org rela
       lastName: 'Shared',
       isProvider: true,
     })
-    const docA = await makeDocument({
-      orgId: pracA.id,
-      hostType: 'staff',
-      hostId: sharedStaff.id,
-      title: 'Staff Lic A',
+    const docA = await seedDoc(pracA.id, 'staff', sharedStaff.id, 'Staff Lic A', {
       documentType: 'license',
     })
-    const docB = await makeDocument({
-      orgId: pracB.id,
-      hostType: 'staff',
-      hostId: sharedStaff.id,
-      title: 'Staff Lic B',
+    const docB = await seedDoc(pracB.id, 'staff', sharedStaff.id, 'Staff Lic B', {
       documentType: 'license',
     })
 
-    const netAll = await makeStaffUser({
-      org: network,
-      firstName: 'Net',
-      lastName: 'All',
-      isAdmin: true,
-    })
+    const netAdmin = (lastName: string) =>
+      makeStaffUser({ org: network, firstName: 'Net', lastName, isAdmin: true })
+
+    const netAll = await netAdmin('All')
     await seedNetworkStaffAssignment(netAll.id, network.id, { allPractices: true })
-    const allRes = await request(makeStaffApp(netAll, network))
-      .get('/api/documents')
-      .query({ hostType: 'staff', hostSlug: sharedStaff.slug })
+    const allRes = await getDocs(makeStaffApp(netAll, network), {
+      hostType: 'staff',
+      hostSlug: sharedStaff.slug,
+    })
     expect(allRes.status).toBe(200)
     expect(slugsOf(allRes.body)).toEqual([docA.slug, docB.slug].sort())
 
-    const netSubA = await makeStaffUser({
-      org: network,
-      firstName: 'Net',
-      lastName: 'SubA',
-      isAdmin: true,
-    })
+    const netSubA = await netAdmin('SubA')
     await seedNetworkStaffAssignment(netSubA.id, network.id, {
       allPractices: false,
       practiceOrgIds: [pracA.id],
     })
-    const subRes = await request(makeStaffApp(netSubA, network))
-      .get('/api/documents')
-      .query({ hostType: 'staff', hostSlug: sharedStaff.slug })
+    const subRes = await getDocs(makeStaffApp(netSubA, network), {
+      hostType: 'staff',
+      hostSlug: sharedStaff.slug,
+    })
     expect(subRes.status).toBe(200)
     expect(slugsOf(subRes.body)).toEqual([docA.slug])
 
@@ -424,32 +374,22 @@ describeDb('integration: QVR-296 IWMS host-scoped document reads across org rela
       lastName: 'OnlyBDoc',
       isProvider: true,
     })
-    await makeDocument({
-      orgId: pracB.id,
-      hostType: 'staff',
-      hostId: staffOnlyBDoc.id,
-      title: 'Staff Lic Only B',
+    await seedDoc(pracB.id, 'staff', staffOnlyBDoc.id, 'Staff Lic Only B', {
       documentType: 'license',
     })
-    const emptyVisibleRes = await request(makeStaffApp(netSubA, network))
-      .get('/api/documents')
-      .query({ hostType: 'staff', hostSlug: staffOnlyBDoc.slug })
-    expect(emptyVisibleRes.status).toBe(200)
-    expect(emptyVisibleRes.body).toEqual([])
-
-    const netUnassigned = await makeStaffUser({
-      org: network,
-      firstName: 'Net',
-      lastName: 'None',
-      isAdmin: true,
+    const emptyRes = await getDocs(makeStaffApp(netSubA, network), {
+      hostType: 'staff',
+      hostSlug: staffOnlyBDoc.slug,
     })
-    expect(
-      (
-        await request(makeStaffApp(netUnassigned, network))
-          .get('/api/documents')
-          .query({ hostType: 'staff', hostSlug: sharedStaff.slug })
-      ).status,
-    ).toBe(403)
+    expect(emptyRes.status).toBe(200)
+    expect(emptyRes.body).toEqual([])
+
+    const netNone = await netAdmin('None')
+    const denied = await getDocs(makeStaffApp(netNone, network), {
+      hostType: 'staff',
+      hostSlug: sharedStaff.slug,
+    })
+    expect(denied.status).toBe(403)
   })
 
   it('QVR-296-AC7: GET /api/vendor-contracts documentCount/hasPendingDocument agrees with GET /api/documents at parent and child', async () => {
@@ -463,47 +403,16 @@ describeDb('integration: QVR-296 IWMS host-scoped document reads across org rela
     const contractA = await makeContract(child, vendor)
     const contractB = await makeContract(child, vendor)
 
-    const aStored1 = await makeDocument({
-      orgId: child.id,
-      hostType: 'vendor_contract',
-      hostId: contractA.id,
-      title: 'A Stored 1',
-      status: 'stored',
-    })
-    const aStored2 = await makeDocument({
-      orgId: child.id,
-      hostType: 'vendor_contract',
-      hostId: contractA.id,
-      title: 'A Stored 2',
-      status: 'stored',
-    })
-    const aPending = await makeDocument({
-      orgId: child.id,
-      hostType: 'vendor_contract',
-      hostId: contractA.id,
-      title: 'A Pending',
+    const aStored1 = await seedDoc(child.id, 'vendor_contract', contractA.id, 'A Stored 1')
+    const aStored2 = await seedDoc(child.id, 'vendor_contract', contractA.id, 'A Stored 2')
+    const aPending = await seedDoc(child.id, 'vendor_contract', contractA.id, 'A Pending', {
       status: 'pending',
     })
-    await makeDocument({
-      orgId: child.id,
-      hostType: 'vendor_contract',
-      hostId: contractA.id,
-      title: 'A Deactivated',
-      status: 'stored',
+    await seedDoc(child.id, 'vendor_contract', contractA.id, 'A Deactivated', {
       deactivatedAt: new Date(),
     })
-    await makeDocument({
-      orgId: network.id,
-      hostType: 'vendor_contract',
-      hostId: contractA.id,
-      title: 'A Decoy Parent OrgId',
-      status: 'stored',
-    })
-    const bPending = await makeDocument({
-      orgId: child.id,
-      hostType: 'vendor_contract',
-      hostId: contractB.id,
-      title: 'B Pending Only',
+    await seedDoc(network.id, 'vendor_contract', contractA.id, 'A Decoy Parent OrgId')
+    const bPending = await seedDoc(child.id, 'vendor_contract', contractB.id, 'B Pending Only', {
       status: 'pending',
     })
 
@@ -526,20 +435,14 @@ describeDb('integration: QVR-296 IWMS host-scoped document reads across org rela
       expect(rowB?.documentCount, `${label}:B`).toBe(0)
       expect(rowB?.hasPendingDocument, `${label}:B`).toBe(true)
 
-      const docsA = await request(app)
-        .get('/api/documents')
-        .query({ hostType: 'vendor_contract', hostSlug: contractA.slug })
+      const docsA = await getDocs(app, { hostType: 'vendor_contract', hostSlug: contractA.slug })
       expect(docsA.status, `${label}:docsA`).toBe(200)
       expect(slugsOf(docsA.body)).toEqual([aStored1.slug, aStored2.slug, aPending.slug].sort())
-      expect(
-        (docsA.body as DocumentResponse[]).filter(
-          (d) => d.status === DOCUMENT_STATUS_BY_KEY.get('stored')!.key,
-        ).length,
-      ).toBe(rowA?.documentCount)
+      expect((docsA.body as DocumentResponse[]).filter((d) => d.status === 'stored').length).toBe(
+        rowA?.documentCount,
+      )
 
-      const docsB = await request(app)
-        .get('/api/documents')
-        .query({ hostType: 'vendor_contract', hostSlug: contractB.slug })
+      const docsB = await getDocs(app, { hostType: 'vendor_contract', hostSlug: contractB.slug })
       expect(docsB.status, `${label}:docsB`).toBe(200)
       expect(slugsOf(docsB.body)).toEqual([bPending.slug])
     }
@@ -553,34 +456,32 @@ describeDb('integration: QVR-296 IWMS host-scoped document reads across org rela
     const vendor = await makeVendor(child, 'BH Vendor')
     const contract = await makeContract(child, vendor)
 
-    const active = await makeDocument({
-      orgId: child.id,
-      hostType: 'vendor_contract',
-      hostId: contract.id,
-      title: 'Active Agreement',
+    const active = await seedDoc(child.id, 'vendor_contract', contract.id, 'Active Agreement', {
       fileName: 'active-agreement.pdf',
       notes: 'Current term',
     })
-    const softDeleted = await makeDocument({
-      orgId: child.id,
-      hostType: 'vendor_contract',
-      hostId: contract.id,
-      title: 'Archived Addendum',
-      fileName: 'archived-addendum.pdf',
-      notes: 'Superseded in 2025',
-      deactivatedAt: new Date(),
-    })
+    const softDeleted = await seedDoc(
+      child.id,
+      'vendor_contract',
+      contract.id,
+      'Archived Addendum',
+      {
+        fileName: 'archived-addendum.pdf',
+        notes: 'Superseded in 2025',
+        deactivatedAt: new Date(),
+      },
+    )
 
     const app = makeIwmsDocsApp(() => buildPrincipal(netUser, network))
-    const defaultList = await request(app)
-      .get('/api/documents')
-      .query({ hostType: 'vendor_contract', hostSlug: contract.slug })
+    const defaultList = await getDocs(app, { hostType: 'vendor_contract', hostSlug: contract.slug })
     expect(defaultList.status).toBe(200)
     expect(slugsOf(defaultList.body)).toEqual([active.slug])
 
-    const withDeleted = await request(app)
-      .get('/api/documents')
-      .query({ hostType: 'vendor_contract', hostSlug: contract.slug, includeDeactivated: 'true' })
+    const withDeleted = await getDocs(app, {
+      hostType: 'vendor_contract',
+      hostSlug: contract.slug,
+      includeDeactivated: 'true',
+    })
     expect(withDeleted.status).toBe(200)
     const deletedRow = (withDeleted.body as DocumentResponse[]).find(
       (d) => d.slug === softDeleted.slug,
