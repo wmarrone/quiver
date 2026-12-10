@@ -381,12 +381,14 @@ describe('Clinical practice gate (portfolio Network)', () => {
 
   it('preserves reachable ?practice= while ops-scope loads asynchronously and beats stored practice (AC 6)', async () => {
     writeClinicalPracticeSlug('net-user', 'arrow-network', 'hub')
+    let opsScopeRequested = false
     let resolveOpsScope!: () => void
     const opsScopeGate = new Promise<void>((resolve) => {
       resolveOpsScope = resolve
     })
     server.use(
       http.get(`${testApiBase}/api/ops-scope/practices`, async () => {
+        opsScopeRequested = true
         await opsScopeGate
         return HttpResponse.json(twoPractices)
       }),
@@ -394,10 +396,13 @@ describe('Clinical practice gate (portfolio Network)', () => {
 
     renderClinical('/clinical-review?practice=spoke')
 
-    // Wait until session has settled (needsPracticeGate=true) while ops-scope is still pending.
+    // Wait until homeSession has settled (ops-scope query is only enabled once principal != null,
+    // so needsPracticeGate is now true) and give React effects a turn to run while ops-scope is pending.
     await waitFor(() => {
-      expect(screen.getByDisplayValue('Loading…')).toBeInTheDocument()
+      expect(opsScopeRequested).toBe(true)
     })
+    await new Promise((r) => setTimeout(r, 25))
+
     // URL must not have been stripped while ops-scope is in flight.
     expect(screen.getByTestId('location-search')).toHaveTextContent('?practice=spoke')
     expect(patientListCalls).toBe(0)
