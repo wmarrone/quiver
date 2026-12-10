@@ -1,20 +1,32 @@
+import { CredentialTypeSelect } from '@/components/operational/CredentialTypeSelect'
+import {
+  ExternalCredentialCreateTextFields,
+  ExternalCredentialEditTextFields,
+  actionableCredentialError,
+  emptyToNull,
+} from '@/components/operational/ExternalCredentialFormFields'
+import {
+  LinkedContractSelect,
+  type LinkedContractSelection,
+} from '@/components/operational/LinkedContractSelect'
+import { eligibleContractsForCredentialHost } from '@/components/operational/linkedContractOptions'
 import {
   useCreateExternalCredentialMutation,
   usePatchExternalCredentialMutation,
 } from '@/hooks/useExternalCredentials'
+import { useLocationsList } from '@/hooks/useLocations'
+import { useSessionQuery } from '@/hooks/useSession'
+import { useVendorContractsList } from '@/hooks/useVendorContracts'
 import { createNotifyFormErrors } from '@/lib/formErrors'
 import type {
   CreateExternalCredentialRequest,
+  CredentialTypeKey,
   ExternalCredentialHostTypeKey,
   ExternalCredentialResponse,
   PatchExternalCredentialRequest,
 } from '@quiver/types'
-import {
-  externalCredentialFormSchema,
-  externalCredentialMetadataFormSchema,
-} from '@quiver/types'
+import { externalCredentialFormSchema, externalCredentialMetadataFormSchema } from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { ApiError } from '@quiver/api-client'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
   Dialog,
@@ -24,18 +36,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@quiver/core-ui/components/ui/dialog'
-import { FieldControlBind, FieldInput, FieldTextarea } from '@/components/forms/fieldControls'
-import { Field, FieldError, FieldGroup, FieldLabel } from '@quiver/core-ui/components/ui/field'
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from '@quiver/core-ui/components/ui/input-group'
-import { Eye, EyeOff } from 'lucide-react'
+import { FieldGroup } from '@quiver/core-ui/components/ui/field'
+import { useEffect, useMemo, useState } from 'react'
 import { useForm, type Resolver } from 'react-hook-form'
 import { toast } from 'sonner'
-import { useEffect, useState } from 'react'
 import type { z } from 'zod'
 
 type CreateFormInput = z.input<typeof externalCredentialFormSchema>
@@ -52,53 +56,17 @@ type ExternalCredentialFormProps = {
   credential: ExternalCredentialResponse | null
 }
 
-function emptyToNull(s: string | null | undefined): string | null {
-  if (s == null) return null
-  const t = s.trim()
-  return t.length === 0 ? null : t
-}
-
 function emptyCreateDefaults(): CreateFormInput {
-  return {
-    label: '',
-    portalUrl: '',
-    username: '',
-    password: '',
-    notes: '',
-  }
+  return { credentialType: '', label: '', portalUrl: '', username: '', password: '', notes: '' }
 }
 
 function fromCredential(c: ExternalCredentialResponse): EditFormInput {
   return {
+    credentialType: c.credentialType ?? '',
     label: c.label,
     portalUrl: c.portalUrl ?? '',
     username: c.username ?? '',
     notes: c.notes ?? '',
-  }
-}
-
-function toCreateBody(
-  hostType: ExternalCredentialHostTypeKey,
-  hostSlug: string,
-  values: CreateFormOutput,
-): CreateExternalCredentialRequest {
-  return {
-    hostType,
-    hostSlug,
-    label: values.label.trim(),
-    portalUrl: emptyToNull(values.portalUrl),
-    username: emptyToNull(values.username),
-    password: values.password,
-    notes: emptyToNull(values.notes),
-  }
-}
-
-function toPatchBody(values: EditFormOutput): PatchExternalCredentialRequest {
-  return {
-    label: values.label.trim(),
-    portalUrl: emptyToNull(values.portalUrl),
-    username: emptyToNull(values.username),
-    notes: emptyToNull(values.notes),
   }
 }
 
@@ -113,8 +81,21 @@ function CreateCredentialForm({
   hostType: ExternalCredentialHostTypeKey
   hostSlug: string
 }) {
+  const canLinkContract = hostType === 'org' || hostType === 'location'
+  const { data: session } = useSessionQuery()
+  const locationsQuery = useLocationsList(
+    { includeDeactivated: false },
+    open && hostType === 'location',
+  )
+  const contractsQuery = useVendorContractsList(
+    { includeDeactivated: false },
+    { enabled: open && canLinkContract },
+  )
   const createMut = useCreateExternalCredentialMutation()
   const [showPassword, setShowPassword] = useState(false)
+  const [linkedSelection, setLinkedSelection] = useState<LinkedContractSelection>({ kind: 'none' })
+  const [submitError, setSubmitError] = useState<string | null>(null)
+
   const form = useForm<CreateFormInput, unknown, CreateFormOutput>({
     resolver: zodResolver(externalCredentialFormSchema) as Resolver<
       CreateFormInput,
@@ -124,19 +105,54 @@ function CreateCredentialForm({
     defaultValues: emptyCreateDefaults(),
   })
 
+  const targetOrgId = useMemo(() => {
+    if (hostType === 'location') {
+      return (locationsQuery.data ?? []).find((l) => l.slug === hostSlug)?.orgId ?? null
+    }
+    return session?.principal.orgId ?? null
+  }, [hostType, hostSlug, locationsQuery.data, session?.principal.orgId])
+
+  const eligibleContracts = useMemo(() => {
+    if (!canLinkContract) return []
+    return eligibleContractsForCredentialHost(
+      contractsQuery.data ?? [],
+      targetOrgId,
+      hostType,
+      hostType === 'location' ? hostSlug : null,
+    )
+  }, [canLinkContract, contractsQuery.data, targetOrgId, hostType, hostSlug])
+
   useEffect(() => {
     if (!open) return
     form.reset(emptyCreateDefaults())
     setShowPassword(false)
+    setLinkedSelection({ kind: 'none' })
+    setSubmitError(null)
   }, [open, form])
 
   async function onSubmit(values: CreateFormOutput) {
+    setSubmitError(null)
+    const body: CreateExternalCredentialRequest = {
+      hostType,
+      hostSlug,
+      credentialType: values.credentialType as CredentialTypeKey,
+      ...(canLinkContract && linkedSelection.kind === 'slug'
+        ? { linkedContractSlug: linkedSelection.slug }
+        : {}),
+      label: values.label.trim(),
+      portalUrl: emptyToNull(values.portalUrl),
+      username: emptyToNull(values.username),
+      password: values.password,
+      notes: emptyToNull(values.notes),
+    }
     try {
-      await createMut.mutateAsync(toCreateBody(hostType, hostSlug, values))
+      await createMut.mutateAsync(body)
       toast.success('Credential saved.')
       onOpenChange(false)
     } catch (e) {
-      toast.error(e instanceof ApiError ? (e.detail ?? e.title) : 'Could not save credential.')
+      const msg = actionableCredentialError(e, 'Could not save credential.')
+      setSubmitError(msg)
+      toast.error(msg)
     }
   }
 
@@ -146,72 +162,46 @@ function CreateCredentialForm({
         <DialogHeader>
           <DialogTitle>Add external credential</DialogTitle>
           <DialogDescription>
-            Store a portal username and password securely. Update Quiver after changing the
-            password on the vendor site.
+            Store a portal username and password securely. Update Quiver after changing the password
+            on the vendor site.
           </DialogDescription>
         </DialogHeader>
         <form
           onSubmit={(e) => void form.handleSubmit(onSubmit, createNotifyFormErrors(form))(e)}
           className="space-y-4"
         >
+          {hostType === 'vendor_contract' ? (
+            <p className="text-muted-foreground text-xs">
+              This credential is hosted on this contract.
+            </p>
+          ) : null}
           <FieldGroup>
-            <Field data-invalid={form.formState.errors.label != null}>
-              <FieldLabel>Description</FieldLabel>
-              <FieldInput
-                placeholder="Warranty portal"
-                autoComplete="off"
-                {...form.register('label')}
+            <CredentialTypeSelect
+              id="ec-create-type"
+              value={form.watch('credentialType')}
+              onChange={(next) => form.setValue('credentialType', next, { shouldValidate: true })}
+              errorMessage={form.formState.errors.credentialType?.message}
+            />
+            {canLinkContract ? (
+              <LinkedContractSelect
+                id="ec-create-linked-contract"
+                eligibleContracts={eligibleContracts}
+                selection={linkedSelection}
+                onChange={setLinkedSelection}
               />
-              <FieldError
-                errors={form.formState.errors.label ? [form.formState.errors.label] : []}
-              />
-            </Field>
-            <Field>
-              <FieldLabel>Portal URL</FieldLabel>
-              <FieldInput
-                placeholder="https://"
-                autoComplete="off"
-                {...form.register('portalUrl')}
-              />
-            </Field>
-            <Field>
-              <FieldLabel>Username</FieldLabel>
-              <FieldInput autoComplete="off" {...form.register('username')} />
-            </Field>
-            <Field data-invalid={form.formState.errors.password != null}>
-              <FieldLabel>Password</FieldLabel>
-              <FieldControlBind>
-                {(control) => (
-                  <InputGroup>
-                    <InputGroupInput
-                      {...control}
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete="new-password"
-                      {...form.register('password')}
-                    />
-                    <InputGroupAddon align="inline-end">
-                      <InputGroupButton
-                        type="button"
-                        size="icon-xs"
-                        aria-label={showPassword ? 'Hide password' : 'Show password'}
-                        aria-pressed={showPassword}
-                        onClick={() => setShowPassword((v) => !v)}
-                      >
-                        {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                      </InputGroupButton>
-                    </InputGroupAddon>
-                  </InputGroup>
-                )}
-              </FieldControlBind>
-              <FieldError
-                errors={form.formState.errors.password ? [form.formState.errors.password] : []}
-              />
-            </Field>
-            <Field>
-              <FieldLabel>Notes</FieldLabel>
-              <FieldTextarea rows={2} {...form.register('notes')} />
-            </Field>
+            ) : null}
+            <ExternalCredentialCreateTextFields
+              register={form.register}
+              errors={form.formState.errors}
+              showPassword={showPassword}
+              onTogglePassword={() => setShowPassword((v) => !v)}
+            />
           </FieldGroup>
+          {submitError != null ? (
+            <p className="text-destructive text-sm" role="alert">
+              {submitError}
+            </p>
+          ) : null}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
@@ -235,7 +225,17 @@ function EditCredentialForm({
   onOpenChange: (open: boolean) => void
   credential: ExternalCredentialResponse
 }) {
+  const canLinkContract = credential.hostType === 'org' || credential.hostType === 'location'
+  const contractsQuery = useVendorContractsList(
+    { includeDeactivated: true },
+    { enabled: open && canLinkContract },
+  )
   const patchMut = usePatchExternalCredentialMutation()
+  const [linkedSelection, setLinkedSelection] = useState<LinkedContractSelection>({
+    kind: 'unchanged',
+  })
+  const [submitError, setSubmitError] = useState<string | null>(null)
+
   const form = useForm<EditFormInput, unknown, EditFormOutput>({
     resolver: zodResolver(externalCredentialMetadataFormSchema) as Resolver<
       EditFormInput,
@@ -245,18 +245,64 @@ function EditCredentialForm({
     defaultValues: fromCredential(credential),
   })
 
+  const allContractsBySlug = useMemo(
+    () => new Map((contractsQuery.data ?? []).map((c) => [c.slug, c])),
+    [contractsQuery.data],
+  )
+  const eligibleContracts = useMemo(() => {
+    if (!canLinkContract) return []
+    return eligibleContractsForCredentialHost(
+      contractsQuery.data ?? [],
+      credential.orgId,
+      credential.hostType === 'location' ? 'location' : 'org',
+      credential.hostType === 'location' ? credential.hostSlug : null,
+    )
+  }, [
+    canLinkContract,
+    contractsQuery.data,
+    credential.orgId,
+    credential.hostType,
+    credential.hostSlug,
+  ])
+
   useEffect(() => {
     if (!open) return
     form.reset(fromCredential(credential))
+    setLinkedSelection({ kind: 'unchanged' })
+    setSubmitError(null)
   }, [open, credential, form])
 
   async function onSubmit(values: EditFormOutput) {
+    setSubmitError(null)
+    const body: PatchExternalCredentialRequest = {
+      label: values.label.trim(),
+      portalUrl: emptyToNull(values.portalUrl),
+      username: emptyToNull(values.username),
+      notes: emptyToNull(values.notes),
+    }
+    const nextType = values.credentialType ?? ''
+    if (nextType !== '' && nextType !== (credential.credentialType ?? '')) {
+      body.credentialType = nextType as CredentialTypeKey
+    }
+    if (canLinkContract) {
+      if (linkedSelection.kind === 'none' && credential.linkedContract != null) {
+        body.linkedContractSlug = null
+      } else if (
+        linkedSelection.kind === 'slug' &&
+        (credential.linkedContract?.visible !== true ||
+          linkedSelection.slug !== credential.linkedContract.slug)
+      ) {
+        body.linkedContractSlug = linkedSelection.slug
+      }
+    }
     try {
-      await patchMut.mutateAsync({ slug: credential.slug, body: toPatchBody(values) })
+      await patchMut.mutateAsync({ slug: credential.slug, body })
       toast.success('Credential updated.')
       onOpenChange(false)
     } catch (e) {
-      toast.error(e instanceof ApiError ? (e.detail ?? e.title) : 'Could not update credential.')
+      const msg = actionableCredentialError(e, 'Could not update credential.')
+      setSubmitError(msg)
+      toast.error(msg)
     }
   }
 
@@ -266,7 +312,8 @@ function EditCredentialForm({
         <DialogHeader>
           <DialogTitle>Edit credential</DialogTitle>
           <DialogDescription>
-            Update label, portal URL, username, or notes. Use Rotate to change the password.
+            Update type, contract link, label, portal URL, username, or notes. Use Rotate to change
+            the password.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -274,30 +321,34 @@ function EditCredentialForm({
           className="space-y-4"
         >
           <FieldGroup>
-            <Field data-invalid={form.formState.errors.label != null}>
-              <FieldLabel>Label</FieldLabel>
-              <FieldInput autoComplete="off" {...form.register('label')} />
-              <FieldError
-                errors={form.formState.errors.label ? [form.formState.errors.label] : []}
+            <CredentialTypeSelect
+              id="ec-edit-type"
+              value={form.watch('credentialType') ?? ''}
+              onChange={(next) => form.setValue('credentialType', next, { shouldValidate: true })}
+              unknownLabel={credential.credentialTypeUnknown}
+              required={false}
+              errorMessage={form.formState.errors.credentialType?.message}
+            />
+            {canLinkContract ? (
+              <LinkedContractSelect
+                id="ec-edit-linked-contract"
+                eligibleContracts={eligibleContracts}
+                allContractsBySlug={allContractsBySlug}
+                existingLink={credential.linkedContract}
+                selection={linkedSelection}
+                onChange={setLinkedSelection}
               />
-            </Field>
-            <Field>
-              <FieldLabel>Portal URL</FieldLabel>
-              <FieldInput
-                placeholder="https://"
-                autoComplete="off"
-                {...form.register('portalUrl')}
-              />
-            </Field>
-            <Field>
-              <FieldLabel>Username</FieldLabel>
-              <FieldInput autoComplete="off" {...form.register('username')} />
-            </Field>
-            <Field>
-              <FieldLabel>Notes</FieldLabel>
-              <FieldTextarea rows={2} {...form.register('notes')} />
-            </Field>
+            ) : null}
+            <ExternalCredentialEditTextFields
+              register={form.register}
+              errors={form.formState.errors}
+            />
           </FieldGroup>
+          {submitError != null ? (
+            <p className="text-destructive text-sm" role="alert">
+              {submitError}
+            </p>
+          ) : null}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
@@ -323,9 +374,7 @@ export function ExternalCredentialForm({
   credential,
 }: ExternalCredentialFormProps) {
   if (credential != null) {
-    return (
-      <EditCredentialForm open={open} onOpenChange={onOpenChange} credential={credential} />
-    )
+    return <EditCredentialForm open={open} onOpenChange={onOpenChange} credential={credential} />
   }
   return (
     <CreateCredentialForm

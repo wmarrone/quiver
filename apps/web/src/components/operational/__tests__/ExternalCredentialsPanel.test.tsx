@@ -1,10 +1,7 @@
 import { testApiBase } from '@/__tests__/test-utils'
 import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
-import type {
-  ExternalCredentialResponse,
-  ExternalCredentialRotationResponse,
-} from '@quiver/types'
+import type { ExternalCredentialResponse, ExternalCredentialRotationResponse } from '@quiver/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -29,6 +26,9 @@ const activeCredential: ExternalCredentialResponse = {
   hostType: 'vendor',
   hostSlug: 'vendorslug123456789012',
   hostLabel: 'Acme Hearing',
+  credentialType: 'vendor_portal',
+  credentialTypeUnknown: null,
+  linkedContract: null,
   label: 'Warranty portal',
   portalUrl: 'https://portal.example.com',
   username: 'acme',
@@ -41,6 +41,7 @@ const activeCredential: ExternalCredentialResponse = {
 }
 
 let credentials: ExternalCredentialResponse[] = [activeCredential]
+let linkedCredentials: ExternalCredentialResponse[] = []
 let lastCreateBody: unknown = null
 let lastPatchBody: unknown = null
 let lastRotateBody: unknown = null
@@ -58,13 +59,14 @@ const server = setupServer(
   http.get(`${testApiBase}/api/external-credentials`, ({ request }) => {
     const url = new URL(request.url)
     const includeDeactivated = url.searchParams.get('includeDeactivated') === 'true'
-    const rows = includeDeactivated
-      ? credentials
-      : credentials.filter((c) => c.deactivatedAt == null)
+    const linkedSlug = url.searchParams.get('linkedContractSlug')
+    const source = linkedSlug != null ? linkedCredentials : credentials
+    const rows = includeDeactivated ? source : source.filter((c) => c.deactivatedAt == null)
     return HttpResponse.json(rows)
   }),
   http.post(`${testApiBase}/api/external-credentials`, async ({ request }) => {
     const body = (await request.json()) as {
+      credentialType?: string
       label: string
       password: string
       username?: string | null
@@ -82,10 +84,21 @@ const server = setupServer(
         { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
       )
     }
+    if (body.label === 'skew-400') {
+      return HttpResponse.json(
+        {
+          type: '/problems/validation-failed',
+          title: 'Validation failed',
+          status: 400,
+        },
+        { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
+      )
+    }
     const created: ExternalCredentialResponse = {
       ...activeCredential,
       id: 99,
       slug: 'credslugnew123456789012',
+      credentialType: (body.credentialType as ExternalCredentialResponse['credentialType']) ?? null,
       label: body.label,
       username: body.username ?? null,
       portalUrl: body.portalUrl ?? null,
@@ -103,6 +116,7 @@ const server = setupServer(
         ? {
             ...c,
             label: body.label ?? c.label,
+            credentialType: body.credentialType ?? c.credentialType,
             username: body.username !== undefined ? body.username : c.username,
             portalUrl: body.portalUrl !== undefined ? body.portalUrl : c.portalUrl,
             notes: body.notes !== undefined ? body.notes : c.notes,
@@ -143,8 +157,32 @@ const server = setupServer(
   http.post(`${testApiBase}/api/external-credentials/:slug/reveal`, () =>
     HttpResponse.json({ username: 'acme', password: 'revealed-secret' }),
   ),
-  http.delete(`${testApiBase}/api/external-credentials/:slug`, () =>
-    new HttpResponse(null, { status: 204 }),
+  http.delete(
+    `${testApiBase}/api/external-credentials/:slug`,
+    () => new HttpResponse(null, { status: 204 }),
+  ),
+  http.get(`${testApiBase}/auth/session`, () =>
+    HttpResponse.json({
+      principal: {
+        id: 1,
+        slug: 'user1',
+        email: 'admin@acme.test',
+        firstName: 'Admin',
+        lastName: 'User',
+        orgId: 10,
+        orgSlug: 'acmeorg',
+        orgType: 2,
+        isAdmin: true,
+        isProvider: false,
+        cognitoSub: null,
+        canAccessPhi: true,
+        homeUserId: 1,
+        homeOrgId: 10,
+        homeOrgType: 2,
+        homeIsAdmin: true,
+      },
+      impersonation: null,
+    }),
   ),
 )
 
@@ -152,6 +190,7 @@ beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 afterEach(() => {
   server.resetHandlers()
   credentials = [activeCredential]
+  linkedCredentials = []
   rotations = [
     {
       id: 1,
@@ -169,7 +208,13 @@ afterEach(() => {
 })
 afterAll(() => server.close())
 
-function renderPanel() {
+function renderPanel(
+  props: {
+    hostType?: ExternalCredentialResponse['hostType']
+    hostSlug?: string
+    hostLabel?: string
+  } = {},
+) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
@@ -179,9 +224,9 @@ function renderPanel() {
         <MemoryRouter>
           <ExternalCredentialsPanel
             inline
-            hostType="vendor"
-            hostSlug="vendorslug123456789012"
-            hostLabel="Acme Hearing"
+            hostType={props.hostType ?? 'vendor'}
+            hostSlug={props.hostSlug ?? 'vendorslug123456789012'}
+            hostLabel={props.hostLabel ?? 'Acme Hearing'}
           />
         </MemoryRouter>
       </QueryClientProvider>
@@ -189,15 +234,41 @@ function renderPanel() {
   )
 }
 
+async function selectRadixOption(
+  user: ReturnType<typeof userEvent.setup>,
+  trigger: HTMLElement,
+  optionLabel: RegExp | string,
+) {
+  await user.click(trigger)
+  const option = await screen.findByRole('option', { name: optionLabel })
+  await user.click(option)
+}
+
 describe('ExternalCredentialsPanel', () => {
-  it('lists credentials with password previews', async () => {
+  it('lists credentials with type and password previews (legacy null type shows blank, never Other)', async () => {
+    credentials = [
+      activeCredential,
+      {
+        ...activeCredential,
+        id: 2,
+        slug: 'credlegacy123456789012',
+        label: 'Legacy portal',
+        username: 'legacyuser',
+        passwordPreview: 'lega…9999',
+        credentialType: null,
+        credentialTypeUnknown: null,
+      },
+    ]
     renderPanel()
     expect(await screen.findByText('Warranty portal')).toBeInTheDocument()
+    expect(screen.getByText('Vendor portal')).toBeInTheDocument()
     expect(screen.getByText('pass…rd12')).toBeInTheDocument()
     expect(screen.getByText('acme')).toBeInTheDocument()
+    expect(screen.getByText('Legacy portal')).toBeInTheDocument()
+    expect(screen.queryByText(/^Other$/)).not.toBeInTheDocument()
   })
 
-  it('creates a credential via the form dialog', async () => {
+  it('requires credentialType and creates a credential via the form dialog (AC4)', async () => {
     const user = userEvent.setup()
     renderPanel()
     await screen.findByText('Warranty portal')
@@ -209,10 +280,22 @@ describe('ExternalCredentialsPanel', () => {
     await user.type(within(dialog).getByLabelText(/^Description$/i), 'Billing portal')
     await user.type(within(dialog).getByLabelText(/^Username$/i), 'billing')
     await user.type(within(dialog).getByLabelText(/^Password$/i), 'password99')
+
+    // Missing credentialType is blocked by validation before network call
+    await user.click(within(dialog).getByRole('button', { name: /^Save$/i }))
+    expect(await within(dialog).findByText(/Credential type is required/i)).toBeInTheDocument()
+    expect(lastCreateBody).toBeNull()
+
+    await selectRadixOption(
+      user,
+      within(dialog).getByRole('combobox', { name: /Credential type/i }),
+      /^Utility account$/i,
+    )
     await user.click(within(dialog).getByRole('button', { name: /^Save$/i }))
 
     await waitFor(() => {
       expect(lastCreateBody).toMatchObject({
+        credentialType: 'utility_account',
         label: 'Billing portal',
         username: 'billing',
         password: 'password99',
@@ -224,7 +307,14 @@ describe('ExternalCredentialsPanel', () => {
     expect(await screen.findByText('Billing portal')).toBeInTheDocument()
   })
 
-  it('edits metadata via PATCH', async () => {
+  it('edits metadata via PATCH without overwriting a legacy null credentialType (AC11)', async () => {
+    credentials = [
+      {
+        ...activeCredential,
+        credentialType: null,
+        credentialTypeUnknown: null,
+      },
+    ]
     const user = userEvent.setup()
     renderPanel()
     await screen.findByText('Warranty portal')
@@ -240,6 +330,7 @@ describe('ExternalCredentialsPanel', () => {
 
     await waitFor(() => {
       expect(lastPatchBody).toMatchObject({ label: 'Updated warranty' })
+      expect((lastPatchBody as Record<string, unknown>).credentialType).toBeUndefined()
     })
     expect(toast.success).toHaveBeenCalledWith('Credential updated.')
     expect(await screen.findByText('Updated warranty')).toBeInTheDocument()
@@ -287,13 +378,18 @@ describe('ExternalCredentialsPanel', () => {
     })
   })
 
-  it('surfaces server detail in toast on 400 create', async () => {
+  it('surfaces an actionable message on 400 create failures including deploy-skew 400 (Bob 3)', async () => {
     const user = userEvent.setup()
     renderPanel()
     await screen.findByText('Warranty portal')
 
     await user.click(screen.getByRole('button', { name: /add credential/i }))
     const dialog = await screen.findByRole('dialog')
+    await selectRadixOption(
+      user,
+      within(dialog).getByRole('combobox', { name: /Credential type/i }),
+      /^Vendor portal$/i,
+    )
     await user.type(within(dialog).getByLabelText(/^Description$/i), 'bad-url')
     await user.type(within(dialog).getByLabelText(/^Password$/i), 'password99')
     await user.click(within(dialog).getByRole('button', { name: /^Save$/i }))
@@ -301,5 +397,86 @@ describe('ExternalCredentialsPanel', () => {
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith('must be a valid URL')
     })
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('must be a valid URL')
+
+    // Deploy-skew 400 without detail shows actionable refresh/required-fields guidance
+    const desc = within(dialog).getByLabelText(/^Description$/i)
+    await user.clear(desc)
+    await user.type(desc, 'skew-400')
+    await user.click(within(dialog).getByRole('button', { name: /^Save$/i }))
+
+    await waitFor(() => {
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(/Refresh the page/i)
+    })
+  })
+
+  it('combines hosted-on and linked-to rows on contract panels with distinct badges (AC1, AC9, R5)', async () => {
+    const contractSlug = 'contractslug1234567890'
+    credentials = [
+      {
+        ...activeCredential,
+        id: 10,
+        slug: 'hostedcred123456789012',
+        hostType: 'vendor_contract',
+        hostSlug: contractSlug,
+        hostLabel: 'Electric contract',
+        label: 'Hosted contract login',
+        credentialType: 'utility_account',
+      },
+    ]
+    linkedCredentials = [
+      {
+        ...activeCredential,
+        id: 11,
+        slug: 'linkedcred123456789012',
+        hostType: 'location',
+        hostSlug: 'locslug123456789012345',
+        hostLabel: 'Downtown Clinic',
+        label: 'Linked location login',
+        credentialType: 'utility_account',
+        linkedContract: {
+          visible: true,
+          slug: contractSlug,
+          active: true,
+          needsRelink: true,
+        },
+      },
+      // Simulate old-API skew returning an unrelated credential: defensive client filter drops it
+      {
+        ...activeCredential,
+        id: 12,
+        slug: 'unrelatedcred123456789',
+        hostType: 'org',
+        hostSlug: 'acmeorg',
+        hostLabel: 'Acme Practice',
+        label: 'Unrelated login',
+        linkedContract: null,
+      },
+    ]
+
+    const user = userEvent.setup()
+    renderPanel({
+      hostType: 'vendor_contract',
+      hostSlug: contractSlug,
+      hostLabel: 'Electric contract',
+    })
+
+    expect(await screen.findByText('Hosted contract login')).toBeInTheDocument()
+    expect(screen.getByText('Hosted on contract')).toBeInTheDocument()
+    expect(screen.getByText('Linked location login')).toBeInTheDocument()
+    expect(screen.getByText('Linked to contract')).toBeInTheDocument()
+    expect(screen.getByText('Downtown Clinic')).toBeInTheDocument()
+    expect(screen.getByText(/No longer covers this location, needs relink/i)).toBeInTheDocument()
+    expect(screen.queryByText('Unrelated login')).not.toBeInTheDocument()
+
+    // Contract create form displays explicit hosted copy and no linked-contract picker
+    await user.click(screen.getByRole('button', { name: /add credential/i }))
+    const dialog = await screen.findByRole('dialog')
+    expect(
+      within(dialog).getByText(/This credential is hosted on this contract/i),
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).queryByRole('combobox', { name: /Linked contract/i }),
+    ).not.toBeInTheDocument()
   })
 })
