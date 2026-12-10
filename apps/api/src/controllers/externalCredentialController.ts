@@ -370,7 +370,7 @@ async function findCredentialInScope(
   slug: string,
   principal: Principal,
 ): Promise<ExternalCredential | null> {
-  const { visibleOrgIds: orgIds } = await resolveVisibleOrgScope(dataSource, principal)
+  const { opsOrgIds, visibleOrgIds: orgIds } = await resolveVisibleOrgScope(dataSource, principal)
   if (orgIds.length === 0) return null
   const row = await dataSource.getRepository(ExternalCredential).findOne({
     where: { slug, orgId: In(orgIds) },
@@ -379,6 +379,7 @@ async function findCredentialInScope(
 
   const ht = hostTypeKey(row.hostType)
   if (ht === 'vendor') return row
+  if (!opsOrgIds.has(row.orgId)) return null
 
   const assigned = await resolveAssignedPractices(dataSource, principal, hostFeatureKey(ht))
   if (assigned.kind === 'unrestricted') return row
@@ -588,6 +589,7 @@ async function listOrgWide(
     const fk = hostFeatureKey(ht)
     if (!(await resolver.isFeatureEnabled(fk))) continue
     if (ht !== 'vendor') {
+      if (!opsOrgIds.has(row.orgId)) continue
       const assigned = await getAssigned(fk)
       if (!credentialOrgAllowedForAssignedScope(p, row.orgId, assigned)) continue
     }

@@ -717,7 +717,14 @@ describeOrSkip('QVR-203 external credential reveal (set QUIVER_INTEGRATION_DB=1)
     expect(readReveal.body).toMatchObject({ type: '/problems/cross-org-denied', status: 403 })
     expect(await auditRowsForCredential(memberLocCred.id, since)).toHaveLength(0)
 
-    // Backward hop to parent-owned location is out of ops scope -> 404.
+    // Backward hop to parent-owned location is out of ops scope -> 404 (not leaked via master-data scope).
+    const mOrgWide = await request(memberApp).get('/api/external-credentials').expect(200)
+    expect(
+      (mOrgWide.body as Array<{ slug: string }>).find((r) => r.slug === parentLocCred.slug),
+    ).toBeUndefined()
+    await request(memberApp)
+      .get(`/api/external-credentials/${parentLocCred.slug}/rotations`)
+      .expect(404)
     await request(memberApp)
       .post(`/api/external-credentials/${parentLocCred.slug}/reveal`)
       .expect(404)
